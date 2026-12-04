@@ -227,6 +227,7 @@ const StudentDetailPage: React.FC = () => {
                             isOnline={isOnline}
                             selectedSemesterId={selectedSemesterId}
                             selectedSemesterLabel={selectedSemesterLabel}
+                            onSelectSemesterId={setSelectedSemesterId}
                             kkm={kkm}
                             canAdd={canAdd}
                             canManageAllRecords={canManageAllRecords}

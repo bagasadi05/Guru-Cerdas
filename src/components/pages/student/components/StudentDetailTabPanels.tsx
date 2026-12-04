@@ -40,6 +40,7 @@ interface StudentDetailTabPanelsProps {
     isOnline: boolean;
     selectedSemesterId: string | null;
     selectedSemesterLabel: string;
+    onSelectSemesterId?: (semesterId: string | null) => void;
     kkm: number;
     canAdd: boolean;
     canManageAllRecords: boolean;
@@ -77,6 +78,7 @@ export const StudentDetailTabPanels: React.FC<StudentDetailTabPanelsProps> = ({
     isOnline,
     selectedSemesterId,
     selectedSemesterLabel,
+    onSelectSemesterId,
     kkm,
     canAdd,
     canManageAllRecords,
@@ -158,6 +160,8 @@ export const StudentDetailTabPanels: React.FC<StudentDetailTabPanelsProps> = ({
                             className={student.classes?.name || '-'}
                             isOnline={isOnline}
                             currentUserId={user?.id}
+                            selectedSemesterId={selectedSemesterId}
+                            onSelectSemesterId={onSelectSemesterId}
                             semesterLabel={selectedSemesterLabel}
                             isHomeroomTeacher={isHomeroomTeacher}
                             canAdd={canAdd}

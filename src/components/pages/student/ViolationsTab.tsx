@@ -1,14 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import { CardTitle, CardDescription } from '../../ui/Card';
 import { Button } from '../../ui/Button';
-import { PlusIcon, ShieldAlertIcon, PencilIcon, TrashIcon, AlertTriangleIcon, CameraIcon, BellIcon, FilterIcon, FileTextIcon, FileSpreadsheetIcon, DownloadIcon, LockIcon, UserIcon, MessageCircle, AlertCircle } from 'lucide-react';
+import { PlusIcon, ShieldAlertIcon, PencilIcon, TrashIcon, AlertTriangleIcon, CameraIcon, BellIcon, FilterIcon, FileTextIcon, FileSpreadsheetIcon, DownloadIcon, LockIcon, UserIcon, MessageCircle, AlertCircle, Calendar } from 'lucide-react';
 import { ViolationRow } from './types';
 import { DropdownMenu, DropdownTrigger, DropdownContent, DropdownItem } from '../../ui/DropdownMenu';
+import { SemesterSelector } from '../../ui/SemesterSelector';
 import { exportViolationsToPDF, exportViolationsToExcel } from '../../../services/violationExport';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../hooks/useToast';
 import { createWhatsAppLink, generateViolationMessage } from '../../../utils/whatsappUtils';
 import { useSemester } from '../../../contexts/SemesterContext';
+import { schoolDate } from '../../../utils/reminderDates';
+import {
+    buildViolationMonthOptions,
+    filterViolationsByPeriodAndSeverity,
+    formatViolationMonthLabel,
+} from './violationMeta';
 
 // Severity levels configuration
 export const SEVERITY_LEVELS = {
@@ -49,6 +56,8 @@ interface ViolationsTabProps {
     parentName?: string | null;
     parentPhone?: string | null;
     className?: string;
+    selectedSemesterId?: string | null;
+    onSelectSemesterId?: (semesterId: string | null) => void;
     semesterLabel?: string;
     isHomeroomTeacher?: boolean;
     canAdd?: boolean;
@@ -330,23 +339,92 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
     parentPhone,
     className,
     isHomeroomTeacher = false,
+    selectedSemesterId,
+    onSelectSemesterId,
     semesterLabel,
     canAdd = true,
     canManageAllRecords = false,
 }) => {
     const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
+    const [monthFilter, setMonthFilter] = useState<string>('all');
 
-    const { isLocked } = useSemester();
+    const { isLocked, semesters, activeSemester } = useSemester();
     const { user } = useAuth();
     const toast = useToast();
 
-    const totalPoints = useMemo(() => violations.reduce((sum, v) => sum + v.points, 0), [violations]);
+    const currentMonthWib = useMemo(() => schoolDate().slice(0, 7), []);
 
-    const filteredViolations = useMemo(() => {
-        return [...violations]
-            .filter(v => severityFilter === 'all' || v.severity === severityFilter)
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    }, [violations, severityFilter]);
+    const selectedSemesterObj = useMemo(
+        () => (selectedSemesterId ? semesters.find(s => s.id === selectedSemesterId) || null : null),
+        [selectedSemesterId, semesters]
+    );
+
+    const monthOptions = useMemo(
+        () =>
+            buildViolationMonthOptions({
+                violations,
+                semesterRange: selectedSemesterObj,
+                currentMonth: currentMonthWib,
+            }),
+        [violations, selectedSemesterObj, currentMonthWib]
+    );
+
+    const effectiveMonthFilter = useMemo(() => {
+        if (monthFilter === 'all' || monthFilter === currentMonthWib) return monthFilter;
+        return monthOptions.some(opt => opt.value === monthFilter) ? monthFilter : 'all';
+    }, [monthFilter, currentMonthWib, monthOptions]);
+
+    const currentMonthCount = useMemo(
+        () => monthOptions.find(opt => opt.value === currentMonthWib)?.count ?? 0,
+        [monthOptions, currentMonthWib]
+    );
+
+    const isCurrentMonthActive = effectiveMonthFilter === currentMonthWib;
+
+    const handleSelectSemester = (semId: string) => {
+        onSelectSemesterId?.(semId === 'all' ? null : semId);
+        setMonthFilter('all');
+    };
+
+    const handleToggleCurrentMonth = () => {
+        if (isCurrentMonthActive) {
+            setMonthFilter('all');
+            return;
+        }
+        // If user is browsing an older semester that does not cover the current month,
+        // switch to the active semester so "Bulan Ini" immediately shows current-month records.
+        if (
+            onSelectSemesterId &&
+            selectedSemesterObj &&
+            activeSemester &&
+            selectedSemesterObj.id !== activeSemester.id
+        ) {
+            const semStartMonth = selectedSemesterObj.start_date.slice(0, 7);
+            const semEndMonth = selectedSemesterObj.end_date.slice(0, 7);
+            if (currentMonthWib < semStartMonth || currentMonthWib > semEndMonth) {
+                onSelectSemesterId(activeSemester.id);
+            }
+        }
+        setMonthFilter(currentMonthWib);
+    };
+
+    const { periodViolations, filteredViolations } = useMemo(
+        () =>
+            filterViolationsByPeriodAndSeverity(violations, {
+                monthFilter: effectiveMonthFilter,
+                severityFilter,
+            }),
+        [violations, effectiveMonthFilter, severityFilter]
+    );
+
+    const totalPoints = useMemo(
+        () => periodViolations.reduce((sum, v) => sum + v.points, 0),
+        [periodViolations]
+    );
+
+    const hasActiveFilters = effectiveMonthFilter !== 'all' || severityFilter !== 'all';
+    const activeMonthLabel =
+        effectiveMonthFilter !== 'all' ? formatViolationMonthLabel(effectiveMonthFilter) : null;
 
     return (
         <div className="p-4 sm:p-6 space-y-6">
@@ -357,7 +435,9 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
                         <ShieldAlertIcon className="w-5 h-5 text-rose-500 shrink-0" /> Riwayat Pelanggaran
                     </CardTitle>
                     <CardDescription className="mt-1 text-slate-500 dark:text-slate-400 text-sm">
-                        Semua catatan pelanggaran tata tertib sekolah.
+                        {activeMonthLabel
+                            ? `Menampilkan catatan pelanggaran bulan ${activeMonthLabel}${semesterLabel ? ` (${semesterLabel})` : ''}.`
+                            : 'Semua catatan pelanggaran tata tertib sekolah.'}
                     </CardDescription>
                 </div>
                 <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
@@ -408,20 +488,73 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
             <ThresholdAlert totalPoints={totalPoints} studentName={studentName} />
 
             {/* Stats */}
-            <ViolationStats violations={violations} />
+            <ViolationStats violations={periodViolations} />
 
             {/* Filters */}
-            <div className="flex flex-wrap items-center gap-3 mb-6 pb-4 border-b border-gray-200 dark:border-gray-700">
-                <div className="flex items-center gap-2">
-                    <FilterIcon className="w-4 h-4 text-gray-400" />
-                    <span className="text-sm text-gray-500">Filter:</span>
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mb-6 pb-4 border-b border-gray-200 dark:border-gray-700">
+                <div className="flex items-center gap-1.5 shrink-0">
+                    <FilterIcon className="w-4 h-4 text-gray-400" aria-hidden="true" />
+                    <span className="text-sm text-gray-500 dark:text-slate-400">Filter:</span>
                 </div>
+
+                {/* Quick 1-click Current Month Toggle */}
+                <button
+                    type="button"
+                    onClick={handleToggleCurrentMonth}
+                    aria-pressed={isCurrentMonthActive}
+                    className={`min-h-[38px] h-9 px-3 text-sm font-medium rounded-lg border inline-flex items-center gap-1.5 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                        isCurrentMonthActive
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80'
+                    }`}
+                >
+                    <Calendar className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Bulan Ini</span>
+                    {currentMonthCount > 0 && (
+                        <span
+                            className={`px-1.5 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
+                                isCurrentMonthActive
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300'
+                            }`}
+                        >
+                            {currentMonthCount}
+                        </span>
+                    )}
+                </button>
+
+                {/* Month Filter */}
+                <select
+                    aria-label="Filter bulan pelanggaran"
+                    value={effectiveMonthFilter}
+                    onChange={(e) => setMonthFilter(e.target.value)}
+                    className="min-h-[38px] h-9 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                >
+                    <option value="all">Semua Bulan</option>
+                    {monthOptions.map(opt => (
+                        <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                        </option>
+                    ))}
+                </select>
+
+                {/* Semester Selector (synced with page semester filter) */}
+                {onSelectSemesterId && (
+                    <SemesterSelector
+                        value={selectedSemesterId || 'all'}
+                        onChange={handleSelectSemester}
+                        size="sm"
+                        includeAllOption={true}
+                        className="w-full sm:w-52"
+                    />
+                )}
 
                 {/* Severity Filter */}
                 <select
+                    aria-label="Filter tingkat pelanggaran"
                     value={severityFilter}
                     onChange={(e) => setSeverityFilter(e.target.value as SeverityFilter)}
-                    className="px-3 py-1.5 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300"
+                    className="min-h-[38px] h-9 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 >
                     <option value="all">Semua Tingkat</option>
                     <option value="ringan">Ringan</option>
@@ -429,10 +562,14 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
                     <option value="berat">Berat</option>
                 </select>
 
-                {severityFilter !== 'all' && (
-                    <button type="button"
-                        onClick={() => setSeverityFilter('all')}
-                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+                {hasActiveFilters && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setMonthFilter('all');
+                            setSeverityFilter('all');
+                        }}
+                        className="min-h-[36px] px-2 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
                     >
                         Reset Filter
                     </button>
@@ -472,13 +609,33 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
                             <ShieldAlertIcon className="w-8 h-8 text-slate-400 dark:text-slate-600" />
                         </div>
                         <h4 className="text-lg font-semibold text-slate-900 dark:text-white">
-                            {violations.length === 0 ? 'Tidak Ada Pelanggaran' : 'Tidak Ada Hasil Filter'}
+                            {activeMonthLabel
+                                ? `Tidak Ada Pelanggaran pada ${activeMonthLabel}`
+                                : violations.length === 0
+                                    ? 'Tidak Ada Pelanggaran'
+                                    : 'Tidak Ada Hasil Filter'}
                         </h4>
-                        <p className="text-sm text-slate-500 dark:text-slate-400">
-                            {violations.length === 0
-                                ? `Tidak ada pelanggaran untuk ${semesterLabel || 'semester yang dipilih'}.`
-                                : 'Coba ubah filter untuk melihat pelanggaran lainnya.'}
+                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                            {activeMonthLabel
+                                ? `Belum ada catatan pelanggaran pada bulan ${activeMonthLabel}${severityFilter !== 'all' ? ` untuk tingkat ${SEVERITY_LEVELS[severityFilter].label}` : ''}.`
+                                : violations.length === 0
+                                    ? `Tidak ada pelanggaran untuk ${semesterLabel || 'semester yang dipilih'}.`
+                                    : 'Coba ubah filter untuk melihat pelanggaran lainnya.'}
                         </p>
+                        {hasActiveFilters && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                    setMonthFilter('all');
+                                    setSeverityFilter('all');
+                                }}
+                                className="mt-4"
+                            >
+                                Tampilkan Semua Bulan
+                            </Button>
+                        )}
                     </div>
                 )
             }
