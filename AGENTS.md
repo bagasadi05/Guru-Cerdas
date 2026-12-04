@@ -47,6 +47,29 @@ Code & komentar dalam Bahasa Inggris. Dokumentasi & teks user-facing dalam Bahas
 - **PowerShell Separator:** Gunakan `;` (titik koma) sebagai pemisah perintah berurutan di PowerShell, bukan `&&` (PowerShell 5.1 tidak mendukung operator `&&`).
 - **Line Endings (CRLF vs LF):** Saat menggunakan `edit_file` pada workspace Windows, pastikan baris target dinormalisasi (`\r\n` -> `\n`) untuk menghindari kegagalan *exact character match*.
 
+## Anti-Plenger Coding Rules (Wajib Dipatuhi)
+
+1. **Baca Dulu Sebelum Ubah (No Blind Edits)**
+   - Selalu baca file target, consumer/caller terkait, dan `docs/CONTEXT.md` sebelum menulis kode.
+   - Jangan pernah menebak nama tabel, kolom DB, signature RPC, atau path file — verifikasi langsung di `src/services/database.types.ts`, kode sumber, atau MCP Supabase.
+2. **Type Safety Ketat (No `any`, No Silent Drift)**
+   - Dilarang menambah `any`, `@ts-ignore`, atau `@ts-expect-error` baru untuk membungkam error.
+   - Setiap perubahan pada `src/services/database.types.ts` atau migrasi SQL **wajib** diikuti `npx tsc --noEmit` dan `npm run audit:schema` agar mismatch di service maupun fixture test langsung tertangkap.
+3. **Verifikasi Nyata Sebelum Klaim "Selesai"**
+   - Dilarang menyatakan tugas selesai sebelum menjalankan dan melihat hasil lolos dari: `npx tsc --noEmit`, `npx eslint <file-terubah> --max-warnings=-1`, dan unit test yang relevan.
+   - Untuk perubahan routing, styling, config, atau bundle, wajib verifikasi `npm run build`.
+   - Jika ada test/check yang gagal (termasuk pre-existing), laporkan secara jujur — jangan disembunyikan atau dilewati diam-diam.
+4. **Disiplin Arsitektur & Scope Minimal**
+   - Patuhi batas modul di `docs/CONTEXT.md`: `src/components/ui/` **0 pengecualian** dilarang impor `supabase`; offline write hanya lewat `functionalQueue.addToQueue`; tanggal sekolah pakai `schoolDate()` (WIB); endpoint `api/` wajib guard (`authenticateRequest`, rate limiter, origin check).
+   - Ubah hanya yang relevan dengan tugas — hindari refactor melebar atau menghapus komentar/kode yang tidak terkait.
+5. **Supabase & Keamanan**
+   - Sebelum menerapkan migrasi atau mengubah RLS, cek dulu `list_migrations` / schema live agar tidak terjadi duplikasi atau drift antara repo dan DB.
+   - Tabel baru wajib `ENABLE ROW LEVEL SECURITY` + policy `TO authenticated` + InitPlan `(SELECT auth.uid())`; fungsi `SECURITY DEFINER` wajib `SET search_path = public, pg_temp`.
+   - Jangan pernah hardcode, print, atau commit API key/token, dan jangan pernah menaruh secret di variabel `VITE_*`.
+6. **Komunikasi Jujur & Bahasa Indonesia**
+   - Penjelasan ke user selalu dalam **Bahasa Indonesia** yang ringkas dan to-the-point (kode & komentar tetap Bahasa Inggris).
+   - Jika ada konflik antara permintaan, dokumentasi, dan kondisi kode/DB live — tunjukkan kontradiksinya secara eksplisit, jangan berasumsi diam-diam.
+
 <!-- antislop:start -->
 ## antislop
 For UI, copy, people, mobile layout, or code comments work, read `.agents/skills/antislop/SKILL.md` (core) and then the skill for the task:

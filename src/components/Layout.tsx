@@ -162,12 +162,13 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       <div className="flex flex-col flex-1 w-full overflow-hidden relative z-10">
         {/* Header */}
         <header
-          className="h-16 lg:h-20 flex items-center justify-between px-4 lg:px-8 sticky top-0 z-sticky transition-all duration-300"
+          className="shrink-0 flex items-center justify-between px-4 lg:px-8 sticky top-0 z-sticky transition-all duration-300"
+          style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
           role="banner"
         >
           <div className="absolute inset-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl border-b border-white/20 dark:border-white/5 shadow-sm"></div>
 
-          <div className="relative z-10 flex items-center gap-3 w-full">
+          <div className="relative z-10 flex items-center gap-3 w-full h-16 lg:h-20">
 
 
             {/* Search button */}
@@ -189,7 +190,12 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
         <main
           id="main-content"
-          className={`flex-1 overflow-hidden ${isMobile && isLandscape ? 'pl-16' : ''}`}
+          className="flex-1 overflow-hidden"
+          style={
+            isMobile && isLandscape
+              ? { paddingLeft: 'calc(4rem + env(safe-area-inset-left, 0px))' }
+              : undefined
+          }
           role="main"
         >
           <PullToRefresh
@@ -213,12 +219,14 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
               items={dynamicMoreMenuItems}
             />
 
-            <EnhancedMobileBottomNav
-              moreMenuItems={dynamicMoreMenuItems}
-              navItems={dynamicMobileNavItems}
-              isMoreMenuOpen={isMoreMenuOpen}
-              onMoreMenuToggle={() => setIsMoreMenuOpen(!isMoreMenuOpen)}
-            />
+            {!isLandscape && (
+              <EnhancedMobileBottomNav
+                moreMenuItems={dynamicMoreMenuItems}
+                navItems={dynamicMobileNavItems}
+                isMoreMenuOpen={isMoreMenuOpen}
+                onMoreMenuToggle={() => setIsMoreMenuOpen(!isMoreMenuOpen)}
+              />
+            )}
 
             {isLandscape && (
               <LandscapeSideRail

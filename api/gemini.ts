@@ -157,7 +157,12 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
 
   const apiKey = pickNextKey();
   if (!apiKey) {
-    res.status(500).json({ error: 'GEMINI_API_KEY is not configured' });
+    const waitMs = Math.max(
+      1000,
+      Math.min(...getKeys().map((key) => keyCooldowns.get(key) ?? Date.now())) - Date.now(),
+    );
+    res.setHeader('Retry-After', String(Math.ceil(waitMs / 1000)));
+    res.status(429).json({ error: 'Provider keys are cooling down', requestId });
     return;
   }
 

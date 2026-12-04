@@ -3,10 +3,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '../../../../hooks/useToast';
 import { useAuth } from '../../../../hooks/useAuth';
 import { useSemester } from '../../../../contexts/SemesterContext';
+import { queryKeys } from '../../../../lib/queryKeys';
 import {
+    analyzePromotionPlanCoverage,
     computeGrade4LiveCounters,
+    deriveGraduationYear,
     generateBalancedGrade4Draft,
     RETAINED_TARGET,
+    resolveDefaultPromotionPeriod,
+    validatePromotionPeriodSelection,
+    type PromotionAcademicYearOption,
+    type PromotionPlanCoverageResult,
 } from '../../../../utils/gradePromotionEngine';
 import {
     fetchGradePromotionWorkspace,
@@ -14,10 +21,13 @@ import {
     buildPlannedStudentMoves,
     executeGradePromotion,
     rollbackGradePromotion,
+    checkPromotionRollbackImpact,
     exportClassPromotionToExcel,
     DEFAULT_PROMOTION_DRAFT,
     type GradePromotionWorkspaceData,
+    type PromotionBatchRecord,
     type PromotionDraftState,
+    type PromotionRollbackImpact,
 } from '../../../../services/gradePromotionService';
 
 export type StepNumber = 1 | 2 | 3 | 4;
@@ -28,6 +38,7 @@ export interface ClassTransitionSummaryRow {
     targetLabel: string;
     movingCount: number;
     retainedCount: number;
+    isUnmapped?: boolean;
 }
 
 export interface GradePromotionStepMeta {
@@ -38,17 +49,45 @@ export interface GradePromotionStepMeta {
 
 interface UseGradePromotionWizardParams {
     isOpen: boolean;
-    targetAcademicYearId?: string | null;
-    targetAcademicYearName?: string;
+    academicYears?: PromotionAcademicYearOption[];
 }
+
+const PROMOTION_INVALIDATION_KEYS: readonly (readonly unknown[])[] = [
+    queryKeys.students.all,
+    ['studentsForAttendance'],
+    ['studentsForMassInput'],
+    ['studentsPageData'],
+    ['studentProfile'],
+    ['studentStats'],
+    ['studentDetails'],
+    queryKeys.classes.all,
+    ['classStudentCounts'],
+    ['analytics_allowed_classes'],
+    ['class_comparison'],
+    ['teacher_class_assignments'],
+    ['teacher-assignments-ph'],
+    ['grade-promotion'],
+    queryKeys.dashboard.all,
+    ['dashboard_data'],
+    ['analyticsData'],
+];
+
+const EMPTY_PLAN_COVERAGE: PromotionPlanCoverageResult = {
+    unmappedRegularClasses: [],
+    unmappedRegularStudentCount: 0,
+    unrecognizedClasses: [],
+    unrecognizedStudentCount: 0,
+    unassignedGrade3Count: 0,
+    emptyTargetClasses: [],
+    hasBlockingIssues: false,
+};
 
 /**
  * Headless state and mutation orchestration hook for the 4-step Grade Promotion wizard.
  */
 export function useGradePromotionWizard({
     isOpen,
-    targetAcademicYearId,
-    targetAcademicYearName,
+    academicYears,
 }: UseGradePromotionWizardParams) {
     const { isAdmin } = useAuth();
     const { activeSemester, activeAcademicYear, semesters } = useSemester();
@@ -63,6 +102,17 @@ export function useGradePromotionWizard({
     const [rollingBack, setRollingBack] = useState<boolean>(false);
     const [confirmExecute, setConfirmExecute] = useState<boolean>(false);
 
+    // Rollback confirmation + impact inspection state (Decision D4)
+    const [rollbackConfirmOpen, setRollbackConfirmOpen] = useState<boolean>(false);
+    const [checkingRollbackImpact, setCheckingRollbackImpact] = useState<boolean>(false);
+    const [rollbackImpact, setRollbackImpact] = useState<PromotionRollbackImpact | null>(null);
+
+    // Explicit source -> target academic period selection
+    const [fromAcademicYearId, setFromAcademicYearId] = useState<string>('');
+    const [fromSemesterId, setFromSemesterId] = useState<string>('');
+    const [toAcademicYearId, setToAcademicYearId] = useState<string>('');
+    const [toSemesterId, setToSemesterId] = useState<string>('');
+
     const [workspace, setWorkspace] = useState<GradePromotionWorkspaceData | null>(null);
     const [draft, setDraft] = useState<PromotionDraftState>(DEFAULT_PROMOTION_DRAFT);
     const [expandedClassId, setExpandedClassId] = useState<string | null>(null);
@@ -76,17 +126,189 @@ export function useGradePromotionWizard({
     const [sourceClassFilter, setSourceClassFilter] = useState<string>('ALL');
     const [placementFilter, setPlacementFilter] = useState<'ALL' | 'UNASSIGNED' | 'ASSIGNED'>('ALL');
 
-    const effectiveYearName = targetAcademicYearName || activeAcademicYear?.name || 'Tahun Ajaran Baru';
-
-    const targetSemesterId = useMemo(() => {
-        if (targetAcademicYearId) {
-            const firstSem = semesters.find(
-                s => s.academic_year_id === targetAcademicYearId && s.semester_number === 1
-            );
-            if (firstSem) return firstSem.id;
+    const availableAcademicYears = useMemo<PromotionAcademicYearOption[]>(() => {
+        if (academicYears && academicYears.length > 0) {
+            return [...academicYears].sort((a, b) => a.start_date.localeCompare(b.start_date));
         }
-        return activeSemester?.id || null;
-    }, [targetAcademicYearId, semesters, activeSemester]);
+
+        const grouped = new Map<string, PromotionAcademicYearOption>();
+        for (const sem of semesters) {
+            const yr = sem.academic_years;
+            if (!yr) continue;
+            const existing = grouped.get(yr.id);
+            const semOpt = {
+                id: sem.id,
+                academic_year_id: sem.academic_year_id,
+                name: sem.name,
+                semester_number: sem.semester_number,
+                start_date: sem.start_date,
+                end_date: sem.end_date,
+                is_active: sem.is_active,
+                is_locked: sem.is_locked,
+            };
+            if (existing) {
+                existing.semesters.push(semOpt);
+            } else {
+                grouped.set(yr.id, {
+                    id: yr.id,
+                    name: yr.name,
+                    start_date: yr.start_date,
+                    end_date: yr.end_date,
+                    is_active: yr.is_active,
+                    semesters: [semOpt],
+                });
+            }
+        }
+
+        return Array.from(grouped.values())
+            .map(y => ({
+                ...y,
+                semesters: [...y.semesters].sort((a, b) => a.semester_number - b.semester_number),
+            }))
+            .sort((a, b) => a.start_date.localeCompare(b.start_date));
+    }, [academicYears, semesters]);
+
+    // Initialize explicit source -> target selection whenever modal opens
+    useEffect(() => {
+        if (!isOpen) return;
+        const defaults = resolveDefaultPromotionPeriod(
+            availableAcademicYears,
+            activeAcademicYear?.id,
+            activeSemester?.id
+        );
+        setFromAcademicYearId(defaults.fromAcademicYearId);
+        setFromSemesterId(defaults.fromSemesterId);
+        setToAcademicYearId(defaults.toAcademicYearId);
+        setToSemesterId(defaults.toSemesterId);
+        setConfirmExecute(false);
+        setRollbackConfirmOpen(false);
+        setRollbackImpact(null);
+    }, [isOpen, availableAcademicYears, activeAcademicYear?.id, activeSemester?.id]);
+
+    const fromAcademicYear = useMemo(
+        () => availableAcademicYears.find(y => y.id === fromAcademicYearId) || null,
+        [availableAcademicYears, fromAcademicYearId]
+    );
+
+    const toAcademicYear = useMemo(
+        () => availableAcademicYears.find(y => y.id === toAcademicYearId) || null,
+        [availableAcademicYears, toAcademicYearId]
+    );
+
+    const fromSemesters = useMemo(
+        () => [...(fromAcademicYear?.semesters || [])].sort((a, b) => a.semester_number - b.semester_number),
+        [fromAcademicYear]
+    );
+
+    const toSemesters = useMemo(
+        () => [...(toAcademicYear?.semesters || [])].sort((a, b) => a.semester_number - b.semester_number),
+        [toAcademicYear]
+    );
+
+    const periodValidation = useMemo(
+        () =>
+            validatePromotionPeriodSelection({
+                academicYears: availableAcademicYears,
+                fromAcademicYearId,
+                fromSemesterId,
+                toAcademicYearId,
+                toSemesterId,
+                copyTeacherAssignments: draft.copyTeacherAssignments,
+            }),
+        [
+            availableAcademicYears,
+            fromAcademicYearId,
+            fromSemesterId,
+            toAcademicYearId,
+            toSemesterId,
+            draft.copyTeacherAssignments,
+        ]
+    );
+
+    const graduationYear = useMemo(
+        () => deriveGraduationYear(fromAcademicYear || activeAcademicYear),
+        [fromAcademicYear, activeAcademicYear]
+    );
+
+    const effectiveYearName =
+        toAcademicYear?.name ||
+        periodValidation.suggestedNextYear?.name ||
+        activeAcademicYear?.name ||
+        'Tahun Ajaran Baru';
+
+    const handleChangeFromAcademicYear = useCallback(
+        (nextYearId: string) => {
+            setFromAcademicYearId(nextYearId);
+            setConfirmExecute(false);
+
+            const nextFromYear = availableAcademicYears.find(y => y.id === nextYearId) || null;
+            const nextFromSems = [...(nextFromYear?.semesters || [])].sort(
+                (a, b) => a.semester_number - b.semester_number
+            );
+            const preferredFromSem =
+                nextFromSems.find(s => s.is_active) || nextFromSems[nextFromSems.length - 1] || null;
+            setFromSemesterId(preferredFromSem?.id || '');
+
+            if (nextFromYear) {
+                const currentTarget = availableAcademicYears.find(y => y.id === toAcademicYearId);
+                const isTargetStillNewer =
+                    currentTarget &&
+                    currentTarget.id !== nextFromYear.id &&
+                    currentTarget.start_date > nextFromYear.start_date;
+
+                if (!isTargetStillNewer) {
+                    const nextTarget =
+                        availableAcademicYears.find(
+                            y => y.id !== nextFromYear.id && y.start_date > nextFromYear.start_date
+                        ) || null;
+                    setToAcademicYearId(nextTarget?.id || '');
+                    const nextTargetSems = [...(nextTarget?.semesters || [])].sort(
+                        (a, b) => a.semester_number - b.semester_number
+                    );
+                    const preferredTargetSem =
+                        nextTargetSems.find(s => s.semester_number === 1) || nextTargetSems[0] || null;
+                    setToSemesterId(preferredTargetSem?.id || '');
+                }
+            }
+        },
+        [availableAcademicYears, toAcademicYearId]
+    );
+
+    const handleChangeFromSemester = useCallback((nextSemId: string) => {
+        setFromSemesterId(nextSemId);
+        setConfirmExecute(false);
+    }, []);
+
+    const handleChangeToAcademicYear = useCallback(
+        (nextYearId: string) => {
+            setToAcademicYearId(nextYearId);
+            setConfirmExecute(false);
+            setRollbackConfirmOpen(false);
+            setRollbackImpact(null);
+
+            const nextToYear = availableAcademicYears.find(y => y.id === nextYearId) || null;
+            const nextToSems = [...(nextToYear?.semesters || [])].sort(
+                (a, b) => a.semester_number - b.semester_number
+            );
+            const preferredToSem =
+                nextToSems.find(s => s.semester_number === 1) || nextToSems[0] || null;
+            setToSemesterId(preferredToSem?.id || '');
+        },
+        [availableAcademicYears]
+    );
+
+    const handleChangeToSemester = useCallback((nextSemId: string) => {
+        setToSemesterId(nextSemId);
+        setConfirmExecute(false);
+    }, []);
+
+    const invalidatePromotionQueries = useCallback(async () => {
+        await Promise.all(
+            PROMOTION_INVALIDATION_KEYS.map(queryKey =>
+                queryClient.invalidateQueries({ queryKey })
+            )
+        );
+    }, [queryClient]);
 
     const loadWorkspace = useCallback(async () => {
         if (!isOpen) return;
@@ -94,8 +316,8 @@ export function useGradePromotionWizard({
         setLoadError(null);
         try {
             const data = await fetchGradePromotionWorkspace(
-                activeSemester?.id || null,
-                targetAcademicYearId || activeAcademicYear?.id || null
+                fromSemesterId || activeSemester?.id || null,
+                toAcademicYearId || null
             );
             setWorkspace(data);
             setDraft(data.activeDraft);
@@ -106,11 +328,10 @@ export function useGradePromotionWizard({
         } finally {
             setLoading(false);
         }
-    }, [isOpen, activeSemester?.id, targetAcademicYearId, activeAcademicYear?.id, toast]);
+    }, [isOpen, fromSemesterId, activeSemester?.id, toAcademicYearId, toast]);
 
     useEffect(() => {
         if (isOpen) {
-            setConfirmExecute(false);
             loadWorkspace();
         }
     }, [isOpen, loadWorkspace]);
@@ -209,6 +430,21 @@ export function useGradePromotionWizard({
         );
     }, [workspace, draft]);
 
+    const planCoverage = useMemo<PromotionPlanCoverageResult>(() => {
+        if (!workspace) return EMPTY_PLAN_COVERAGE;
+        return analyzePromotionPlanCoverage(
+            workspace.classes,
+            workspace.students,
+            workspace.autoMap,
+            draft
+        );
+    }, [workspace, draft]);
+
+    const canExecute =
+        periodValidation.isValid &&
+        !planCoverage.hasBlockingIssues &&
+        plannedMoves.length > 0;
+
     const moveSummary = useMemo(() => {
         let graduated = 0;
         let promoted = 0;
@@ -229,6 +465,7 @@ export function useGradePromotionWizard({
 
     const classTransitionSummary = useMemo<ClassTransitionSummaryRow[]>(() => {
         if (!workspace) return [];
+        const unmappedClassIds = new Set(planCoverage.unmappedRegularClasses.map(c => c.classId));
         const rows: ClassTransitionSummaryRow[] = [];
 
         for (const cls of workspace.autoMap.grade6GraduationClasses) {
@@ -236,7 +473,7 @@ export function useGradePromotionWizard({
             rows.push({
                 fromClassId: cls.id,
                 fromClassName: cls.name,
-                targetLabel: 'Lulus (Alumni)',
+                targetLabel: `Lulus (Alumni ${graduationYear})`,
                 movingCount: clsMoves.filter(m => m.action_type === 'graduated').length,
                 retainedCount: clsMoves.filter(m => m.action_type === 'retained').length,
             });
@@ -252,6 +489,7 @@ export function useGradePromotionWizard({
                 targetLabel: classById.get(targetId)?.name || 'Belum dipilih',
                 movingCount: clsMoves.filter(m => m.action_type === 'promoted').length,
                 retainedCount: clsMoves.filter(m => m.action_type === 'retained').length,
+                isUnmapped: unmappedClassIds.has(cls.id),
             });
         }
 
@@ -267,7 +505,15 @@ export function useGradePromotionWizard({
         }
 
         return rows;
-    }, [workspace, plannedMoves, regularSourceClasses, draft.classTargetOverrides, classById]);
+    }, [
+        workspace,
+        plannedMoves,
+        regularSourceClasses,
+        draft.classTargetOverrides,
+        classById,
+        planCoverage.unmappedRegularClasses,
+        graduationYear,
+    ]);
 
     const handleToggleGraduateStudent = useCallback((studentId: string) => {
         setDraft(prev => {
@@ -343,10 +589,10 @@ export function useGradePromotionWizard({
         setSavingDraft(true);
         try {
             await saveDeliberationDraft({
-                fromAcademicYearId: activeAcademicYear?.id || null,
-                toAcademicYearId: targetAcademicYearId || activeAcademicYear?.id || null,
-                fromSemesterId: activeSemester?.id || null,
-                toSemesterId: targetSemesterId,
+                fromAcademicYearId: fromAcademicYearId || null,
+                toAcademicYearId: toAcademicYearId || null,
+                fromSemesterId: fromSemesterId || null,
+                toSemesterId: toSemesterId || null,
                 draft,
             });
             toast.success('Draf berhasil disimpan.');
@@ -355,7 +601,7 @@ export function useGradePromotionWizard({
         } finally {
             setSavingDraft(false);
         }
-    }, [activeAcademicYear?.id, targetAcademicYearId, activeSemester?.id, targetSemesterId, draft, toast]);
+    }, [fromAcademicYearId, toAcademicYearId, fromSemesterId, toSemesterId, draft, toast]);
 
     const handleExportExcel = useCallback(async () => {
         if (!workspace) return;
@@ -378,30 +624,55 @@ export function useGradePromotionWizard({
             toast.error('Hanya Admin yang dapat menyimpan kenaikan kelas.');
             return;
         }
-        if (grade4Counters.unassignedCount > 0) {
+        if (!periodValidation.isValid) {
+            toast.warning(periodValidation.errors[0] || 'Periode sumber dan tujuan belum valid.');
+            return;
+        }
+        if (planCoverage.unmappedRegularStudentCount > 0) {
             toast.warning(
-                `Masih ada ${grade4Counters.unassignedCount} siswa Kelas 3 yang belum dipilih kelas 4 tujuannya.`
+                `Masih ada ${planCoverage.unmappedRegularStudentCount} siswa reguler yang belum memiliki kelas tujuan.`
+            );
+            setStep(2);
+            return;
+        }
+        if (planCoverage.unassignedGrade3Count > 0) {
+            toast.warning(
+                `Masih ada ${planCoverage.unassignedGrade3Count} siswa Kelas 3 yang belum dipilih kelas 4 tujuannya.`
             );
             setStep(3);
+            return;
+        }
+        if (planCoverage.unrecognizedStudentCount > 0) {
+            toast.warning(
+                `Masih ada ${planCoverage.unrecognizedStudentCount} siswa di kelas tanpa tingkat (grade_level).`
+            );
             return;
         }
 
         setExecuting(true);
         try {
             const result = await executeGradePromotion({
-                fromAcademicYearId: activeAcademicYear?.id || null,
-                toAcademicYearId: targetAcademicYearId || activeAcademicYear?.id || null,
-                fromSemesterId: activeSemester?.id || null,
-                toSemesterId: targetSemesterId,
-                graduationYear: effectiveYearName,
+                fromAcademicYearId,
+                toAcademicYearId,
+                fromSemesterId,
+                toSemesterId,
+                graduationYear,
                 moves: plannedMoves,
                 copyTeacherAssignments: draft.copyTeacherAssignments,
             });
 
+            const assignmentNote = draft.copyTeacherAssignments
+                ? `, ${result.copied_assignments_count} penugasan guru disalin${
+                      result.skipped_assignments_count
+                          ? ` (${result.skipped_assignments_count} sudah ada dilewati)`
+                          : ''
+                  }`
+                : '';
+
             toast.success(
-                `Kenaikan kelas selesai (${result.promoted_count} naik kelas, ${result.rolled_count} masuk kelas 4, ${result.graduated_count} lulus).`
+                `Kenaikan kelas selesai (${result.promoted_count} naik kelas, ${result.rolled_count} masuk kelas 4, ${result.graduated_count} lulus${assignmentNote}).`
             );
-            await queryClient.invalidateQueries();
+            await invalidatePromotionQueries();
             await loadWorkspace();
             setConfirmExecute(false);
         } catch (err) {
@@ -411,59 +682,116 @@ export function useGradePromotionWizard({
         }
     }, [
         isAdmin,
-        grade4Counters.unassignedCount,
-        activeAcademicYear?.id,
-        targetAcademicYearId,
-        activeSemester?.id,
-        targetSemesterId,
-        effectiveYearName,
+        periodValidation,
+        planCoverage,
+        fromAcademicYearId,
+        toAcademicYearId,
+        fromSemesterId,
+        toSemesterId,
+        graduationYear,
         plannedMoves,
         draft.copyTeacherAssignments,
         toast,
-        queryClient,
+        invalidatePromotionQueries,
         loadWorkspace,
     ]);
 
-    const handleRollback = useCallback(async (batchId: string) => {
-        if (!isAdmin) return;
-        setRollingBack(true);
-        try {
-            const res = await rollbackGradePromotion(batchId);
-            toast.success(`Kenaikan kelas dibatalkan (${res.restored_count} siswa dikembalikan ke kelas semula).`);
-            await queryClient.invalidateQueries();
-            await loadWorkspace();
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Gagal membatalkan kenaikan kelas.');
-        } finally {
-            setRollingBack(false);
-        }
-    }, [isAdmin, toast, queryClient, loadWorkspace]);
+    const handleRequestRollback = useCallback(
+        async (batch: PromotionBatchRecord) => {
+            if (!isAdmin) return;
+            setRollbackConfirmOpen(true);
+            setCheckingRollbackImpact(true);
+            setRollbackImpact(null);
+            try {
+                const impact = await checkPromotionRollbackImpact(batch);
+                setRollbackImpact(impact);
+            } catch (err) {
+                toast.error(
+                    err instanceof Error
+                        ? err.message
+                        : 'Gagal memeriksa dampak pembatalan kenaikan kelas.'
+                );
+            } finally {
+                setCheckingRollbackImpact(false);
+            }
+        },
+        [isAdmin, toast]
+    );
 
-    const steps = useMemo<GradePromotionStepMeta[]>(() => [
-        {
-            id: 1,
-            label: '1. Kelulusan Kelas 6',
-            countText: `${grade6Students.length - draft.excludedGraduationStudentIds.length}/${grade6Students.length}`,
+    const handleCancelRollback = useCallback(() => {
+        setRollbackConfirmOpen(false);
+        setRollbackImpact(null);
+    }, []);
+
+    const handleConfirmRollback = useCallback(
+        async (batchId: string) => {
+            if (!isAdmin) return;
+            if (rollbackImpact?.hasNewerAppliedBatch) {
+                toast.error(
+                    'Tidak dapat membatalkan batch ini karena sudah ada kenaikan kelas yang lebih baru.'
+                );
+                return;
+            }
+            setRollingBack(true);
+            try {
+                const res = await rollbackGradePromotion(batchId);
+                const assignmentText = res.deleted_assignments_count
+                    ? `, ${res.deleted_assignments_count} penugasan guru salinan dihapus`
+                    : '';
+                toast.success(
+                    `Kenaikan kelas dibatalkan (${res.restored_count} siswa dikembalikan ke kelas semula${assignmentText}).`
+                );
+                setRollbackConfirmOpen(false);
+                setRollbackImpact(null);
+                await invalidatePromotionQueries();
+                await loadWorkspace();
+            } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Gagal membatalkan kenaikan kelas.');
+            } finally {
+                setRollingBack(false);
+            }
         },
-        {
-            id: 2,
-            label: '2. Kenaikan Kelas 1, 2, 4, 5',
-            countText: `${regularSourceClasses.length} kelas`,
-        },
-        {
-            id: 3,
-            label: '3. Pembagian Kelas 4',
-            countText:
-                grade4Counters.unassignedCount === 0
-                    ? 'Lengkap'
-                    : `${grade4Counters.unassignedCount} belum`,
-        },
-        {
-            id: 4,
-            label: '4. Ringkasan & Simpan',
-            countText: `${moveSummary.total} siswa`,
-        },
-    ], [grade6Students.length, draft.excludedGraduationStudentIds.length, regularSourceClasses.length, grade4Counters.unassignedCount, moveSummary.total]);
+        [isAdmin, rollbackImpact?.hasNewerAppliedBatch, toast, invalidatePromotionQueries, loadWorkspace]
+    );
+
+    const steps = useMemo<GradePromotionStepMeta[]>(
+        () => [
+            {
+                id: 1,
+                label: '1. Kelulusan Kelas 6',
+                countText: `${grade6Students.length - draft.excludedGraduationStudentIds.length}/${grade6Students.length}`,
+            },
+            {
+                id: 2,
+                label: '2. Kenaikan Kelas 1, 2, 4, 5',
+                countText:
+                    planCoverage.unmappedRegularStudentCount > 0
+                        ? `${planCoverage.unmappedRegularStudentCount} belum`
+                        : `${regularSourceClasses.length} kelas`,
+            },
+            {
+                id: 3,
+                label: '3. Pembagian Kelas 4',
+                countText:
+                    grade4Counters.unassignedCount === 0
+                        ? 'Lengkap'
+                        : `${grade4Counters.unassignedCount} belum`,
+            },
+            {
+                id: 4,
+                label: '4. Ringkasan & Simpan',
+                countText: `${moveSummary.total} siswa`,
+            },
+        ],
+        [
+            grade6Students.length,
+            draft.excludedGraduationStudentIds.length,
+            planCoverage.unmappedRegularStudentCount,
+            regularSourceClasses.length,
+            grade4Counters.unassignedCount,
+            moveSummary.total,
+        ]
+    );
 
     return {
         isAdmin,
@@ -477,6 +805,22 @@ export function useGradePromotionWizard({
         rollingBack,
         confirmExecute,
         setConfirmExecute,
+        rollbackConfirmOpen,
+        checkingRollbackImpact,
+        rollbackImpact,
+        availableAcademicYears,
+        fromAcademicYearId,
+        fromSemesterId,
+        toAcademicYearId,
+        toSemesterId,
+        fromAcademicYear,
+        toAcademicYear,
+        fromSemesters,
+        toSemesters,
+        periodValidation,
+        graduationYear,
+        planCoverage,
+        canExecute,
         workspace,
         draft,
         expandedClassId,
@@ -502,6 +846,10 @@ export function useGradePromotionWizard({
         classById,
         classTransitionSummary,
         loadWorkspace,
+        handleChangeFromAcademicYear,
+        handleChangeFromSemester,
+        handleChangeToAcademicYear,
+        handleChangeToSemester,
         handleToggleGraduateStudent,
         handleGraduateAllGrade6,
         handleSetClassTargetOverride,
@@ -512,6 +860,8 @@ export function useGradePromotionWizard({
         handleSaveDraft,
         handleExportExcel,
         handleExecutePromotion,
-        handleRollback,
+        handleRequestRollback,
+        handleCancelRollback,
+        handleConfirmRollback,
     };
 }

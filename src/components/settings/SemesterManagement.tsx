@@ -461,8 +461,16 @@ export const SemesterManagement: React.FC = () => {
             <GradePromotionModal
                 isOpen={isPromotionModalOpen}
                 onClose={() => setIsPromotionModalOpen(false)}
-                targetAcademicYearId={years.find(y => y.is_active)?.id || years[0]?.id || null}
-                targetAcademicYearName={years.find(y => y.is_active)?.name || years[0]?.name}
+                academicYears={years}
+                onRequestCreateAcademicYear={(suggested) => {
+                    setIsPromotionModalOpen(false);
+                    setCreatingYear(true);
+                    if (suggested) {
+                        setNewYearName(suggested.name);
+                        setNewYearStart(suggested.start_date);
+                        setNewYearEnd(suggested.end_date);
+                    }
+                }}
             />
         </SettingsCard>
     );

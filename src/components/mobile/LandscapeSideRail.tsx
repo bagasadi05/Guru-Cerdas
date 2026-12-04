@@ -50,11 +50,17 @@ const LandscapeSideRail: React.FC<LandscapeSideRailProps> = ({
 
   return (
     <aside
-      className="fixed left-0 top-16 bottom-0 w-16 z-30
+      className="fixed left-0 bottom-0 z-30
                 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl 
                 border-r border-slate-200/50 dark:border-slate-800/50
                 flex flex-col items-center py-3 gap-1
                 overflow-y-auto scrollbar-hide"
+      style={{
+        top: 'calc(4rem + env(safe-area-inset-top, 0px))',
+        width: 'calc(4rem + env(safe-area-inset-left, 0px))',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
+      }}
       role="navigation"
       aria-label="Side rail navigation"
     >

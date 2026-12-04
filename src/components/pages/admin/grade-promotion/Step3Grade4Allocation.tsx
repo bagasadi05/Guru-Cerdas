@@ -128,7 +128,7 @@ export const Step3Grade4Allocation: React.FC<Step3Grade4AllocationProps> = ({
                         onChange={e => onSearchQueryChange(e.target.value)}
                         placeholder="Cari nama atau NIS siswa kelas 3..."
                         aria-label="Cari nama atau NIS siswa kelas 3"
-                        className="w-full min-h-[40px] pl-9 pr-4 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                        className="w-full min-h-[44px] sm:min-h-[40px] pl-9 pr-4 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                     />
                 </div>
 
@@ -137,7 +137,7 @@ export const Step3Grade4Allocation: React.FC<Step3Grade4AllocationProps> = ({
                         aria-label="Filter Kelas Asal"
                         value={sourceClassFilter}
                         onChange={e => onSourceClassFilterChange(e.target.value)}
-                        className="min-h-[40px] px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                        className="min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                     >
                         <option value="ALL">
                             Semua Kelas 3 ({workspace?.grade3DeliberationStudents.length || 0})
@@ -153,7 +153,7 @@ export const Step3Grade4Allocation: React.FC<Step3Grade4AllocationProps> = ({
                         aria-label="Filter Status Penempatan"
                         value={placementFilter}
                         onChange={e => onPlacementFilterChange(e.target.value as 'ALL' | 'UNASSIGNED' | 'ASSIGNED')}
-                        className="min-h-[40px] px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                        className="min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                     >
                         <option value="ALL">Semua Status</option>
                         <option value="UNASSIGNED">
@@ -228,7 +228,7 @@ export const Step3Grade4Allocation: React.FC<Step3Grade4AllocationProps> = ({
                                                                 type="button"
                                                                 aria-pressed={isSelected}
                                                                 onClick={() => onAssignStudent(student.id, targetCls.id)}
-                                                                className={`min-h-[36px] px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                                                                className={`min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
                                                                     isSelected
                                                                         ? 'bg-emerald-600 text-white'
                                                                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
@@ -242,7 +242,7 @@ export const Step3Grade4Allocation: React.FC<Step3Grade4AllocationProps> = ({
                                                         type="button"
                                                         aria-pressed={currentTarget === RETAINED_TARGET}
                                                         onClick={() => onAssignStudent(student.id, RETAINED_TARGET)}
-                                                        className={`min-h-[36px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+                                                        className={`min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
                                                             currentTarget === RETAINED_TARGET
                                                                 ? 'bg-rose-600 text-white'
                                                                 : 'text-slate-600 dark:text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'

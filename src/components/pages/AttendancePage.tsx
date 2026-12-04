@@ -180,8 +180,16 @@ const AttendancePage: React.FC = () => {
         );
     }
 
+    const hasFloatingSaveBar = isDirty && viewMode === 'list';
+
     return (
-        <div className="w-full min-h-full px-0 py-4 sm:p-6 lg:p-8 flex flex-col max-w-7xl mx-auto">
+        <div
+            className={`w-full min-h-full px-0 pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:pt-8 flex flex-col max-w-7xl mx-auto ${
+                hasFloatingSaveBar
+                    ? 'pb-[calc(11rem+env(safe-area-inset-bottom,0px))] sm:pb-28 lg:pb-24'
+                    : 'pb-4 sm:pb-6 lg:pb-8'
+            }`}
+        >
             <AttendanceHeader
                 onAnalyze={handleAnalyzeAttendance}
                 onExport={() => setIsExportModalOpen(true)}
@@ -205,7 +213,7 @@ const AttendancePage: React.FC = () => {
                 setDatePickerOpen={setDatePickerOpen}
             />
 
-            <main className="bg-transparent flex flex-col">
+            <div role="region" aria-label="Daftar Absensi" className="bg-transparent flex flex-col">
                 {/* Assistant Banners: Missing Weekdays & Auto-filled indicators */}
                 <AttendanceAssistantBanners
                     key={`${selectedClass}_${selectedDate}`}
@@ -382,7 +390,7 @@ const AttendancePage: React.FC = () => {
                         )}
                     </div>
                 )}
-            </main>
+            </div>
 
             {/* Attendance Modals & Overlays */}
             <AttendanceModals

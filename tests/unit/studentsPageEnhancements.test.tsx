@@ -25,6 +25,9 @@ describe('StudentStats Component', () => {
       parent_name: 'Bapak Dahlan',
       parent_phone: '081234567890',
       user_id: 'u1',
+      graduation_year: null,
+      last_class_name: null,
+      status: 'active',
     },
     {
       id: 's2',
@@ -41,6 +44,9 @@ describe('StudentStats Component', () => {
       parent_name: 'Ibu Zahra',
       parent_phone: '081234567891',
       user_id: 'u1',
+      graduation_year: null,
+      last_class_name: null,
+      status: 'active',
     },
     {
       id: 's3',
@@ -57,6 +63,9 @@ describe('StudentStats Component', () => {
       parent_name: 'Bapak Ali',
       parent_phone: '081234567892',
       user_id: 'u1',
+      graduation_year: null,
+      last_class_name: null,
+      status: 'active',
     },
   ];
 

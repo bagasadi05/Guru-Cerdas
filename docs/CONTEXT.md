@@ -68,3 +68,17 @@ supabase/functions/         dispatch-push, wa-worker, telegram, modul-ajar-ai-wo
 7. **Waktu**: tanggal sekolah pakai `schoolDate()` (WIB); format tampilan via
    `utils/dateHelpers.ts` / `localeFormatting.ts` — bukan `toLocaleDateString` inline baru.
 8. **Bahasa**: kode & komentar Inggris; teks UI/dokumen Indonesia.
+
+## Alur kanonik Kenaikan Kelas
+
+1. **Buat periode tujuan dulu**: sebelum menjalankan wizard, buat Tahun Ajaran baru (mis. `2027/2028`) beserta Semester Ganjil (Sem 1) di **Pengaturan → Tahun Ajaran & Semester**.
+2. **Pilih Sumber → Tujuan secara eksplisit**: di wizard Kenaikan Kelas, pilih Tahun & Semester Sumber (tahun berjalan, mis. `2026/2027`) dan Tahun & Semester Tujuan (tahun baru, mis. `2027/2028` Sem 1). Tahun tujuan wajib lebih baru dan berbeda dari sumber.
+3. **Eksekusi atomik (`execute_grade_promotion`)**:
+   - Kelas 6 lulus (`status='graduated'`, `class_id=NULL`, `graduation_year` 4 digit mis. `2027`).
+   - Kelas 1, 2, 4, 5 naik reguler; Kelas 3 masuk musyawarah pembagian Kelas 4.
+   - Riwayat tersimpan di `student_class_histories` dengan `academic_year_id` = tahun **sumber**.
+   - Penugasan guru disalin ke semester tujuan dengan `promotion_batch_id` (baris yang sudah ada dilewati tanpa ditimpa).
+4. **Aktifkan tahun ajaran baru**: setelah eksekusi selesai, aktifkan Semester 1 Tahun Ajaran baru.
+5. **Rollback (`rollback_grade_promotion`)**: memulihkan `class_id`, `status`, `graduation_year`, dan `last_class_name` siswa serta menghapus penugasan guru hasil salinan batch tersebut (`promotion_batch_id`). Diblokir jika sudah ada batch lebih baru yang aktif; jika semester tujuan sudah memiliki nilai/absensi, UI menampilkan peringatan & konfirmasi eksplisit.
+6. **Titik awal penggunaan**: siklus pertama memakai sistem ini adalah `2026/2027 → 2027/2028` (tidak dibuat riwayat retroaktif untuk `2025/2026`).
+
