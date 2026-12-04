@@ -106,6 +106,7 @@ export const ImportFromTeacherModal: React.FC<ImportFromTeacherModalProps> = ({ 
                 .from('students')
                 .select('*')
                 .eq('user_id', teacherData.user_id)
+                .eq('status', 'active')
                 .is('deleted_at', null);
 
             if (studentsError) throw studentsError;

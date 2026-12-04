@@ -282,12 +282,15 @@ const checkAttendanceReminder = async (userId: string): Promise<void> => {
         supabase
             .from('students')
             .select('id')
-            .eq('user_id', userId),
+            .eq('user_id', userId)
+            .eq('status', 'active')
+            .is('deleted_at', null),
         supabase
             .from('attendance')
             .select('id')
             .eq('user_id', userId)
-            .eq('date', today),
+            .eq('date', today)
+            .is('deleted_at', null),
     ]);
 
     if (studentsError || attendanceError) {

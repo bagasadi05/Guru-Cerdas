@@ -147,6 +147,7 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
         .from('students')
         .select('id, name, user_id, class_id, gender, avatar_url, access_code, parent_name, parent_phone, nis, nisn, birth_date, created_at, deleted_at')
         .eq('class_id', activeClassId)
+        .eq('status', 'active')
         .is('deleted_at', null);
 
       if (error) throw new Error(error.message);
@@ -166,6 +167,7 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
         .from('students')
         .select('class_id')
         .in('class_id', classIds)
+        .eq('status', 'active')
         .is('deleted_at', null);
 
       if (error) return {};

@@ -110,6 +110,7 @@ const searchStudents = async (
         .from('students')
         .select('id, name, gender, access_code, class_id, classes(name)')
         .eq('user_id', userId)
+        .eq('status', 'active')
         .is('deleted_at', null);
 
     if (!students) return [];
@@ -156,6 +157,7 @@ const searchClasses = async (
         .from('students')
         .select('class_id')
         .eq('user_id', userId)
+        .eq('status', 'active')
         .is('deleted_at', null);
 
     const studentCounts: Record<string, number> = {};

@@ -18,24 +18,33 @@ function readEasyModeAttribute(): boolean {
     return document.documentElement.getAttribute('data-easy-mode') === 'true';
 }
 
+interface NavigatorWithHints extends Navigator {
+    deviceMemory?: number;
+    connection?: { effectiveType?: string };
+    mozConnection?: { effectiveType?: string };
+    webkitConnection?: { effectiveType?: string };
+}
+
 /**
  * Detect if device is low performance based on hardware specs
  */
 function detectLowPerformanceDevice(): boolean {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
 
-    // Check hardware concurrency (CPU cores)
-    const cores = navigator.hardwareConcurrency || 4;
+    const nav = navigator as NavigatorWithHints;
 
-    // Check device memory (RAM in GB) - Chrome only
-    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory || 4;
+    // Check hardware concurrency (CPU cores)
+    const cores = nav.hardwareConcurrency || 4;
+
+    // Check device memory (RAM in GB) - Chromium only; do not penalize browsers that omit it
+    const memory = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : null;
 
     // Check connection type for slow network
-    const connection = (navigator as Navigator & { connection?: any; mozConnection?: any; webkitConnection?: any }).connection || (navigator as any).mozConnection || (navigator as any).webkitConnection;
+    const connection = nav.connection || nav.mozConnection || nav.webkitConnection;
     const isSlowConnection = connection?.effectiveType === '2g' || connection?.effectiveType === 'slow-2g';
 
     // Check if mobile
-    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(nav.userAgent);
 
     // Check screen size (smaller screens often mean lower-end devices)
     const isSmallScreen = window.innerWidth < 768;
@@ -45,8 +54,10 @@ function detectLowPerformanceDevice(): boolean {
     if (cores <= 2) score -= 3;
     else if (cores <= 4) score -= 1;
 
-    if (memory <= 2) score -= 3;
-    else if (memory <= 4) score -= 1;
+    if (memory !== null) {
+        if (memory <= 2) score -= 3;
+        else if (memory <= 4) score -= 1;
+    }
 
     if (isSlowConnection) score -= 2;
     if (isMobile && cores <= 4) score -= 1;
