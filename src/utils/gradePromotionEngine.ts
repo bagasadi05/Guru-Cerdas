@@ -336,3 +336,361 @@ export function computeGrade4LiveCounters(
         totalGrade3Students: grade3Students.length,
     };
 }
+
+export interface PromotionSemesterOption {
+    id: string;
+    academic_year_id: string | null;
+    name: string;
+    semester_number: number;
+    start_date: string;
+    end_date: string;
+    is_active: boolean | null;
+    is_locked: boolean | null;
+}
+
+export interface PromotionAcademicYearOption {
+    id: string;
+    name: string;
+    start_date: string;
+    end_date: string;
+    is_active: boolean | null;
+    semesters: PromotionSemesterOption[];
+}
+
+export interface SuggestedAcademicYear {
+    name: string;
+    start_date: string;
+    end_date: string;
+}
+
+export interface PromotionPeriodSelection {
+    fromAcademicYearId: string;
+    fromSemesterId: string;
+    toAcademicYearId: string;
+    toSemesterId: string;
+}
+
+export interface PromotionPeriodValidationResult {
+    isValid: boolean;
+    errors: string[];
+    needsNewTargetYear: boolean;
+    suggestedNextYear: SuggestedAcademicYear | null;
+}
+
+/**
+ * Derives a 4-digit calendar graduation year from an academic year record (e.g. 2026/2027 -> "2027").
+ */
+export function deriveGraduationYear(
+    academicYear: Pick<PromotionAcademicYearOption, 'name' | 'end_date'> | null | undefined
+): string {
+    if (academicYear?.end_date) {
+        const endYearMatch = academicYear.end_date.match(/^(\d{4})/);
+        if (endYearMatch) return endYearMatch[1];
+    }
+
+    if (academicYear?.name) {
+        const pairMatch = academicYear.name.match(/(\d{4})\s*[/-]\s*(\d{4})/);
+        if (pairMatch) return pairMatch[2];
+        const singleMatch = academicYear.name.match(/\b(\d{4})\b/);
+        if (singleMatch) return singleMatch[1];
+    }
+
+    return String(new Date().getFullYear());
+}
+
+/**
+ * Suggests the next Indonesian school academic year based on the source academic year.
+ */
+export function suggestNextAcademicYear(
+    sourceYear: Pick<PromotionAcademicYearOption, 'name' | 'start_date' | 'end_date'> | null | undefined
+): SuggestedAcademicYear | null {
+    if (!sourceYear) return null;
+
+    const gradYear = Number(deriveGraduationYear(sourceYear));
+    if (!Number.isFinite(gradYear) || gradYear < 2000) return null;
+
+    const nextStart = gradYear;
+    const nextEnd = gradYear + 1;
+    return {
+        name: `${nextStart}/${nextEnd}`,
+        start_date: `${nextStart}-07-01`,
+        end_date: `${nextEnd}-06-30`,
+    };
+}
+
+/**
+ * Picks smart defaults for source (active year/semester) and target (earliest newer year, Semester 1).
+ * Never silently falls back to setting target = source.
+ */
+export function resolveDefaultPromotionPeriod(
+    academicYears: PromotionAcademicYearOption[],
+    activeAcademicYearId?: string | null,
+    activeSemesterId?: string | null
+): PromotionPeriodSelection {
+    if (academicYears.length === 0) {
+        return {
+            fromAcademicYearId: '',
+            fromSemesterId: '',
+            toAcademicYearId: '',
+            toSemesterId: '',
+        };
+    }
+
+    const sortedAsc = [...academicYears].sort((a, b) => a.start_date.localeCompare(b.start_date));
+    const fromYear =
+        sortedAsc.find(y => y.id === activeAcademicYearId) ||
+        sortedAsc.find(y => y.is_active) ||
+        sortedAsc[sortedAsc.length - 1];
+
+    const fromSemesters = [...(fromYear.semesters || [])].sort(
+        (a, b) => a.semester_number - b.semester_number
+    );
+    const fromSemester =
+        fromSemesters.find(s => s.id === activeSemesterId) ||
+        fromSemesters.find(s => s.is_active) ||
+        fromSemesters[fromSemesters.length - 1] ||
+        null;
+
+    const newerYears = sortedAsc.filter(
+        y => y.id !== fromYear.id && y.start_date > fromYear.start_date
+    );
+    const toYear = newerYears[0] || null;
+    const toSemesters = toYear
+        ? [...(toYear.semesters || [])].sort((a, b) => a.semester_number - b.semester_number)
+        : [];
+    const toSemester =
+        toSemesters.find(s => s.semester_number === 1) || toSemesters[0] || null;
+
+    return {
+        fromAcademicYearId: fromYear.id,
+        fromSemesterId: fromSemester?.id || '',
+        toAcademicYearId: toYear?.id || '',
+        toSemesterId: toSemester?.id || '',
+    };
+}
+
+/**
+ * Validates that source and target academic years/semesters are explicit, distinct, and chronologically valid.
+ */
+export function validatePromotionPeriodSelection(params: {
+    academicYears: PromotionAcademicYearOption[];
+    fromAcademicYearId: string;
+    fromSemesterId: string;
+    toAcademicYearId: string;
+    toSemesterId: string;
+    copyTeacherAssignments: boolean;
+}): PromotionPeriodValidationResult {
+    const errors: string[] = [];
+    const fromYear = params.academicYears.find(y => y.id === params.fromAcademicYearId) || null;
+    const toYear = params.academicYears.find(y => y.id === params.toAcademicYearId) || null;
+
+    const newerYearsAvailable = fromYear
+        ? params.academicYears.filter(y => y.id !== fromYear.id && y.start_date > fromYear.start_date)
+        : [];
+    const needsNewTargetYear = Boolean(fromYear) && newerYearsAvailable.length === 0;
+    const suggestedNextYear = suggestNextAcademicYear(fromYear);
+
+    if (!fromYear) {
+        errors.push('Tahun ajaran sumber wajib dipilih.');
+    }
+
+    if (!toYear) {
+        if (needsNewTargetYear && suggestedNextYear) {
+            errors.push(
+                `Tahun ajaran tujuan (${suggestedNextYear.name}) belum dibuat. Buat tahun ajaran baru terlebih dahulu sebelum menyimpan kenaikan kelas.`
+            );
+        } else {
+            errors.push('Tahun ajaran tujuan wajib dipilih.');
+        }
+    } else if (fromYear) {
+        if (fromYear.id === toYear.id) {
+            errors.push('Tahun ajaran tujuan harus berbeda dari tahun ajaran sumber.');
+        } else if (toYear.start_date <= fromYear.start_date) {
+            errors.push(
+                `Tahun ajaran tujuan (${toYear.name}) harus lebih baru daripada tahun ajaran sumber (${fromYear.name}).`
+            );
+        }
+    }
+
+    const fromSemester = fromYear?.semesters.find(s => s.id === params.fromSemesterId) || null;
+    const toSemester = toYear?.semesters.find(s => s.id === params.toSemesterId) || null;
+
+    if (fromYear && !fromSemester) {
+        errors.push('Semester sumber wajib dipilih.');
+    }
+
+    if (toYear && !toSemester) {
+        errors.push(
+            `Semester tujuan untuk ${toYear.name} belum tersedia atau belum dipilih. Pastikan Semester Ganjil sudah dibuat.`
+        );
+    }
+
+    if (fromSemester && toSemester && fromSemester.id === toSemester.id) {
+        errors.push('Semester tujuan harus berbeda dari semester sumber.');
+    }
+
+    if (params.copyTeacherAssignments && (!fromSemester || !toSemester)) {
+        errors.push('Semester sumber dan semester tujuan wajib dipilih untuk menyalin penugasan guru.');
+    }
+
+    return {
+        isValid: errors.length === 0,
+        errors,
+        needsNewTargetYear,
+        suggestedNextYear,
+    };
+}
+
+export interface PromotionCoverageStudentInput {
+    id: string;
+    class_id: string;
+}
+
+export interface PromotionCoverageDraftInput {
+    grade3Allocations: Record<string, string>;
+    regularOverrides: Record<string, string>;
+    excludedGraduationStudentIds: string[];
+    classTargetOverrides: Record<string, string>;
+}
+
+export interface UnmappedClassIssue {
+    classId: string;
+    className: string;
+    studentCount: number;
+}
+
+export interface PromotionPlanCoverageResult {
+    unmappedRegularClasses: UnmappedClassIssue[];
+    unmappedRegularStudentCount: number;
+    unrecognizedClasses: UnmappedClassIssue[];
+    unrecognizedStudentCount: number;
+    unassignedGrade3Count: number;
+    emptyTargetClasses: PromotionClassItem[];
+    hasBlockingIssues: boolean;
+}
+
+/**
+ * Analyzes whether every active student is mapped to a valid destination or explicitly retained,
+ * and identifies upper-grade target classes that will receive zero incoming students (e.g. Kelas 5D).
+ */
+export function analyzePromotionPlanCoverage(
+    classes: PromotionClassItem[],
+    students: PromotionCoverageStudentInput[],
+    autoMap: AutoClassPromotionMapResult,
+    draft: PromotionCoverageDraftInput
+): PromotionPlanCoverageResult {
+    const classById = new Map(classes.map(c => [c.id, c]));
+    const excludedGradSet = new Set(draft.excludedGraduationStudentIds || []);
+
+    const unmappedRegularByClass = new Map<string, number>();
+    const unrecognizedByClass = new Map<string, number>();
+    const incomingCountByClass = new Map<string, number>();
+    let unassignedGrade3Count = 0;
+
+    for (const student of students) {
+        const fromClass = classById.get(student.class_id);
+        if (!fromClass) continue;
+
+        const rule = autoMap.classMapping[student.class_id];
+        const grade = rule?.grade ?? extractGradeInfo(fromClass.name, fromClass.grade_level).grade;
+
+        if (grade === 6) {
+            if (excludedGradSet.has(student.id)) {
+                incomingCountByClass.set(fromClass.id, (incomingCountByClass.get(fromClass.id) || 0) + 1);
+            }
+            continue;
+        }
+
+        if (grade === 3) {
+            const targetId = draft.grade3Allocations[student.id];
+            if (!targetId) {
+                unassignedGrade3Count++;
+                continue;
+            }
+            if (targetId === RETAINED_TARGET) {
+                incomingCountByClass.set(fromClass.id, (incomingCountByClass.get(fromClass.id) || 0) + 1);
+                continue;
+            }
+            if (!classById.has(targetId)) {
+                unassignedGrade3Count++;
+                continue;
+            }
+            incomingCountByClass.set(targetId, (incomingCountByClass.get(targetId) || 0) + 1);
+            continue;
+        }
+
+        if (grade === 1 || grade === 2 || grade === 4 || grade === 5) {
+            const studentOverride = draft.regularOverrides[student.id];
+            if (studentOverride === RETAINED_TARGET) {
+                incomingCountByClass.set(fromClass.id, (incomingCountByClass.get(fromClass.id) || 0) + 1);
+                continue;
+            }
+
+            const effectiveTargetId =
+                studentOverride ||
+                draft.classTargetOverrides[fromClass.id] ||
+                rule?.toClassId ||
+                null;
+
+            if (!effectiveTargetId || !classById.has(effectiveTargetId)) {
+                unmappedRegularByClass.set(
+                    fromClass.id,
+                    (unmappedRegularByClass.get(fromClass.id) || 0) + 1
+                );
+                continue;
+            }
+
+            incomingCountByClass.set(
+                effectiveTargetId,
+                (incomingCountByClass.get(effectiveTargetId) || 0) + 1
+            );
+            continue;
+        }
+
+        unrecognizedByClass.set(fromClass.id, (unrecognizedByClass.get(fromClass.id) || 0) + 1);
+    }
+
+    const unmappedRegularClasses: UnmappedClassIssue[] = [];
+    let unmappedRegularStudentCount = 0;
+    for (const [classId, studentCount] of unmappedRegularByClass.entries()) {
+        unmappedRegularClasses.push({
+            classId,
+            className: classById.get(classId)?.name || classId,
+            studentCount,
+        });
+        unmappedRegularStudentCount += studentCount;
+    }
+
+    const unrecognizedClasses: UnmappedClassIssue[] = [];
+    let unrecognizedStudentCount = 0;
+    for (const [classId, studentCount] of unrecognizedByClass.entries()) {
+        unrecognizedClasses.push({
+            classId,
+            className: classById.get(classId)?.name || classId,
+            studentCount,
+        });
+        unrecognizedStudentCount += studentCount;
+    }
+
+    // Classes in grades 2, 3, 5, 6 that receive zero incoming students after promotion
+    // (Grade 1 is always filled by new PPDB students; Grade 4 is handled in Step 3 deliberation)
+    const emptyTargetClasses = classes.filter(cls => {
+        const grade = autoMap.classMapping[cls.id]?.grade ?? extractGradeInfo(cls.name, cls.grade_level).grade;
+        if (grade !== 2 && grade !== 3 && grade !== 5 && grade !== 6) return false;
+        return (incomingCountByClass.get(cls.id) || 0) === 0;
+    });
+
+    return {
+        unmappedRegularClasses,
+        unmappedRegularStudentCount,
+        unrecognizedClasses,
+        unrecognizedStudentCount,
+        unassignedGrade3Count,
+        emptyTargetClasses,
+        hasBlockingIssues:
+            unmappedRegularStudentCount > 0 ||
+            unrecognizedStudentCount > 0 ||
+            unassignedGrade3Count > 0,
+    };
+}
+

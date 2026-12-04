@@ -29,7 +29,7 @@ export const useAdminStats = () => {
             ] = await Promise.all([
                 supabase.from('user_roles').select('*', { count: 'exact', head: true }).is('deleted_at', null),
                 supabase.from('classes').select('*', { count: 'exact', head: true }),
-                supabase.from('students').select('*', { count: 'exact', head: true }),
+                supabase.from('students').select('*', { count: 'exact', head: true }).is('deleted_at', null).eq('status', 'active'),
                 supabase.from('attendance').select('*', { count: 'exact', head: true }),
                 supabase.from('academic_records').select('*', { count: 'exact', head: true }),
                 supabase.from('tasks').select('*', { count: 'exact', head: true }),

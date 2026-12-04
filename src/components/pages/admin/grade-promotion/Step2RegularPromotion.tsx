@@ -1,6 +1,9 @@
 import React from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { RETAINED_TARGET } from '../../../../utils/gradePromotionEngine';
+import { AlertTriangle, ChevronDown, ChevronRight, Info } from 'lucide-react';
+import {
+    RETAINED_TARGET,
+    type PromotionPlanCoverageResult,
+} from '../../../../utils/gradePromotionEngine';
 import type {
     GradePromotionWorkspaceData,
     PromotionDraftState,
@@ -16,6 +19,7 @@ interface Step2RegularPromotionProps {
     workspace: GradePromotionWorkspaceData | null;
     draft: PromotionDraftState;
     groupedRegularClasses: RegularClassGroup[];
+    planCoverage: PromotionPlanCoverageResult;
     expandedClassId: string | null;
     onToggleExpandClass: (classId: string | null) => void;
     onSetClassTargetOverride: (classId: string, targetClassId: string) => void;
@@ -29,11 +33,14 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
     workspace,
     draft,
     groupedRegularClasses,
+    planCoverage,
     expandedClassId,
     onToggleExpandClass,
     onSetClassTargetOverride,
     onToggleRetainedStudent,
 }) => {
+    const unmappedClassIds = new Set(planCoverage.unmappedRegularClasses.map(c => c.classId));
+
     return (
         <div className="space-y-5">
             <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5">
@@ -44,6 +51,52 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                     Setiap rombel otomatis dipetakan naik satu tingkat. Klik nama kelas jika ada siswa yang tinggal kelas.
                 </p>
             </div>
+
+            {planCoverage.unmappedRegularStudentCount > 0 && (
+                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-200">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                        <p className="font-semibold">
+                            Ada {planCoverage.unmappedRegularStudentCount} siswa yang belum memiliki kelas tujuan
+                        </p>
+                        <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                            Pilih kelas tujuan atau tandai siswa tinggal kelas pada:{' '}
+                            {planCoverage.unmappedRegularClasses
+                                .map(c => `${c.className} (${c.studentCount} siswa)`)
+                                .join(', ')}
+                            .
+                        </p>
+                    </div>
+                </div>
+            )}
+
+            {planCoverage.unrecognizedClasses.length > 0 && (
+                <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 flex items-start gap-2.5 text-sm text-rose-900 dark:text-rose-200">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                        <p className="font-semibold">
+                            Tingkat kelas belum dikenali ({planCoverage.unrecognizedStudentCount} siswa)
+                        </p>
+                        <p className="text-xs text-rose-800 dark:text-rose-300 mt-0.5">
+                            Atur tingkat kelas (grade_level) di Data Kelas untuk:{' '}
+                            {planCoverage.unrecognizedClasses
+                                .map(c => `${c.className} (${c.studentCount} siswa)`)
+                                .join(', ')}
+                            .
+                        </p>
+                    </div>
+                </div>
+            )}
+
+            {planCoverage.emptyTargetClasses.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/60 flex items-start gap-2.5 text-xs text-sky-900 dark:text-sky-200">
+                    <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <p>
+                        <strong>Info rombel tanpa kiriman otomatis:</strong>{' '}
+                        {planCoverage.emptyTargetClasses.map(c => c.name).join(', ')} belum menerima siswa otomatis karena jumlah rombel tingkat di bawahnya lebih sedikit. Anda tetap bisa mengarahkan tujuan kelas secara manual jika diperlukan.
+                    </p>
+                </div>
+            )}
 
             <div className="space-y-5">
                 {groupedRegularClasses.map(group => (
@@ -61,11 +114,16 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                                     s => draft.regularOverrides[s.id] === RETAINED_TARGET
                                 ).length;
                                 const isExpanded = expandedClassId === cls.id;
+                                const isUnmapped = unmappedClassIds.has(cls.id);
 
                                 return (
                                     <div
                                         key={cls.id}
-                                        className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden"
+                                        className={`rounded-xl border bg-white dark:bg-slate-800 overflow-hidden ${
+                                            isUnmapped
+                                                ? 'border-amber-400 dark:border-amber-600'
+                                                : 'border-slate-200 dark:border-slate-700'
+                                        }`}
                                     >
                                         <div className="p-3.5 sm:p-4 flex items-center justify-between gap-3">
                                             <button
@@ -88,6 +146,11 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                                                             ({classStudents.length} siswa)
                                                         </span>
                                                     </div>
+                                                    {isUnmapped && (
+                                                        <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 font-medium">
+                                                            Belum ada kelas tujuan
+                                                        </p>
+                                                    )}
                                                     {retainedInThisClass > 0 && (
                                                         <p className="text-xs text-rose-600 dark:text-rose-400 mt-0.5">
                                                             {retainedInThisClass} siswa tinggal kelas
@@ -104,7 +167,11 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                                                     aria-label={`Pilih kelas tujuan untuk ${cls.name}`}
                                                     value={selectedTargetId}
                                                     onChange={e => onSetClassTargetOverride(cls.id, e.target.value)}
-                                                    className="min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                                                    className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg border bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                                                        isUnmapped
+                                                            ? 'border-amber-400 dark:border-amber-600'
+                                                            : 'border-slate-200 dark:border-slate-700'
+                                                    }`}
                                                 >
                                                     <option value="">Pilih kelas tujuan</option>
                                                     {workspace?.classes

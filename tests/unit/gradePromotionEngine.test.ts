@@ -4,8 +4,15 @@ import {
     buildAutoClassPromotionMap,
     computeGrade4LiveCounters,
     generateBalancedGrade4Draft,
+    deriveGraduationYear,
+    suggestNextAcademicYear,
+    resolveDefaultPromotionPeriod,
+    validatePromotionPeriodSelection,
+    analyzePromotionPlanCoverage,
+    RETAINED_TARGET,
     type PromotionClassItem,
     type DeliberationStudentItem,
+    type PromotionAcademicYearOption,
 } from '../../src/utils/gradePromotionEngine';
 
 describe('gradePromotionEngine', () => {
@@ -111,4 +118,203 @@ describe('gradePromotionEngine', () => {
             expect(counters.unassignedCount).toBe(4);
         });
     });
+
+    describe('period selection, graduation year, and validation guards', () => {
+        const years2025To2026: PromotionAcademicYearOption[] = [
+            {
+                id: 'y-2526',
+                name: '2025/2026',
+                start_date: '2025-07-14',
+                end_date: '2026-06-27',
+                is_active: false,
+                semesters: [
+                    { id: 's-2526-1', academic_year_id: 'y-2526', name: 'Ganjil', semester_number: 1, start_date: '2025-07-14', end_date: '2025-12-31', is_active: false, is_locked: true },
+                    { id: 's-2526-2', academic_year_id: 'y-2526', name: 'Genap', semester_number: 2, start_date: '2026-01-01', end_date: '2026-06-27', is_active: false, is_locked: true },
+                ],
+            },
+            {
+                id: 'y-2627',
+                name: '2026/2027',
+                start_date: '2026-07-01',
+                end_date: '2027-06-30',
+                is_active: true,
+                semesters: [
+                    { id: 's-2627-1', academic_year_id: 'y-2627', name: 'Ganjil', semester_number: 1, start_date: '2026-07-01', end_date: '2026-12-31', is_active: true, is_locked: false },
+                    { id: 's-2627-2', academic_year_id: 'y-2627', name: 'Genap', semester_number: 2, start_date: '2027-01-01', end_date: '2027-06-30', is_active: false, is_locked: false },
+                ],
+            },
+        ];
+
+        const year2027: PromotionAcademicYearOption = {
+            id: 'y-2728',
+            name: '2027/2028',
+            start_date: '2027-07-01',
+            end_date: '2028-06-30',
+            is_active: false,
+            semesters: [
+                { id: 's-2728-1', academic_year_id: 'y-2728', name: 'Ganjil', semester_number: 1, start_date: '2027-07-01', end_date: '2027-12-31', is_active: false, is_locked: false },
+                { id: 's-2728-2', academic_year_id: 'y-2728', name: 'Genap', semester_number: 2, start_date: '2028-01-01', end_date: '2028-06-30', is_active: false, is_locked: false },
+            ],
+        };
+
+        it('derives 4-digit graduation year from end_date or academic year label', () => {
+            expect(deriveGraduationYear({ name: '2026/2027', end_date: '2027-06-30' })).toBe('2027');
+            expect(deriveGraduationYear({ name: '2026/2027', end_date: '' })).toBe('2027');
+            expect(deriveGraduationYear({ name: 'TA 2028', end_date: '' })).toBe('2028');
+        });
+
+        it('suggests the next Indonesian school year accurately', () => {
+            expect(suggestNextAcademicYear(years2025To2026[1])).toEqual({
+                name: '2027/2028',
+                start_date: '2027-07-01',
+                end_date: '2028-06-30',
+            });
+        });
+
+        it('never falls back to source year when no newer target year exists', () => {
+            const resolved = resolveDefaultPromotionPeriod(years2025To2026, 'y-2627', 's-2627-1');
+            expect(resolved).toEqual({
+                fromAcademicYearId: 'y-2627',
+                fromSemesterId: 's-2627-1',
+                toAcademicYearId: '',
+                toSemesterId: '',
+            });
+        });
+
+        it('picks active source and earliest newer target Semester 1 when newer year exists', () => {
+            const resolved = resolveDefaultPromotionPeriod(
+                [...years2025To2026, year2027],
+                'y-2627',
+                's-2627-1'
+            );
+            expect(resolved).toEqual({
+                fromAcademicYearId: 'y-2627',
+                fromSemesterId: 's-2627-1',
+                toAcademicYearId: 'y-2728',
+                toSemesterId: 's-2728-1',
+            });
+        });
+
+        it('flags needsNewTargetYear and blocks execution when 2027/2028 has not been created', () => {
+            const result = validatePromotionPeriodSelection({
+                academicYears: years2025To2026,
+                fromAcademicYearId: 'y-2627',
+                fromSemesterId: 's-2627-1',
+                toAcademicYearId: '',
+                toSemesterId: '',
+                copyTeacherAssignments: true,
+            });
+            expect(result.isValid).toBe(false);
+            expect(result.needsNewTargetYear).toBe(true);
+            expect(result.suggestedNextYear?.name).toBe('2027/2028');
+        });
+
+        it('blocks when source and target academic years are identical or reversed', () => {
+            const same = validatePromotionPeriodSelection({
+                academicYears: years2025To2026,
+                fromAcademicYearId: 'y-2627',
+                fromSemesterId: 's-2627-1',
+                toAcademicYearId: 'y-2627',
+                toSemesterId: 's-2627-2',
+                copyTeacherAssignments: true,
+            });
+            expect(same.isValid).toBe(false);
+
+            const older = validatePromotionPeriodSelection({
+                academicYears: years2025To2026,
+                fromAcademicYearId: 'y-2627',
+                fromSemesterId: 's-2627-1',
+                toAcademicYearId: 'y-2526',
+                toSemesterId: 's-2526-1',
+                copyTeacherAssignments: true,
+            });
+            expect(older.isValid).toBe(false);
+        });
+
+        it('accepts a valid forward transition 2026/2027 -> 2027/2028 Sem 1', () => {
+            const valid = validatePromotionPeriodSelection({
+                academicYears: [...years2025To2026, year2027],
+                fromAcademicYearId: 'y-2627',
+                fromSemesterId: 's-2627-1',
+                toAcademicYearId: 'y-2728',
+                toSemesterId: 's-2728-1',
+                copyTeacherAssignments: true,
+            });
+            expect(valid.isValid).toBe(true);
+            expect(valid.errors).toEqual([]);
+        });
+    });
+
+    describe('analyzePromotionPlanCoverage', () => {
+        it('flags empty upper-grade targets like Kelas 5D as informational while blocking unmapped students', () => {
+            const classes: PromotionClassItem[] = [
+                { id: 'c-4a', name: 'Kelas 4A', grade_level: 4 },
+                { id: 'c-5a', name: 'Kelas 5A', grade_level: 5 },
+                { id: 'c-5d', name: 'Kelas 5D', grade_level: 5 },
+                { id: 'c-6a', name: 'Kelas 6A', grade_level: 6 },
+                { id: 'c-6d', name: 'Kelas 6D', grade_level: 6 },
+            ];
+            const autoMap = buildAutoClassPromotionMap(classes);
+            const students = [
+                { id: 's-4a', class_id: 'c-4a' },
+                { id: 's-5a', class_id: 'c-5a' },
+                { id: 's-5d', class_id: 'c-5d' },
+                { id: 's-6a', class_id: 'c-6a' },
+            ];
+
+            const coverage = analyzePromotionPlanCoverage(classes, students, autoMap, {
+                grade3Allocations: {},
+                regularOverrides: {},
+                excludedGraduationStudentIds: [],
+                classTargetOverrides: {},
+            });
+
+            expect(coverage.hasBlockingIssues).toBe(false);
+            expect(coverage.unmappedRegularStudentCount).toBe(0);
+            expect(coverage.emptyTargetClasses.map(c => c.name)).toEqual(['Kelas 5D']);
+        });
+
+        it('blocks execution when a regular class has no target class and students are not retained', () => {
+            const classes: PromotionClassItem[] = [
+                { id: 'c-1a', name: 'Kelas 1A', grade_level: 1 },
+                // No grade 2 classes exist
+            ];
+            const autoMap = buildAutoClassPromotionMap(classes);
+            const students = [
+                { id: 's-1', class_id: 'c-1a' },
+                { id: 's-2', class_id: 'c-1a' },
+            ];
+
+            const blocked = analyzePromotionPlanCoverage(classes, students, autoMap, {
+                grade3Allocations: {},
+                regularOverrides: { 's-2': RETAINED_TARGET },
+                excludedGraduationStudentIds: [],
+                classTargetOverrides: {},
+            });
+            expect(blocked.hasBlockingIssues).toBe(true);
+            expect(blocked.unmappedRegularStudentCount).toBe(1);
+            expect(blocked.unmappedRegularClasses).toEqual([
+                { classId: 'c-1a', className: 'Kelas 1A', studentCount: 1 },
+            ]);
+        });
+
+        it('blocks execution when an active class has unrecognized grade_level', () => {
+            const classes: PromotionClassItem[] = [
+                { id: 'c-x', name: 'Rombel Khusus', grade_level: null },
+            ];
+            const autoMap = buildAutoClassPromotionMap(classes);
+            const students = [{ id: 's-x', class_id: 'c-x' }];
+
+            const coverage = analyzePromotionPlanCoverage(classes, students, autoMap, {
+                grade3Allocations: {},
+                regularOverrides: {},
+                excludedGraduationStudentIds: [],
+                classTargetOverrides: {},
+            });
+            expect(coverage.hasBlockingIssues).toBe(true);
+            expect(coverage.unrecognizedStudentCount).toBe(1);
+            expect(coverage.unrecognizedClasses[0]?.className).toBe('Rombel Khusus');
+        });
+    });
 });
+

@@ -44,7 +44,8 @@ export const useGlobalAnalytics = () => {
                     classes (name, deleted_at),
                     violations (points, created_at, deleted_at, semester_id)
                 `)
-                .is('deleted_at', null);
+                .is('deleted_at', null)
+                .eq('status', 'active');
 
             if (!studentsError && studentsData) {
                 let totalWithViolations = 0;

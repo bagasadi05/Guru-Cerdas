@@ -33,7 +33,8 @@ export const fetchDashboardCore = async (userId: string, userRole: string): Prom
         supabase
             .from('students')
             .select('id, name, class_id, avatar_url')
-            .is('deleted_at', null),
+            .is('deleted_at', null)
+            .eq('status', 'active'),
     ]);
 
     if (classesRes.error || studentsRes.error) {

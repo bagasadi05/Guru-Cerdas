@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { Button } from '../../ui/Button';
 import {
     ArrowLeft,
+    ArrowRight,
     Save,
     FileSpreadsheet,
     RotateCcw,
     AlertTriangle,
+    PlusCircle,
     X,
 } from 'lucide-react';
 import {
@@ -17,12 +19,16 @@ import { Step1Graduation } from './grade-promotion/Step1Graduation';
 import { Step2RegularPromotion } from './grade-promotion/Step2RegularPromotion';
 import { Step3Grade4Allocation } from './grade-promotion/Step3Grade4Allocation';
 import { Step4SummaryExecute } from './grade-promotion/Step4SummaryExecute';
+import type {
+    PromotionAcademicYearOption,
+    SuggestedAcademicYear,
+} from '../../../utils/gradePromotionEngine';
 
 interface GradePromotionModalProps {
     isOpen: boolean;
     onClose: () => void;
-    targetAcademicYearId?: string | null;
-    targetAcademicYearName?: string;
+    academicYears?: PromotionAcademicYearOption[];
+    onRequestCreateAcademicYear?: (suggested: SuggestedAcademicYear | null) => void;
 }
 
 /**
@@ -31,13 +37,12 @@ interface GradePromotionModalProps {
 export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
     isOpen,
     onClose,
-    targetAcademicYearId,
-    targetAcademicYearName,
+    academicYears,
+    onRequestCreateAcademicYear,
 }) => {
     const wizard = useGradePromotionWizard({
         isOpen,
-        targetAcademicYearId,
-        targetAcademicYearName,
+        academicYears,
     });
 
     useEffect(() => {
@@ -59,6 +64,19 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
     }, [isOpen, onClose]);
 
     if (!isOpen) return null;
+
+    const fromSemesterObj = wizard.fromSemesters.find(s => s.id === wizard.fromSemesterId) || null;
+    const toSemesterObj = wizard.toSemesters.find(s => s.id === wizard.toSemesterId) || null;
+    const fromPeriodLabel = wizard.fromAcademicYear
+        ? `${wizard.fromAcademicYear.name}${fromSemesterObj ? ` • Sem ${fromSemesterObj.semester_number} (${fromSemesterObj.name})` : ''}`
+        : 'Belum dipilih';
+    const toPeriodLabel = wizard.toAcademicYear
+        ? `${wizard.toAcademicYear.name}${toSemesterObj ? ` • Sem ${toSemesterObj.semester_number} (${toSemesterObj.name})` : ''}`
+        : 'Belum dipilih';
+
+    const hasTargetUsageWarning =
+        (wizard.rollbackImpact?.academicRecordsCount ?? 0) > 0 ||
+        (wizard.rollbackImpact?.attendanceCount ?? 0) > 0;
 
     return createPortal(
         <div
@@ -164,6 +182,156 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
             {/* Main Content */}
             <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
                 <div className="max-w-7xl mx-auto space-y-5">
+                    {/* Explicit Source -> Target Academic Period Picker */}
+                    <section
+                        aria-label="Pemilihan periode kenaikan kelas"
+                        className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3"
+                    >
+                        <div className="flex flex-col lg:flex-row lg:items-end gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
+                                <div>
+                                    <label
+                                        htmlFor="promotion-from-year"
+                                        className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                                    >
+                                        Tahun Ajaran Sumber
+                                    </label>
+                                    <select
+                                        id="promotion-from-year"
+                                        value={wizard.fromAcademicYearId}
+                                        onChange={e => wizard.handleChangeFromAcademicYear(e.target.value)}
+                                        className="w-full min-h-[40px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                                    >
+                                        <option value="">Pilih tahun sumber</option>
+                                        {wizard.availableAcademicYears.map(y => (
+                                            <option key={y.id} value={y.id}>
+                                                {y.name}
+                                                {y.is_active ? ' (Aktif)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label
+                                        htmlFor="promotion-from-semester"
+                                        className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                                    >
+                                        Semester Sumber
+                                    </label>
+                                    <select
+                                        id="promotion-from-semester"
+                                        value={wizard.fromSemesterId}
+                                        onChange={e => wizard.handleChangeFromSemester(e.target.value)}
+                                        disabled={wizard.fromSemesters.length === 0}
+                                        className="w-full min-h-[40px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                                    >
+                                        <option value="">Pilih semester sumber</option>
+                                        {wizard.fromSemesters.map(s => (
+                                            <option key={s.id} value={s.id}>
+                                                Semester {s.semester_number} ({s.name})
+                                                {s.is_active ? ' • Aktif' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="hidden lg:flex items-center justify-center pb-2.5 text-slate-400">
+                                <ArrowRight className="w-5 h-5" aria-hidden="true" />
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
+                                <div>
+                                    <label
+                                        htmlFor="promotion-to-year"
+                                        className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                                    >
+                                        Tahun Ajaran Tujuan
+                                    </label>
+                                    <select
+                                        id="promotion-to-year"
+                                        value={wizard.toAcademicYearId}
+                                        onChange={e => wizard.handleChangeToAcademicYear(e.target.value)}
+                                        className={`w-full min-h-[40px] px-3 py-1.5 text-sm rounded-lg border bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                                            !wizard.periodValidation.isValid
+                                                ? 'border-amber-400 dark:border-amber-600'
+                                                : 'border-slate-200 dark:border-slate-700'
+                                        }`}
+                                    >
+                                        <option value="">
+                                            {wizard.periodValidation.needsNewTargetYear
+                                                ? 'Belum ada tahun ajaran baru'
+                                                : 'Pilih tahun tujuan'}
+                                        </option>
+                                        {wizard.availableAcademicYears.map(y => (
+                                            <option key={y.id} value={y.id}>
+                                                {y.name}
+                                                {y.is_active ? ' (Aktif)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label
+                                        htmlFor="promotion-to-semester"
+                                        className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                                    >
+                                        Semester Tujuan
+                                    </label>
+                                    <select
+                                        id="promotion-to-semester"
+                                        value={wizard.toSemesterId}
+                                        onChange={e => wizard.handleChangeToSemester(e.target.value)}
+                                        disabled={wizard.toSemesters.length === 0}
+                                        className="w-full min-h-[40px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                                    >
+                                        <option value="">Pilih semester tujuan</option>
+                                        {wizard.toSemesters.map(s => (
+                                            <option key={s.id} value={s.id}>
+                                                Semester {s.semester_number} ({s.name})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                            <span>
+                                Tahun kelulusan Kelas 6: <strong className="text-slate-700 dark:text-slate-200">{wizard.graduationYear}</strong> • Riwayat kelas lama dicatat pada tahun sumber.
+                            </span>
+                        </div>
+
+                        {!wizard.periodValidation.isValid && (
+                            <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
+                                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                                    <div className="space-y-0.5">
+                                        {wizard.periodValidation.errors.map((err, idx) => (
+                                            <p key={idx}>{err}</p>
+                                        ))}
+                                    </div>
+                                </div>
+                                {wizard.periodValidation.needsNewTargetYear && onRequestCreateAcademicYear && (
+                                    <Button
+                                        type="button"
+                                        variant="primary"
+                                        size="sm"
+                                        onClick={() =>
+                                            onRequestCreateAcademicYear(wizard.periodValidation.suggestedNextYear)
+                                        }
+                                        className="shrink-0"
+                                    >
+                                        <PlusCircle className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                                        Buat Tahun Ajaran {wizard.periodValidation.suggestedNextYear?.name || 'Baru'}
+                                    </Button>
+                                )}
+                            </div>
+                        )}
+                    </section>
+
                     {wizard.loading ? (
                         <div className="py-20 text-center space-y-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
                             <div className="w-8 h-8 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
@@ -187,32 +355,105 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                     ) : (
                         <>
                             {wizard.workspace?.appliedBatch && (
-                                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                                    <div className="flex items-start gap-3">
-                                        <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
-                                        <div className="text-sm text-amber-900 dark:text-amber-200">
-                                            <p className="font-semibold">
-                                                Kenaikan kelas periode {wizard.effectiveYearName} sudah diterapkan pada{' '}
-                                                {wizard.workspace.appliedBatch.executed_at
-                                                    ? new Date(wizard.workspace.appliedBatch.executed_at).toLocaleString('id-ID')
-                                                    : '-'}
-                                            </p>
-                                            <p className="text-amber-800 dark:text-amber-300 mt-0.5 text-xs">
-                                                Jika ada kesalahan pembagian rombel, Anda dapat membatalkan perubahan ini untuk mengembalikan siswa ke kelas semula.
-                                            </p>
+                                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-3">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                        <div className="flex items-start gap-3">
+                                            <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                                            <div className="text-sm text-amber-900 dark:text-amber-200">
+                                                <p className="font-semibold">
+                                                    Kenaikan kelas periode {wizard.effectiveYearName} sudah diterapkan pada{' '}
+                                                    {wizard.workspace.appliedBatch.executed_at
+                                                        ? new Date(wizard.workspace.appliedBatch.executed_at).toLocaleString('id-ID')
+                                                        : '-'}
+                                                </p>
+                                                <p className="text-amber-800 dark:text-amber-300 mt-0.5 text-xs">
+                                                    Jika ada kesalahan pembagian rombel, Anda dapat membatalkan perubahan ini untuk mengembalikan siswa ke kelas semula dan menghapus penugasan guru hasil salinan.
+                                                </p>
+                                            </div>
                                         </div>
+                                        {wizard.isAdmin && !wizard.rollbackConfirmOpen && (
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() =>
+                                                    wizard.handleRequestRollback(wizard.workspace!.appliedBatch!)
+                                                }
+                                                disabled={wizard.rollingBack}
+                                                className="shrink-0"
+                                            >
+                                                <RotateCcw className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                                                Batalkan Kenaikan Kelas
+                                            </Button>
+                                        )}
                                     </div>
-                                    {wizard.isAdmin && (
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => wizard.handleRollback(wizard.workspace!.appliedBatch!.id)}
-                                            disabled={wizard.rollingBack}
-                                            className="shrink-0"
-                                        >
-                                            <RotateCcw className="w-4 h-4 mr-1.5" aria-hidden="true" />
-                                            {wizard.rollingBack ? 'Membatalkan...' : 'Batalkan Kenaikan Kelas'}
-                                        </Button>
+
+                                    {wizard.isAdmin && wizard.rollbackConfirmOpen && (
+                                        <div className="p-3.5 rounded-lg bg-white dark:bg-slate-900/70 border border-rose-200 dark:border-rose-800/70 space-y-3">
+                                            {wizard.checkingRollbackImpact ? (
+                                                <p className="text-xs text-slate-600 dark:text-slate-300">
+                                                    Memeriksa dampak pembatalan pada semester tujuan...
+                                                </p>
+                                            ) : wizard.rollbackImpact?.hasNewerAppliedBatch ? (
+                                                <div className="space-y-2">
+                                                    <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+                                                        Rollback diblokir: sudah ada batch kenaikan kelas yang lebih baru. Batalkan batch terbaru terlebih dahulu.
+                                                    </p>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={wizard.handleCancelRollback}
+                                                    >
+                                                        Tutup
+                                                    </Button>
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-2.5">
+                                                    <p className="text-xs font-semibold text-rose-800 dark:text-rose-200">
+                                                        Konfirmasi Pembatalan Kenaikan Kelas ({wizard.effectiveYearName})
+                                                    </p>
+                                                    {hasTargetUsageWarning && (
+                                                        <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-900 dark:text-rose-200">
+                                                            <strong>Peringatan:</strong> Semester tujuan sudah memiliki{' '}
+                                                            <strong>{wizard.rollbackImpact?.academicRecordsCount ?? 0} catatan nilai</strong> dan{' '}
+                                                            <strong>{wizard.rollbackImpact?.attendanceCount ?? 0} catatan absensi</strong>. Pembatalan tidak menghapus nilai/absensi tersebut, tetapi mengembalikan kelas siswa ke posisi sebelum kenaikan.
+                                                        </div>
+                                                    )}
+                                                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                                                        Siswa akan dikembalikan ke kelas, status, dan `last_class_name` semula, serta penugasan guru hasil salinan batch ini akan dihapus.
+                                                    </p>
+                                                    <div className="flex items-center gap-2">
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            onClick={wizard.handleCancelRollback}
+                                                            disabled={wizard.rollingBack}
+                                                        >
+                                                            Batal
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            variant="primary"
+                                                            size="sm"
+                                                            onClick={() =>
+                                                                wizard.handleConfirmRollback(
+                                                                    wizard.workspace!.appliedBatch!.id
+                                                                )
+                                                            }
+                                                            disabled={wizard.rollingBack}
+                                                            className="bg-rose-600 hover:bg-rose-700 text-white"
+                                                        >
+                                                            {wizard.rollingBack
+                                                                ? 'Membatalkan...'
+                                                                : hasTargetUsageWarning
+                                                                    ? 'Ya, Tetap Batalkan Kenaikan Kelas'
+                                                                    : 'Ya, Batalkan Sekarang'}
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
                                     )}
                                 </div>
                             )}
@@ -238,6 +479,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                     workspace={wizard.workspace}
                                     draft={wizard.draft}
                                     groupedRegularClasses={wizard.groupedRegularClasses}
+                                    planCoverage={wizard.planCoverage}
                                     expandedClassId={wizard.expandedClassId}
                                     onToggleExpandClass={wizard.setExpandedClassId}
                                     onSetClassTargetOverride={wizard.handleSetClassTargetOverride}
@@ -265,8 +507,14 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                             {wizard.step === 4 && (
                                 <Step4SummaryExecute
                                     effectiveYearName={wizard.effectiveYearName}
-                                    unassignedCount={wizard.grade4Counters.unassignedCount}
+                                    fromPeriodLabel={fromPeriodLabel}
+                                    toPeriodLabel={toPeriodLabel}
+                                    graduationYear={wizard.graduationYear}
+                                    periodValidation={wizard.periodValidation}
+                                    planCoverage={wizard.planCoverage}
+                                    onGoToStep2={() => wizard.setStep(2)}
                                     onGoToStep3={() => wizard.setStep(3)}
+                                    onRequestCreateAcademicYear={onRequestCreateAcademicYear}
                                     moveSummary={wizard.moveSummary}
                                     classTransitionSummary={wizard.classTransitionSummary}
                                     copyTeacherAssignments={wizard.draft.copyTeacherAssignments}
@@ -342,7 +590,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                         type="button"
                                         variant="primary"
                                         onClick={() => wizard.setConfirmExecute(true)}
-                                        disabled={wizard.executing || wizard.plannedMoves.length === 0}
+                                        disabled={wizard.executing || !wizard.canExecute}
                                     >
                                         Simpan Kenaikan Kelas
                                     </Button>
@@ -360,7 +608,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                             type="button"
                                             variant="primary"
                                             onClick={wizard.handleExecutePromotion}
-                                            disabled={wizard.executing}
+                                            disabled={wizard.executing || !wizard.canExecute}
                                             className="bg-rose-600 hover:bg-rose-700 text-white"
                                         >
                                             {wizard.executing ? 'Menyimpan...' : 'Ya, Simpan Sekarang'}

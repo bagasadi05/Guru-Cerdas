@@ -27,7 +27,7 @@ const DEFAULT_ACADEMIC_DESCRIPTION = 'Capaian sesuai dengan nilai yang diperoleh
 const fetchReportData = async (studentId: string): Promise<ReportData> => {
     const studentRes = await supabase
         .from('students')
-        .select('id, name, user_id, class_id, gender, avatar_url, access_code, parent_name, parent_phone, nis, nisn, classes(id, name)')
+        .select('id, name, user_id, class_id, gender, avatar_url, access_code, parent_name, parent_phone, nis, nisn, birth_date, created_at, deleted_at, status, graduation_year, last_class_name, classes(id, name)')
         .eq('id', studentId)
         .is('deleted_at', null)
         .single();
@@ -44,7 +44,7 @@ const fetchReportData = async (studentId: string): Promise<ReportData> => {
     const errors = [reportsRes, attendanceRes, academicRes, violationsRes, quizPointsRes, achievementsRes].map(r => r.error).filter(Boolean);
     if (errors.length > 0) throw new Error(errors.map(e => e!.message).join(', '));
     return {
-        student: studentRes.data as any, reports: reportsRes.data || [], attendanceRecords: attendanceRes.data || [],
+        student: studentRes.data, reports: reportsRes.data || [], attendanceRecords: attendanceRes.data || [],
         academicRecords: academicRes.data || [], violations: violationsRes.data || [], quizPoints: quizPointsRes.data || [],
         achievements: (achievementsRes.data || []) as StudentAchievement[],
         schoolInfo: schoolInfoRes.data || null,
@@ -268,7 +268,7 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
             const historicalClassName = await resolveHistoricalClassName(
                 data.student.id,
                 selectedSemObj?.academic_year_id || null,
-                data.student.classes?.name || (data.student as any).last_class_name
+                data.student.classes?.name || data.student.last_class_name
             );
             const studentWithHistoricalClass = {
                 ...data.student,
@@ -279,7 +279,7 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
             };
             await generateStudentReport(doc, {
                 ...data,
-                student: studentWithHistoricalClass as any,
+                student: studentWithHistoricalClass,
                 academicRecords: filteredAcademicRecords,
                 attendanceRecords: filteredAttendance,
                 quizPoints: filteredQuizPoints,
