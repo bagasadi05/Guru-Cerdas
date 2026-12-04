@@ -136,7 +136,8 @@ dist-ssr
 
 # AI tool skill/config directories (auto-generated)
 .agent/
-.agents/
+.agents/*
+!.agents/environment.json
 .commandcode/
 .codex/
 .cursor/
