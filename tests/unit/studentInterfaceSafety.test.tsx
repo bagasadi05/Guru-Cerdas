@@ -26,6 +26,9 @@ const student: StudentRow = {
   nisn: '0012345678',
   parent_name: null,
   parent_phone: null,
+  graduation_year: null,
+  last_class_name: null,
+  status: 'active',
 };
 const viewProps = {
   students: [student],

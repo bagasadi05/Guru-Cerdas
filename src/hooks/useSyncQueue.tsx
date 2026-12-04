@@ -1,7 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { useOfflineStatus } from './useOfflineStatus';
-import { getQueue, removeMutation, updateMutation, processMutation, isPermanentMutationError } from '../services/offlineQueue';
+import {
+    getQueue,
+    removeMutation,
+    updateMutation,
+    processMutation,
+    isPermanentMutationError,
+    type QueuedMutation,
+} from '../services/offlineQueue';
+import { queryKeys } from '../lib/queryKeys';
 import { useToast } from './useToast';
 import { logger } from '../services/logger';
 
@@ -10,6 +18,218 @@ import { logger } from '../services/logger';
  */
 const isPurgeableTable = (table: string | undefined): boolean => {
     return !table || table === 'rpc' || table === 'audit_logs';
+};
+
+/**
+ * Maps each synced Supabase table to the TanStack Query key prefixes that depend on it.
+ * Combines centralized `queryKeys` factory roots with feature-specific query key prefixes.
+ */
+const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
+    students: [
+        queryKeys.students.all,
+        ['studentsForAttendance'],
+        ['studentsForMassInput'],
+        ['studentsPageData'],
+        ['studentProfile'],
+        ['studentStats'],
+        ['studentDetails'],
+        ['classStudentCounts'],
+        queryKeys.dashboard.all,
+        ['dashboard_data'],
+        ['analyticsData'],
+    ],
+    classes: [
+        queryKeys.classes.all,
+        ['classStudentCounts'],
+        ['analytics_allowed_classes'],
+        ['class_comparison'],
+        queryKeys.dashboard.all,
+        ['dashboard_data'],
+        ['analyticsData'],
+    ],
+    attendance: [
+        queryKeys.attendance.all,
+        ['attendanceData'],
+        ['attendanceCalendar'],
+        ['attendanceHistory'],
+        ['attendance-stats'],
+        ['attendance-stats-yesterday'],
+        ['class-analytics-rpc-attendance'],
+        ['class-analytics-fallback-attendance'],
+        queryKeys.dashboard.all,
+        ['dashboardData'],
+        ['analyticsData'],
+    ],
+    schedules: [
+        queryKeys.schedules.all,
+        ['schedule'],
+        ['scheduleForICS'],
+        ['scheduleWithClasses'],
+        queryKeys.dashboard.all,
+    ],
+    ph_schedules: [
+        ['ph-schedules'],
+        ['ph-report-preview'],
+        ['dashboard-ph-schedules'],
+        ['today-ph-schedules'],
+        queryKeys.dashboard.all,
+    ],
+    tasks: [
+        queryKeys.tasks.all,
+        queryKeys.dashboard.all,
+    ],
+    academic_records: [
+        queryKeys.academicRecords.all,
+        ['existingGrades'],
+        ['assessmentNames'],
+        ['distinctSubjects'],
+        ['studentGrades'],
+        ['studentDetails'],
+        ['studentStats'],
+        ['ph-academic-records'],
+        queryKeys.dashboard.all,
+        ['analyticsData'],
+    ],
+    violations: [
+        queryKeys.violations.all,
+        ['existingViolations'],
+        ['studentDetails'],
+        ['studentStats'],
+        queryKeys.dashboard.all,
+        ['analyticsData'],
+    ],
+    quiz_points: [
+        ['quiz_points'],
+        ['existingQuizPointsForMassInput'],
+        ['studentQuizzes'],
+        ['studentDetails'],
+        ['studentStats'],
+        queryKeys.dashboard.all,
+    ],
+    attitude_records: [
+        ['existingAttitudeRecords'],
+        ['studentDetails'],
+        ['studentStats'],
+        queryKeys.dashboard.all,
+    ],
+    reports: [
+        queryKeys.reports.all,
+        ['studentReports'],
+        ['reportData'],
+    ],
+    student_achievements: [
+        queryKeys.achievements.all,
+        ['studentDetails'],
+        ['studentStats'],
+        queryKeys.dashboard.all,
+    ],
+    teaching_journals: [
+        queryKeys.teachingJournals.all,
+        queryKeys.dashboard.all,
+    ],
+    communications: [
+        queryKeys.communications.all,
+        ['studentComms'],
+        ['studentCommsUnreadCount'],
+        ['parentMessages'],
+        ['portalData'],
+        queryKeys.dashboard.all,
+    ],
+    extracurriculars: [
+        ['extracurriculars'],
+        ['student_extracurriculars_counts'],
+    ],
+    student_extracurriculars: [
+        ['student_extracurriculars'],
+        ['student_extracurriculars_counts'],
+        ['extracurricular_students'],
+        ['all_extracurricular_students'],
+        ['studentExtra'],
+    ],
+    extracurricular_students: [
+        ['extracurricular_students'],
+        ['all_extracurricular_students'],
+        ['student_extracurriculars'],
+        ['student_extracurriculars_counts'],
+        ['studentExtra'],
+    ],
+    extracurricular_attendance: [
+        ['extracurricular_attendance'],
+    ],
+    extracurricular_grades: [
+        ['extracurricular_grades'],
+    ],
+    bintang_daily_observations: [
+        ['bintangEvaluations'],
+        ['bintangDashboard'],
+    ],
+    bintang_mentoring_logs: [
+        ['bintangEvaluations'],
+        ['bintangDashboard'],
+    ],
+    bintang_monthly_evaluations: [
+        ['bintangEvaluations'],
+        ['bintangDashboard'],
+    ],
+    teacher_class_assignments: [
+        ['teacherClassAssignments'],
+        ['teacher_assignments'],
+        ['teacher-assignments-ph'],
+        ['attendanceAssignments'],
+        queryKeys.classes.all,
+        queryKeys.dashboard.all,
+    ],
+    user_settings: [
+        queryKeys.user.all,
+        ['userSettings'],
+    ],
+    action_history: [
+        ['action-history'],
+    ],
+    student_class_histories: [
+        queryKeys.students.all,
+        queryKeys.classes.all,
+    ],
+};
+
+/**
+ * Invalidates only the query keys affected by the tables synced in a batch.
+ * Falls back to full cache invalidation only if an unmapped table was synced.
+ */
+const invalidateSyncedTables = async (
+    queryClient: QueryClient,
+    syncedTables: ReadonlySet<QueuedMutation['table']>
+): Promise<void> => {
+    const uniqueKeys = new Map<string, QueryKey>();
+
+    for (const table of syncedTables) {
+        const keys = Object.prototype.hasOwnProperty.call(TABLE_INVALIDATION_KEYS, table)
+            ? TABLE_INVALIDATION_KEYS[table]
+            : undefined;
+
+        if (!keys) {
+            logger.warn(
+                `Unmapped synced table "${table}", falling back to full query invalidation`,
+                'SyncQueue'
+            );
+            await queryClient.invalidateQueries();
+            return;
+        }
+
+        for (const key of keys) {
+            uniqueKeys.set(JSON.stringify(key), key);
+        }
+    }
+
+    if (uniqueKeys.size === 0) {
+        return;
+    }
+
+    await Promise.all(
+        Array.from(uniqueKeys.values()).map((queryKey) =>
+            queryClient.invalidateQueries({ queryKey })
+        )
+    );
 };
 
 /**
@@ -23,7 +243,7 @@ const isPurgeableTable = (table: string | undefined): boolean => {
  * - Tracks the number of valid pending mutations
  * - Discards permanent 4xx / syntax errors to prevent infinite retry loops
  * - Replays mutations using robust processMutation with session renewal & request replay
- * - Invalidates TanStack Query cache after successful sync
+ * - Invalidates scoped TanStack Query cache entries after successful sync
  * - Uses refs to prevent cyclic effect triggers
  */
 export const useSyncQueue = () => {
@@ -94,12 +314,14 @@ export const useSyncQueue = () => {
             toast.info(`Menyinkronkan ${validQueue.length} perubahan offline...`);
 
             let succeededCount = 0;
+            const syncedTables = new Set<QueuedMutation['table']>();
             const failedErrors: string[] = [];
 
             for (const mutation of validQueue) {
                 try {
                     await processMutation(mutation);
                     await removeMutation(mutation.id);
+                    syncedTables.add(mutation.table);
                     succeededCount++;
                 } catch (error: unknown) {
                     const message = error instanceof Error ? error.message : String(error);
@@ -128,7 +350,7 @@ export const useSyncQueue = () => {
 
             if (succeededCount > 0) {
                 toast.success(`${succeededCount} data offline berhasil disinkronkan!`);
-                await queryClient.invalidateQueries();
+                await invalidateSyncedTables(queryClient, syncedTables);
             }
 
             if (failedErrors.length > 0 && succeededCount === 0) {

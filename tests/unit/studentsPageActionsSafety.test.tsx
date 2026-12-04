@@ -53,6 +53,7 @@ const studentA: StudentRow = {
   id: 'student-a', class_id: classA.id, name: 'Siswa A', gender: 'Laki-laki', user_id: 'teacher',
   created_at: '', deleted_at: null, access_code: null, avatar_url: null, birth_date: null,
   nis: null, nisn: null, parent_name: null, parent_phone: null,
+  graduation_year: null, last_class_name: null, status: 'active',
 };
 const studentB: StudentRow = { ...studentA, id: 'student-b', class_id: classB.id, name: 'Siswa B' };
 const toast = { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() };
