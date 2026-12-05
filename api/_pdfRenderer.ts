@@ -113,6 +113,90 @@ function withTimeout<T>(work: Promise<T>, onTimeout: () => void): Promise<T> {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
+const PDF_MAGIC_HEADER = '%PDF-';
+
+function wrapGotenbergTemplate(fragment: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;}</style></head><body>${fragment}</body></html>`;
+}
+
+export interface GotenbergRenderParams {
+  html: string;
+  headerTemplate: string;
+  footerTemplate: string;
+  baseUrl: string;
+  apiKey?: string;
+  timeoutMs?: number;
+}
+
+/**
+ * Renders HTML to PDF via a companion Gotenberg 8 instance (e.g. self-hosted on VPS).
+ * Throws on invalid URL, HTTP errors, timeouts, or non-PDF payloads so callers can
+ * transparently fall back to local Chromium.
+ */
+export async function renderViaGotenberg({
+  html,
+  headerTemplate,
+  footerTemplate,
+  baseUrl,
+  apiKey,
+  timeoutMs = RENDER_TIMEOUT_MS,
+}: GotenbergRenderParams): Promise<Buffer> {
+  const parsed = new URL(baseUrl);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Unsupported Gotenberg protocol: ${parsed.protocol}`);
+  }
+  const endpoint = `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}/forms/chromium/convert/html`;
+
+  const marginInches = (PAGE_MARGIN_MM / 25.4).toFixed(4);
+  const form = new FormData();
+  form.append('files', new Blob([html], { type: 'text/html; charset=utf-8' }), 'index.html');
+  form.append(
+    'files',
+    new Blob([wrapGotenbergTemplate(headerTemplate)], { type: 'text/html; charset=utf-8' }),
+    'header.html',
+  );
+  form.append(
+    'files',
+    new Blob([wrapGotenbergTemplate(footerTemplate)], { type: 'text/html; charset=utf-8' }),
+    'footer.html',
+  );
+  form.append('printBackground', 'true');
+  form.append('preferCssPageSize', 'true');
+  form.append('emulatedMediaType', 'print');
+  form.append('marginTop', marginInches);
+  form.append('marginBottom', marginInches);
+  form.append('marginLeft', marginInches);
+  form.append('marginRight', marginInches);
+
+  const headers: Record<string, string> = {};
+  const trimmedKey = apiKey?.trim();
+  if (trimmedKey) {
+    headers.Authorization = `Bearer ${trimmedKey}`;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: form,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`Gotenberg returned HTTP ${response.status}`);
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length < PDF_MAGIC_HEADER.length || buffer.subarray(0, 5).toString('ascii') !== PDF_MAGIC_HEADER) {
+      throw new Error('Gotenberg response is not a valid PDF');
+    }
+    return buffer;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function renderLessonPlanPdf(data: LessonPlanExportData): Promise<Buffer> {
   if (activeRenders >= MAX_CONCURRENT_RENDERS) {
     throw new ExportHttpError(503, 'RENDERER_BUSY', 'Layanan PDF sedang sibuk. Coba lagi beberapa detik lagi.', 5);
@@ -122,10 +206,26 @@ export async function renderLessonPlanPdf(data: LessonPlanExportData): Promise<B
 
   try {
     fontCssPromise ??= loadFontFaceCss();
-    const [browser, fontFaceCss] = await Promise.all([getBrowser(), fontCssPromise]);
+    const fontFaceCss = await fontCssPromise;
     const html = renderPrintHtml(data, { fontFaceCss });
     const { headerTemplate, footerTemplate } = buildHeaderFooterTemplates(data);
 
+    const gotenbergUrl = process.env.GOTENBERG_URL?.trim();
+    if (gotenbergUrl) {
+      try {
+        return await renderViaGotenberg({
+          html,
+          headerTemplate,
+          footerTemplate,
+          baseUrl: gotenbergUrl,
+          apiKey: process.env.GOTENBERG_API_KEY,
+        });
+      } catch (error) {
+        console.warn('[document-export:pdf] Gotenberg failed, falling back to local Chromium', error);
+      }
+    }
+
+    const browser = await getBrowser();
     const page = await browser.newPage();
     const render = (async () => {
       try {

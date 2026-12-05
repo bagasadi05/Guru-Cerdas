@@ -1,0 +1,33 @@
+# Portal Guru — Companion VPS Caddy Reverse Proxy (Auto HTTPS)
+# Caddy automatically provisions and renews Let's Encrypt TLS certificates
+# as long as ports 80 and 443 are open and DNS A records point to this VPS.
+
+{$UPTIME_DOMAIN} {
+	encode gzip zstd
+	reverse_proxy uptime-kuma:3001
+}
+
+{$UMAMI_DOMAIN} {
+	encode gzip zstd
+	reverse_proxy umami:3000
+}
+
+{$PDF_DOMAIN} {
+	# Protect Gotenberg with a shared Bearer token (required by Portal Guru api/_pdfRenderer.ts)
+	@unauthorized {
+		not header Authorization "Bearer {$GOTENBERG_API_KEY}"
+	}
+	respond @unauthorized "Unauthorized" 401
+
+	# Allow only the Chromium HTML-to-PDF and health routes
+	@blocked {
+		not path /forms/chromium/convert/html /health
+	}
+	respond @blocked "Not Found" 404
+
+	reverse_proxy gotenberg:3000 {
+		transport http {
+			response_header_timeout 30s
+		}
+	}
+}
