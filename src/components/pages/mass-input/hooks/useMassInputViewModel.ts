@@ -356,8 +356,10 @@ export function useMassInputViewModel() {
     }, [state.mode, gradedCount, scoreChangeSummary, state.isScoresDirty, state.attitudeCategory, state.selectedStudentIds.size, data.studentsData]);
 
     const submitButtonTooltip = useMemo(() => {
-        // Grades can be saved offline (queued); every other mode needs the server.
-        if (!mutations.isOnline && state.mode !== 'subject_grade') return 'Fitur ini memerlukan koneksi internet.';
+        // Grades, violations, and quiz points can be saved offline (queued); other modes need the server.
+        const isOfflineCapableMode =
+            state.mode === 'subject_grade' || state.mode === 'violation' || state.mode === 'quiz';
+        if (!mutations.isOnline && !isOfflineCapableMode) return 'Fitur ini memerlukan koneksi internet.';
         if (mutations.isSubmitting || mutations.isCheckingDuplicates || mutations.isExporting || mutations.isDeleting) return 'Sedang memproses...';
         if (!state.selectedClass) return 'Pilih kelas terlebih dahulu.';
         switch (state.mode) {
@@ -668,9 +670,11 @@ export function useMassInputViewModel() {
             }
 
             const needsDuplicatePreview =
-                (state.mode === 'violation' && !!state.selectedViolationCode) ||
-                (state.mode === 'quiz' && !!state.quizInfo.name && !!state.quizInfo.subject) ||
-                (state.mode === 'attitude' && !!state.attitudeName?.trim());
+                mutations.isOnline && (
+                    (state.mode === 'violation' && !!state.selectedViolationCode) ||
+                    (state.mode === 'quiz' && !!state.quizInfo.name && !!state.quizInfo.subject) ||
+                    (state.mode === 'attitude' && !!state.attitudeName?.trim())
+                );
 
             isSubmittingOrCheckingRef.current = true;
             if (needsDuplicatePreview) {

@@ -280,8 +280,8 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
                 setSelectedStudentIds(new Set());
             }
 
-            // Fire-and-forget: log input untuk laporan harian WhatsApp
-            if (mode != null) {
+            // Fire-and-forget: log input untuk ringkasan aktivitas harian
+            if (mode != null && isOnline) {
                 try {
                     const classObj = classes?.find(c => c.id === selectedClass);
                     const details: Record<string, string> = {};

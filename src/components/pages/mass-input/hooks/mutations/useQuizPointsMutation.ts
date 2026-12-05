@@ -3,6 +3,8 @@ import type { AppUser } from '../../../../../hooks/useAuth';
 import { Database } from '../../../../../services/database.types';
 import { recordAction } from '../../../../../services/UndoManager';
 import { buildQuizPointDailyKey } from '../../../../../utils/academicRecordUtils';
+import { addToQueue } from '../../../../../services/offline/functionalQueue';
+import { isNetworkError } from '../../../../../services/queuedGradeSync';
 
 /** Keeps each duplicate-check request URL short for large "Semua Kelas" selections. */
 const GUARD_CHUNK_SIZE = 100;
@@ -17,6 +19,41 @@ interface ExecuteQuizPointsMutationParams {
 }
 
 const inFlightQuizKeys = new Set<string>();
+
+const buildQuizPointRecords = (
+    studentIds: string[],
+    quizName: string,
+    category: string,
+    subject: string,
+    quizDate: string,
+    userId: string,
+    semesterId: string | null,
+): Database['public']['Tables']['quiz_points']['Insert'][] =>
+    studentIds.map((student_id) => ({
+        quiz_name: quizName,
+        category,
+        subject,
+        quiz_date: quizDate,
+        student_id,
+        user_id: userId,
+        points: 1, // STRICT CONSTRAINT: Poin keaktifan selalu 1 sesuai kesepakatan kelas
+        max_points: 1,
+        semester_id: semesterId,
+    }));
+
+const queueQuizPointsOffline = async (
+    records: Database['public']['Tables']['quiz_points']['Insert'][],
+    quizName: string,
+    userId: string,
+): Promise<string> => {
+    await addToQueue({
+        table: 'quiz_points',
+        operation: 'insert',
+        payload: records as unknown as Record<string, unknown>[],
+        userId,
+    });
+    return `Offline: Poin keaktifan (+1 ${quizName}) untuk ${records.length} siswa disimpan ke antrean perangkat dan akan otomatis terkirim saat online.`;
+};
 
 export async function executeQuizPointsMutation({
     user,
@@ -33,63 +70,90 @@ export async function executeQuizPointsMutation({
         throw new Error('Informasi aktivitas dan siswa harus diisi.');
     }
     const studentIds = Array.from(new Set(selectedStudentIds));
+    const category = quizInfo.category || 'lainnya';
+    const semesterId = activeSemester?.id || null;
 
-    const inFlightKey = `${user.id}::${normalizedSubject}::${normalizedQuizName}::${quizInfo.date}::${activeSemester?.id || 'no-sem'}`;
+    const inFlightKey = `${user.id}::${normalizedSubject}::${normalizedQuizName}::${quizInfo.date}::${semesterId || 'no-sem'}`;
     if (inFlightQuizKeys.has(inFlightKey)) {
         return 'Poin keaktifan sedang diproses. Mohon tunggu sejenak.';
     }
     inFlightQuizKeys.add(inFlightKey);
 
     try {
-        const duplicateStudentIds = new Set<string>();
-        if (!shouldBypassGuard) {
-            // Same rule as the Bintang read side: any teacher's point for this
-            // activity, subject and day counts, compared case-insensitively.
-            for (let i = 0; i < studentIds.length; i += GUARD_CHUNK_SIZE) {
-                const { data: existingQuizRows, error: existingQuizError } = await supabase
-                    .from('quiz_points')
-                    .select('student_id, subject, quiz_name, quiz_date')
-                    .in('student_id', studentIds.slice(i, i + GUARD_CHUNK_SIZE))
-                    .eq('quiz_date', quizInfo.date)
-                    .is('deleted_at', null);
-                if (existingQuizError) throw existingQuizError;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            const offlineRecords = buildQuizPointRecords(
+                studentIds,
+                normalizedQuizName,
+                category,
+                normalizedSubject,
+                quizInfo.date,
+                user.id,
+                semesterId,
+            );
+            return await queueQuizPointsOffline(offlineRecords, normalizedQuizName, user.id);
+        }
 
-                for (const row of existingQuizRows || []) {
-                    const sameActivity = buildQuizPointDailyKey(row) === buildQuizPointDailyKey({
-                        student_id: row.student_id,
-                        subject: normalizedSubject,
-                        quiz_name: normalizedQuizName,
-                        quiz_date: quizInfo.date,
-                    });
-                    if (sameActivity) duplicateStudentIds.add(row.student_id);
+        const duplicateStudentIds = new Set<string>();
+        try {
+            if (!shouldBypassGuard) {
+                // Same rule as the Bintang read side: any teacher's point for this
+                // activity, subject and day counts, compared case-insensitively.
+                for (let i = 0; i < studentIds.length; i += GUARD_CHUNK_SIZE) {
+                    const { data: existingQuizRows, error: existingQuizError } = await supabase
+                        .from('quiz_points')
+                        .select('student_id, subject, quiz_name, quiz_date')
+                        .in('student_id', studentIds.slice(i, i + GUARD_CHUNK_SIZE))
+                        .eq('quiz_date', quizInfo.date)
+                        .is('deleted_at', null);
+                    if (existingQuizError) throw existingQuizError;
+
+                    for (const row of existingQuizRows || []) {
+                        const sameActivity = buildQuizPointDailyKey(row) === buildQuizPointDailyKey({
+                            student_id: row.student_id,
+                            subject: normalizedSubject,
+                            quiz_name: normalizedQuizName,
+                            quiz_date: quizInfo.date,
+                        });
+                        if (sameActivity) duplicateStudentIds.add(row.student_id);
+                    }
                 }
             }
+
+            const records = buildQuizPointRecords(
+                studentIds.filter((student_id) => !duplicateStudentIds.has(student_id)),
+                normalizedQuizName,
+                category,
+                normalizedSubject,
+                quizInfo.date,
+                user.id,
+                semesterId,
+            );
+
+            if (records.length === 0) {
+                return 'Tidak ada poin baru yang disimpan. Poin keaktifan untuk siswa yang dipilih sudah pernah disimpan pada tanggal ini.';
+            }
+
+            const { data, error } = await supabase.from('quiz_points').insert(records).select();
+            if (error) throw error;
+            await recordAction(user.id, 'create', 'quiz_points', data.map(d => d.id));
+            return duplicateStudentIds.size > 0
+                ? `Poin keaktifan (+1 ${normalizedQuizName}) untuk ${records.length} siswa berhasil disimpan! ${duplicateStudentIds.size} data duplikat dilewati.`
+                : `Poin keaktifan (+1 ${normalizedQuizName}) untuk ${records.length} siswa berhasil disimpan! 🌟`;
+        } catch (error) {
+            if (isNetworkError(error)) {
+                const offlineRecords = buildQuizPointRecords(
+                    studentIds.filter((student_id) => !duplicateStudentIds.has(student_id)),
+                    normalizedQuizName,
+                    category,
+                    normalizedSubject,
+                    quizInfo.date,
+                    user.id,
+                    semesterId,
+                );
+                return await queueQuizPointsOffline(offlineRecords, normalizedQuizName, user.id);
+            }
+            throw error;
         }
-
-        const records: Database['public']['Tables']['quiz_points']['Insert'][] = studentIds
-            .filter((student_id) => !duplicateStudentIds.has(student_id))
-            .map((student_id: string) => ({
-                quiz_name: normalizedQuizName,
-                category: quizInfo.category || 'lainnya',
-                subject: normalizedSubject,
-                quiz_date: quizInfo.date,
-                student_id,
-                user_id: user.id,
-                points: 1, // STRICT CONSTRAINT: Poin keaktifan selalu 1 sesuai kesepakatan kelas
-                max_points: 1,
-                semester_id: activeSemester?.id || null,
-            }));
-
-        if (records.length === 0) {
-            return 'Tidak ada poin baru yang disimpan. Poin keaktifan untuk siswa yang dipilih sudah pernah disimpan pada tanggal ini.';
-        }
-
-        const { data, error } = await supabase.from('quiz_points').insert(records).select();
-        if (error) throw error;
-        await recordAction(user.id, 'create', 'quiz_points', data.map(d => d.id));
-        return duplicateStudentIds.size > 0
-            ? `Poin keaktifan (+1 ${normalizedQuizName}) untuk ${records.length} siswa berhasil disimpan! ${duplicateStudentIds.size} data duplikat dilewati.`
-            : `Poin keaktifan (+1 ${normalizedQuizName}) untuk ${records.length} siswa berhasil disimpan! 🌟`;
     } finally {
         inFlightQuizKeys.delete(inFlightKey);
     }
