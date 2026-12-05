@@ -3,9 +3,13 @@ import {
     ACADEMIC_TONE_THRESHOLDS,
     averageScore,
     attendanceRate,
+    buildAnalysisDataFingerprint,
+    calculateStudentAge,
+    characterScore,
     computeSubjectAverages,
     computeTrendFromRecords,
     engagementScore,
+    formatStudentDisplayName,
     getAcademicTone,
     getAttendanceTone,
     getBehaviorTone,
@@ -127,5 +131,63 @@ describe('childDevelopmentStats — computeSubjectAverages', () => {
         ]);
         expect(averages).toContainEqual({ subject: 'Matematika', average: 85 });
         expect(averages).toContainEqual({ subject: 'Lainnya', average: 70 });
+    });
+});
+
+describe('childDevelopmentStats — characterScore', () => {
+    it('matches attendance rate when there are zero violations', () => {
+        expect(
+            characterScore(
+                [{ status: 'Hadir' }, { status: 'Hadir' }, { status: 'Hadir' }, { status: 'Sakit' }],
+                []
+            )
+        ).toBe(75);
+    });
+
+    it('penalizes score proportionally to violation points and caps penalty at 50', () => {
+        const perfectAttendance = [{ status: 'Hadir' }, { status: 'Hadir' }];
+        expect(characterScore(perfectAttendance, [{ points: 20 }])).toBe(70);
+        expect(characterScore(perfectAttendance, [{ points: 100 }])).toBe(50);
+    });
+});
+
+describe('childDevelopmentStats — calculateStudentAge', () => {
+    it('computes exact age before and after birthday in school WIB date', () => {
+        expect(calculateStudentAge('2015-05-20', '2026-05-19')).toBe(10);
+        expect(calculateStudentAge('2015-05-20', '2026-05-20')).toBe(11);
+    });
+
+    it('returns null for missing, invalid, or out-of-range dates', () => {
+        expect(calculateStudentAge(null, '2026-12-04')).toBeNull();
+        expect(calculateStudentAge(undefined, '2026-12-04')).toBeNull();
+        expect(calculateStudentAge('invalid', '2026-12-04')).toBeNull();
+        expect(calculateStudentAge('2025-01-01', '2026-12-04')).toBeNull();
+    });
+});
+
+describe('childDevelopmentStats — formatStudentDisplayName', () => {
+    it('converts ALL-CAPS and all-lowercase names to Title Case while preserving mixed-case names', () => {
+        expect(formatStudentDisplayName('AIYRA AZZAHWA ANANTA PUTRI')).toBe('Aiyra Azzahwa Ananta Putri');
+        expect(formatStudentDisplayName('al-faruq ahmad')).toBe('Al-Faruq Ahmad');
+        expect(formatStudentDisplayName('M. Rizki Al-Faruq')).toBe('M. Rizki Al-Faruq');
+    });
+});
+
+describe('childDevelopmentStats — buildAnalysisDataFingerprint', () => {
+    it('produces deterministic fingerprints and changes when live records change', () => {
+        const base = buildAnalysisDataFingerprint({
+            academicRecords: [{ score: 87 }],
+            attendanceRecords: [{ status: 'Hadir' }],
+            violations: [],
+            quizPoints: [{ points: 5 }],
+        });
+        const changed = buildAnalysisDataFingerprint({
+            academicRecords: [{ score: 87 }, { score: 96 }],
+            attendanceRecords: [{ status: 'Hadir' }],
+            violations: [],
+            quizPoints: [{ points: 5 }],
+        });
+        expect(base).toBe('a:1:87|h:1:100|v:0:0|q:1:5');
+        expect(changed).not.toBe(base);
     });
 });

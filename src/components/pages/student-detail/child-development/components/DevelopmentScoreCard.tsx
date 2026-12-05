@@ -25,7 +25,7 @@ interface DevelopmentScoreCardProps {
 // ── Aspect Configuration ────────────────────────────────────────────────────
 const ASPECT_CONFIG = {
   cognitive: {
-    emoji: '🧠',
+    emoji: '📘',
     title: 'Akademik',
     gradient: 'from-blue-500 to-cyan-600',
     ringStroke: '#3b82f6',       // blue-500
@@ -33,16 +33,16 @@ const ASPECT_CONFIG = {
     ringTrackDark: '#1e3a5f',    // dark track
   },
   affective: {
-    emoji: '💛',
-    title: 'Karakter',
+    emoji: '🤝',
+    title: 'Sikap & Kehadiran',
     gradient: 'from-rose-500 to-red-600',
     ringStroke: '#ec4899',       // pink-500
     ringTrack: '#fce7f3',        // pink-100
     ringTrackDark: '#4a1942',    // dark track
   },
   psychomotor: {
-    emoji: '🏃',
-    title: 'Keterampilan',
+    emoji: '⭐',
+    title: 'Keaktifan & Keterampilan',
     gradient: 'from-emerald-500 to-emerald-600',
     ringStroke: '#22c55e',       // green-500
     ringTrack: '#dcfce7',        // green-100

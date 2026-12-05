@@ -9,7 +9,9 @@ import {
   getAnalysisForSemesterFromDb,
 } from '../../../../../services/childDevelopmentAnalysis';
 import { stripMarkdown, sanitizeAnalysisData } from '../../../../../utils/textSanitizer';
+import { createWhatsAppLink } from '../../../../../utils/whatsappUtils';
 import { exportSingleChildDevelopmentPDF } from '../utils/childDevelopmentPdfExport';
+import { buildParentMeetingBriefing } from '../utils/parentMeetingBriefing';
 import * as childStats from '../../../../../services/childDevelopmentStats';
 import type { SemesterRow, AcademicYearRow } from '../../../../../types';
 import type { SemesterWithYear } from '../../../../../contexts/SemesterContext';
@@ -50,20 +52,13 @@ export const useSingleChildAnalysis = ({
 
   const toast = useToast();
 
+  const resolvedKkm = studentData.kkm ?? 75;
+
   // Calculate subject averages for analytics
-  const subjectAverages = useMemo<SubjectAverage[]>(() => {
-    const subjectMap: Record<string, { total: number; count: number }> = {};
-    studentData.academicRecords.forEach((record) => {
-      const subject = record.subject || 'Lainnya';
-      if (!subjectMap[subject]) subjectMap[subject] = { total: 0, count: 0 };
-      subjectMap[subject].total += record.score;
-      subjectMap[subject].count++;
-    });
-    return Object.entries(subjectMap).map(([subject, data]) => ({
-      subject,
-      average: Math.round(data.total / data.count),
-    }));
-  }, [studentData.academicRecords]);
+  const subjectAverages = useMemo<SubjectAverage[]>(
+    () => childStats.computeSubjectAverages(studentData.academicRecords),
+    [studentData.academicRecords]
+  );
 
   // Calculate period comparison — time-based (median date), honest: no delta
   // when the data cannot support one (CD3).
@@ -82,6 +77,7 @@ export const useSingleChildAnalysis = ({
 
   const subjects = useMemo(() => subjectAverages.map((s) => s.subject), [subjectAverages]);
   const studentScores = useMemo(() => subjectAverages.map((s) => s.average), [subjectAverages]);
+
   // CD2: canonical mean of ALL records — same method as the AI prompt.
   const overallAverage = useMemo(
     () => childStats.averageScore(studentData.academicRecords),
@@ -93,10 +89,51 @@ export const useSingleChildAnalysis = ({
     [studentData.attendanceRecords]
   );
 
+  const characterScore = useMemo(
+    () => childStats.characterScore(studentData.attendanceRecords || [], studentData.violations || []),
+    [studentData.attendanceRecords, studentData.violations]
+  );
+
   const keaktifan = useMemo(
     () => childStats.engagementScore(studentData.quizPoints),
     [studentData.quizPoints]
   );
+
+  const currentFingerprint = useMemo(
+    () =>
+      childStats.buildAnalysisDataFingerprint({
+        academicRecords: studentData.academicRecords || [],
+        attendanceRecords: studentData.attendanceRecords || [],
+        violations: studentData.violations || [],
+        quizPoints: studentData.quizPoints || [],
+      }),
+    [
+      studentData.academicRecords,
+      studentData.attendanceRecords,
+      studentData.violations,
+      studentData.quizPoints,
+    ]
+  );
+
+  const isDataDrifted = useMemo(() => {
+    if (!analysis) return false;
+    if (analysis.dataFingerprint) {
+      return analysis.dataFingerprint !== currentFingerprint;
+    }
+    // Legacy cached analyses saved before dataFingerprint existed cannot be trusted
+    // to match live records when records are present.
+    return (
+      studentData.academicRecords.length > 0 ||
+      studentData.attendanceRecords.length > 0 ||
+      studentData.violations.length > 0
+    );
+  }, [
+    analysis,
+    currentFingerprint,
+    studentData.academicRecords.length,
+    studentData.attendanceRecords.length,
+    studentData.violations.length,
+  ]);
 
   const isRadarChartValid = subjects.length >= 3;
 
@@ -116,6 +153,47 @@ export const useSingleChildAnalysis = ({
   const resolvedAcademicYearId =
     selectedAcademicYearId || selectedSemester?.academic_year_id || activeAcademicYear?.id;
 
+  const selectedSemesterYearName =
+    selectedSemester &&
+    'academic_years' in selectedSemester &&
+    selectedSemester.academic_years &&
+    typeof selectedSemester.academic_years === 'object' &&
+    'name' in selectedSemester.academic_years &&
+    typeof selectedSemester.academic_years.name === 'string'
+      ? selectedSemester.academic_years.name
+      : undefined;
+
+  const resolvedAcademicYearName =
+    studentData.academicYearName ||
+    selectedSemesterYearName ||
+    activeAcademicYear?.name;
+
+  const resolvedSemesterLabel =
+    studentData.semesterLabel ||
+    (selectedSemester
+      ? `${resolvedAcademicYearName ? `${resolvedAcademicYearName} - ` : ''}${selectedSemester.name}`
+      : 'Semua Semester');
+
+  const parentBriefing = useMemo(
+    () =>
+      buildParentMeetingBriefing({
+        studentData,
+        subjectAverages,
+        overallAverage,
+        attendanceRate,
+        kkm: resolvedKkm,
+        semesterLabel: resolvedSemesterLabel,
+      }),
+    [
+      studentData,
+      subjectAverages,
+      overallAverage,
+      attendanceRate,
+      resolvedKkm,
+      resolvedSemesterLabel,
+    ]
+  );
+
   // Load from database / local storage on mount
   useEffect(() => {
     const loadAnalysis = async () => {
@@ -126,9 +204,7 @@ export const useSingleChildAnalysis = ({
 
         if (dbAnalysis) {
           setAnalysis(dbAnalysis);
-          setGeneratedAt(
-            (dbAnalysis as ComprehensiveChildAnalysis & { generatedAt?: string }).generatedAt || null
-          );
+          setGeneratedAt(dbAnalysis.generatedAt || null);
           return;
         } else {
           setAnalysis(null);
@@ -141,11 +217,9 @@ export const useSingleChildAnalysis = ({
       const savedAnalysis = localStorage.getItem(getStorageKey());
       if (savedAnalysis) {
         try {
-          const parsed = sanitizeAnalysisData(JSON.parse(savedAnalysis));
+          const parsed = sanitizeAnalysisData(JSON.parse(savedAnalysis)) as ComprehensiveChildAnalysis;
           setAnalysis(parsed);
-          setGeneratedAt(
-            (parsed as ComprehensiveChildAnalysis & { generatedAt?: string }).generatedAt || null
-          );
+          setGeneratedAt(parsed.generatedAt || null);
         } catch (e) {
           console.error('Failed to parse saved analysis:', e);
           localStorage.removeItem(getStorageKey());
@@ -159,9 +233,18 @@ export const useSingleChildAnalysis = ({
     loadAnalysis();
   }, [studentData.student.id, selectedSemesterId, getStorageKey]);
 
-  // "30-Second Glance" summary calculation
+  // "30-Second Glance" summary calculation — falls back to live parentBriefing
+  // whenever cached AI text has drifted from current semester data.
   const glanceSummary = useMemo<GlanceSummary | null>(() => {
     if (!analysis) return null;
+
+    if (isDataDrifted) {
+      return {
+        superpower: parentBriefing.talkingPoints.apresiasi[0] || '',
+        challenge: parentBriefing.talkingPoints.perluPerhatian[0] || '',
+        homeTip: parentBriefing.talkingPoints.saranRumah[0] || '',
+      };
+    }
 
     const cleanText = (text: string) => {
       if (!text) return '';
@@ -173,20 +256,23 @@ export const useSingleChildAnalysis = ({
     const superpower =
       analysis?.cognitive?.strengths && analysis.cognitive.strengths.length > 0
         ? cleanText(analysis.cognitive.strengths[0])
-        : 'Menunjukkan motivasi belajar dan respon afektif yang baik di kelas.';
+        : parentBriefing.talkingPoints.apresiasi[0] ||
+          'Menunjukkan motivasi belajar dan sikap yang baik di kelas.';
 
     const challenge =
       analysis?.cognitive?.areasForDevelopment && analysis.cognitive.areasForDevelopment.length > 0
         ? cleanText(analysis.cognitive.areasForDevelopment[0])
-        : 'Dukung kemandirian dalam memecahkan soal latihan tingkat lanjut.';
+        : parentBriefing.talkingPoints.perluPerhatian[0] ||
+          'Dukung kemandirian dalam memecahkan soal latihan tingkat lanjut.';
 
     const homeTip =
       analysis?.recommendations?.homeSupport && analysis.recommendations.homeSupport.length > 0
         ? cleanText(analysis.recommendations.homeSupport[0])
-        : 'Sediakan sesi membaca bersama 15 menit sehari di rumah.';
+        : parentBriefing.talkingPoints.saranRumah[0] ||
+          'Pertahankan jadwal belajar mandiri yang teratur di rumah.';
 
     return { superpower, challenge, homeTip };
-  }, [analysis]);
+  }, [analysis, isDataDrifted, parentBriefing]);
 
   // "Status Perkembangan" Badges (HSL colors)
   const developmentBadges = useMemo<DevelopmentBadges>(() => {
@@ -199,41 +285,34 @@ export const useSingleChildAnalysis = ({
       cognitiveColor =
         'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/50';
       cognitiveDot = 'bg-emerald-500';
-    } else if (overallAverage >= childStats.ACADEMIC_TONE_THRESHOLDS.baik) {
+    } else if (overallAverage >= resolvedKkm) {
       cognitiveLabel = 'Baik';
       cognitiveColor =
         'bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-200 dark:border-blue-900/50';
       cognitiveDot = 'bg-blue-500';
-    } else if (overallAverage < childStats.ACADEMIC_TONE_THRESHOLDS.cukup) {
+    } else if (overallAverage < Math.max(60, resolvedKkm - 10)) {
       cognitiveLabel = 'Perlu Pendampingan';
       cognitiveColor =
         'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50';
       cognitiveDot = 'bg-rose-500';
     }
 
-    const attendanceRecords = studentData.attendanceRecords || [];
-    const violations = studentData.violations || [];
-    const totalViolations = violations.length;
-    const attRate =
-      attendanceRecords.length > 0
-        ? (attendanceRecords.filter((a) => a.status === 'Hadir').length / attendanceRecords.length) * 100
-        : 100;
-
+    const totalViolations = (studentData.violations || []).length;
     let affectiveLabel = 'Cukup Disiplin';
     let affectiveColor =
       'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-200 dark:border-amber-900/50';
     let affectiveDot = 'bg-amber-500';
-    if (attRate >= childStats.ATTENDANCE_TONE_THRESHOLDS.sangatBaik && totalViolations === 0) {
+    if (characterScore >= childStats.ATTENDANCE_TONE_THRESHOLDS.sangatBaik && totalViolations === 0) {
       affectiveLabel = 'Sangat Disiplin';
       affectiveColor =
         'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/50';
       affectiveDot = 'bg-emerald-500';
-    } else if (attRate >= childStats.ATTENDANCE_TONE_THRESHOLDS.baik && totalViolations <= 1) {
+    } else if (characterScore >= childStats.ATTENDANCE_TONE_THRESHOLDS.baik && totalViolations <= 1) {
       affectiveLabel = 'Disiplin';
       affectiveColor =
         'bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-200 dark:border-blue-900/50';
       affectiveDot = 'bg-blue-500';
-    } else if (attRate < childStats.ATTENDANCE_TONE_THRESHOLDS.cukup || totalViolations > 3) {
+    } else if (characterScore < childStats.ATTENDANCE_TONE_THRESHOLDS.cukup || totalViolations > 3) {
       affectiveLabel = 'Perlu Perhatian';
       affectiveColor =
         'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50';
@@ -245,24 +324,22 @@ export const useSingleChildAnalysis = ({
       'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-200 dark:border-amber-900/50';
     let psychomotorDot = 'bg-amber-500';
 
-    const outstandingCount = analysis?.psychomotor?.outstandingSkills?.length || 0;
-    const needStimulationCount = analysis?.psychomotor?.areasNeedingStimulation?.length || 0;
-
-    if (outstandingCount >= 3 && needStimulationCount <= 1) {
+    const hasExtracurricular = (studentData.extracurriculars || []).length > 0;
+    if (keaktifan >= 70 || (keaktifan >= 50 && hasExtracurricular)) {
       psychomotorLabel = 'Sangat Aktif';
       psychomotorColor =
         'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/50';
       psychomotorDot = 'bg-emerald-500';
-    } else if (outstandingCount >= 1 && needStimulationCount <= 2) {
+    } else if (keaktifan >= 35 || hasExtracurricular) {
       psychomotorLabel = 'Aktif';
       psychomotorColor =
         'bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-200 dark:border-blue-900/50';
       psychomotorDot = 'bg-blue-500';
-    } else if (needStimulationCount > 2) {
-      psychomotorLabel = 'Perlu Stimulasi';
+    } else if (keaktifan < 15 && (studentData.quizPoints || []).length === 0) {
+      psychomotorLabel = 'Perlu Dorongan';
       psychomotorColor =
-        'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50';
-      psychomotorDot = 'bg-rose-500';
+        'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-200 dark:border-amber-900/50';
+      psychomotorDot = 'bg-amber-500';
     }
 
     return {
@@ -270,88 +347,119 @@ export const useSingleChildAnalysis = ({
       affective: { label: affectiveLabel, color: affectiveColor, dot: affectiveDot },
       psychomotor: { label: psychomotorLabel, color: psychomotorColor, dot: psychomotorDot },
     };
-  }, [analysis, overallAverage, studentData]);
+  }, [overallAverage, resolvedKkm, characterScore, keaktifan, studentData]);
 
   const actionableRecommendations = useMemo<ActionableRecommendationItem[]>(() => {
     if (!analysis) return [];
 
     const recs: ActionableRecommendationItem[] = [];
+    const cogStim = analysis?.recommendations?.neededStimulation?.cognitive || [];
+    const affStim = analysis?.recommendations?.neededStimulation?.affective || [];
+    const psyStim = analysis?.recommendations?.neededStimulation?.psychomotor || [];
+    const homeSupport = analysis?.recommendations?.homeSupport || [];
 
     // Academic recommendations
     const cognitiveAreas = analysis?.cognitive?.areasForDevelopment || [];
-    if (cognitiveAreas.length > 0) {
+    if (cognitiveAreas.length > 0 || parentBriefing.belowKkmCount > 0) {
+      const focusSubjectNames = parentBriefing.focusSubjects.map((s) => s.subject).join(', ');
       recs.push({
-        title: 'Tingkatkan Kemampuan Akademik',
-        description: cognitiveAreas[0],
-        priority: 'high',
-        category: 'Kognitif',
-        actions: [
-          'Identifikasi mata pelajaran yang paling membutuhkan perhatian',
-          'Buat jadwal belajar tambahan 30 menit/hari',
-          'Gunakan metode belajar yang sesuai: ' +
-            (analysis?.cognitive?.learningStyle || 'Visual/Auditori'),
-          'Pantau kemajuan setiap minggu',
-          'Berikan apresiasi atas setiap peningkatan',
-        ],
+        title:
+          parentBriefing.belowKkmCount > 0
+            ? `Penguatan Akademik (${focusSubjectNames})`
+            : 'Jaga & Tingkatkan Capaian Akademik',
+        description:
+          parentBriefing.belowKkmCount > 0
+            ? parentBriefing.talkingPoints.perluPerhatian[0]
+            : cognitiveAreas[0] || parentBriefing.talkingPoints.perluPerhatian[0],
+        priority: parentBriefing.belowKkmCount > 0 ? 'high' : 'medium',
+        category: 'Akademik',
+        actions:
+          cogStim.length > 0
+            ? cogStim.slice(0, 3)
+            : [
+                parentBriefing.talkingPoints.saranRumah[0],
+                `Sesuaikan pendekatan belajar: ${analysis?.cognitive?.learningStyle || 'Visual dan diskusi singkat'}.`,
+              ],
       });
     }
 
-    // Character development
+    // Character & discipline
     const affectiveAreas = analysis?.affective?.characterDevelopmentAreas || [];
-    if (affectiveAreas.length > 0) {
+    if (affectiveAreas.length > 0 || parentBriefing.violationCount > 0) {
       recs.push({
-        title: 'Pengembangan Karakter',
-        description: affectiveAreas[0],
-        priority: 'medium',
-        category: 'Afektif',
-        actions: [
-          'Diskusikan nilai-nilai positif dalam kegiatan sehari-hari',
-          'Berikan contoh nyata melalui teladan orang tua',
-          'Libatkan anak dalam kegiatan sosial/komunitas',
-          'Gunakan cerita atau video edukatif sebagai media',
-          'Apresiasi perilaku positif yang ditunjukkan',
-        ],
+        title:
+          parentBriefing.violationCount > 0
+            ? 'Pendampingan Sikap & Kedisiplinan'
+            : 'Penguatan Karakter & Kemandirian',
+        description:
+          parentBriefing.violationCount > 0
+            ? `Tercatat ${parentBriefing.violationCount} catatan pembinaan (${parentBriefing.violationPoints} poin) yang perlu didampingi bersama.`
+            : affectiveAreas[0],
+        priority: parentBriefing.violationCount > 0 ? 'high' : 'medium',
+        category: 'Sikap & Kehadiran',
+        actions:
+          affStim.length > 0
+            ? affStim.slice(0, 3)
+            : [
+                'Bangun komunikasi terbuka antara Bapak/Ibu dan wali kelas.',
+                'Berikan apresiasi spesifik setiap kali Ananda menunjukkan sikap tertib dan mandiri.',
+              ],
       });
     }
 
-    // Motor skills
+    // Skills & engagement
     const psychomotorAreas = analysis?.psychomotor?.areasNeedingStimulation || [];
     if (psychomotorAreas.length > 0) {
       recs.push({
-        title: 'Stimulasi Psikomotor',
+        title: 'Pengembangan Keterampilan & Keaktifan',
         description: psychomotorAreas[0],
         priority: 'low',
-        category: 'Psikomotor',
-        actions: [
-          'Alokasikan waktu 1 jam/hari untuk aktivitas fisik',
-          'Pilih olahraga atau kegiatan yang disukai anak',
-          'Lakukan aktivitas bersama sebagai keluarga',
-          'Daftarkan anak ke klub/ekskul yang sesuai',
-          'Pantau perkembangan kemampuan fisik secara berkala',
-        ],
+        category: 'Keterampilan',
+        actions:
+          psyStim.length > 0
+            ? psyStim.slice(0, 3)
+            : [
+                'Dukung kegiatan ekstrakurikuler atau hobi positif yang diminati Ananda.',
+                'Dorong keberanian bertanya dan tampil saat diskusi kelas.',
+              ],
       });
     }
 
     // Home support
-    const homeSupport = analysis?.recommendations?.homeSupport || [];
-    homeSupport.slice(0, 2).forEach((support, idx) => {
+    if (homeSupport.length > 0) {
       recs.push({
-        title: `Dukungan Rumah ${idx + 1}`,
-        description: support,
-        priority: idx === 0 ? 'high' : 'medium',
-        category: 'Home Support',
-        actions: [
-          'Mulai implementasi dari minggu ini',
-          'Buat reminder harian',
-          'Libatkan seluruh anggota keluarga',
-          'Evaluasi efektivitas setiap 2 minggu',
-          'Sesuaikan strategi jika diperlukan',
-        ],
+        title: 'Pendampingan Praktis di Rumah',
+        description: homeSupport[0],
+        priority: 'high',
+        category: 'Pendampingan Rumah',
+        actions: homeSupport.slice(0, 3),
       });
-    });
+    }
 
     return recs;
-  }, [analysis]);
+  }, [analysis, parentBriefing]);
+
+  const handleCopyParentSummary = useCallback(async (): Promise<boolean> => {
+    try {
+      await navigator.clipboard.writeText(parentBriefing.shareableText);
+      toast.success('Ringkasan perkembangan untuk wali murid berhasil disalin.');
+      return true;
+    } catch (err) {
+      console.error('Failed to copy parent summary:', err);
+      toast.error('Gagal menyalin ringkasan. Silakan coba lagi.');
+      return false;
+    }
+  }, [parentBriefing.shareableText, toast]);
+
+  const handleSendParentWhatsApp = useCallback(() => {
+    const phone = studentData.student.parentPhone?.trim();
+    if (!phone) {
+      toast.error('Nomor WhatsApp orang tua belum diisi di profil siswa.');
+      return;
+    }
+    const url = createWhatsAppLink(phone, parentBriefing.shareableText);
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }, [studentData.student.parentPhone, parentBriefing.shareableText, toast]);
 
   const doGenerateAnalysis = async () => {
     setShowRegenerateConfirm(false);
@@ -378,9 +486,14 @@ export const useSingleChildAnalysis = ({
       }
       if (!result) throw new Error('Gagal menghasilkan analisis setelah beberapa percobaan.');
 
+      const resolvedSource: 'AI' | 'Offline Fallback' =
+        result.generatedBy === 'Offline Fallback' ? 'Offline Fallback' : 'AI';
       result = sanitizeAnalysisData(result);
       const now = new Date().toISOString();
-      (result as ComprehensiveChildAnalysis & { generatedAt?: string }).generatedAt = now;
+      result.generatedAt = now;
+      result.generatedBy = resolvedSource;
+      result.dataFingerprint = currentFingerprint;
+
       setGeneratedAt(now);
       setAnalysis(result);
 
@@ -392,7 +505,7 @@ export const useSingleChildAnalysis = ({
         await saveAnalysisToDb(
           studentData.student.id,
           result,
-          result.generatedBy || 'AI',
+          resolvedSource,
           resolvedAcademicYearId,
           selectedSemesterId
         );
@@ -400,7 +513,11 @@ export const useSingleChildAnalysis = ({
         console.error('Supabase Sync Error:', dbError);
       }
 
-      toast.success('Analisis perkembangan anak berhasil dibuat!');
+      toast.success(
+        resolvedSource === 'AI'
+          ? 'Analisis perkembangan anak berhasil diperbarui!'
+          : 'Ringkasan perkembangan dibuat menggunakan mode offline.'
+      );
     } catch (error) {
       toast.error('Gagal membuat analisis setelah beberapa percobaan. Silakan coba lagi.');
       console.error(error);
@@ -424,18 +541,22 @@ export const useSingleChildAnalysis = ({
     if (!analysis) return;
 
     try {
-      toast.info('Menyiapkan Laporan PDF Premium...');
+      toast.info('Menyiapkan Laporan PDF Perkembangan...');
       await exportSingleChildDevelopmentPDF({
         analysis,
         studentData,
         schoolName,
         principalName,
         subjectAverages,
+        kkm: resolvedKkm,
+        semesterLabel: resolvedSemesterLabel,
+        academicYearName: resolvedAcademicYearName,
+        parentBriefing,
       });
-      toast.success('Laporan PDF Premium berhasil diunduh!');
+      toast.success('Laporan PDF Perkembangan berhasil diunduh!');
     } catch (err) {
       console.error('Failed to export PDF:', err);
-      toast.error('Gagal membuat ekspor PDF Premium. Silakan coba kembali.');
+      toast.error('Gagal membuat ekspor PDF. Silakan coba kembali.');
     }
   };
 
@@ -446,6 +567,9 @@ export const useSingleChildAnalysis = ({
     isDetailsExpanded,
     setIsDetailsExpanded,
     generatedAt,
+    isDataDrifted,
+    resolvedKkm,
+    parentBriefing,
     showRegenerateConfirm,
     setShowRegenerateConfirm,
     subjectAverages,
@@ -454,6 +578,7 @@ export const useSingleChildAnalysis = ({
     studentScores,
     overallAverage,
     attendanceRate,
+    characterScore,
     keaktifan,
     isRadarChartValid,
     glanceSummary,
@@ -462,5 +587,7 @@ export const useSingleChildAnalysis = ({
     handleGenerateAnalysis,
     doGenerateAnalysis,
     handleExportReport,
+    handleCopyParentSummary,
+    handleSendParentWhatsApp,
   };
 };

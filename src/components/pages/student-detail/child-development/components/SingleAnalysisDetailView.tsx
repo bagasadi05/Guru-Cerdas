@@ -6,6 +6,7 @@ import { MotionDiv, MotionSpan, AnimatePresence } from '../../../../ui/MotionCom
 import { duration as motionDuration } from '../../../../../styles/motion';
 import { useReducedMotion } from '../../../../../hooks/useReducedMotion';
 import { GlanceHeroCard } from './GlanceHeroCard';
+import { ParentMeetingBriefingCard } from './ParentMeetingBriefingCard';
 import { QuickInsightStrip } from './QuickInsightStrip';
 import { DevelopmentScoreCard } from './DevelopmentScoreCard';
 import { PeriodComparison } from './PeriodComparison';
@@ -25,14 +26,18 @@ import type {
   DevelopmentBadges,
   ActionableRecommendationItem,
 } from '../types/childDevelopmentTypes';
+import type { ParentMeetingBriefing } from '../utils/parentMeetingBriefing';
 
 interface SingleAnalysisDetailViewProps {
   analysis: ComprehensiveChildAnalysis;
   studentData: ChildDevelopmentData;
   overallAverage: number;
-  attendanceRate: number;
+  characterScore: number;
   keaktifan: number;
+  kkm: number;
   generatedAt: string | null;
+  isDataDrifted: boolean;
+  parentBriefing: ParentMeetingBriefing;
   glanceSummary: GlanceSummary | null;
   developmentBadges: DevelopmentBadges;
   isDetailsExpanded: boolean;
@@ -45,6 +50,8 @@ interface SingleAnalysisDetailViewProps {
   actionableRecommendations: ActionableRecommendationItem[];
   onExportReport: () => void;
   onGenerateAnalysis: () => void;
+  onCopyParentSummary: () => Promise<boolean> | boolean;
+  onSendParentWhatsApp: () => void;
 }
 
 const getStatusColor = (colorClass: string) => {
@@ -58,9 +65,12 @@ export const SingleAnalysisDetailView: React.FC<SingleAnalysisDetailViewProps> =
   analysis,
   studentData,
   overallAverage,
-  attendanceRate,
+  characterScore,
   keaktifan,
+  kkm,
   generatedAt,
+  isDataDrifted,
+  parentBriefing,
   glanceSummary,
   developmentBadges,
   isDetailsExpanded,
@@ -73,25 +83,42 @@ export const SingleAnalysisDetailView: React.FC<SingleAnalysisDetailViewProps> =
   actionableRecommendations,
   onExportReport,
   onGenerateAnalysis,
+  onCopyParentSummary,
+  onSendParentWhatsApp,
 }) => {
   const { shouldReduceMotion } = useReducedMotion();
   const [renderedAt] = React.useState(() => Date.now());
 
-  const isStale = generatedAt
+  const isAgeStale = generatedAt
     ? renderedAt - new Date(generatedAt).getTime() > 30 * 24 * 60 * 60 * 1000
     : false;
+  const isStale = isAgeStale || isDataDrifted;
+  const staleReason = isDataDrifted
+    ? 'Data berubah · perlu diperbarui'
+    : isAgeStale
+    ? 'Narasi > 30 hari'
+    : undefined;
 
   return (
     <>
+      {/* Panduan Penyampaian ke Wali Murid (Live Data — selalu akurat untuk rapat rapor) */}
+      <ParentMeetingBriefingCard
+        briefing={parentBriefing}
+        isDataDrifted={isDataDrifted}
+        onCopySummary={onCopyParentSummary}
+        onSendWhatsApp={onSendParentWhatsApp}
+      />
+
       {/* Header Laporan / GlanceHeroCard */}
       <GlanceHeroCard
-        studentName={analysis.summary.name}
-        studentAge={analysis.summary.age}
-        studentClass={analysis.summary.class}
+        studentName={parentBriefing.displayName}
+        studentAge={parentBriefing.studentAge ?? undefined}
+        studentClass={parentBriefing.studentClass}
         overallScore={overallAverage}
         generatedBy={analysis.generatedBy}
         generatedAt={generatedAt}
         isStale={isStale}
+        staleReason={staleReason}
         overallAssessment={analysis.summary.overallAssessment}
         onExportPdf={onExportReport}
         onRefresh={onGenerateAnalysis}
@@ -121,7 +148,7 @@ export const SingleAnalysisDetailView: React.FC<SingleAnalysisDetailViewProps> =
           statusLabel={developmentBadges.affective.label}
           statusColor={getStatusColor(developmentBadges.affective.color)}
           statusDot={developmentBadges.affective.dot}
-          score={attendanceRate}
+          score={characterScore}
           highlights={analysis?.affective?.positiveCharacters?.slice(0, 3) || []}
         />
         <DevelopmentScoreCard
@@ -208,7 +235,7 @@ export const SingleAnalysisDetailView: React.FC<SingleAnalysisDetailViewProps> =
                   overallAverage={overallAverage}
                   isRadarChartValid={isRadarChartValid}
                 />
-                <SubjectPerformanceChart subjects={subjectAverages} kkmLine={75} />
+                <SubjectPerformanceChart subjects={subjectAverages} kkmLine={kkm} />
               </div>
             )}
 

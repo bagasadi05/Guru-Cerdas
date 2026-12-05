@@ -2,8 +2,10 @@ import type { CellHookData as AutoTableCellData } from 'jspdf-autotable';
 import { getJsPDF, getAutoTable } from '../../../../../utils/dynamicImports';
 import { addPdfHeader, ensureLogosLoaded } from '../../../../../utils/pdfHeaderUtils';
 import { formatExportDate } from '../../../../../utils/exportFormatUtils';
+import { formatStudentDisplayName } from '../../../../../services/childDevelopmentStats';
 import { cleanTextForPDF, abbreviateSubject, drawRadarChartInPDF, getTableEndY } from './childDevelopmentPdfUtils';
 import type { ComprehensiveChildAnalysis, ComparativeChildAnalysis, ChildDevelopmentData } from '../../../../../services/childDevelopmentAnalysis';
+import type { ParentMeetingBriefing } from './parentMeetingBriefing';
 
 export interface ExportSingleChildDevelopmentPdfParams {
   analysis: ComprehensiveChildAnalysis;
@@ -11,6 +13,10 @@ export interface ExportSingleChildDevelopmentPdfParams {
   schoolName: string;
   principalName?: string;
   subjectAverages: Array<{ subject: string; average: number }>;
+  kkm?: number;
+  semesterLabel?: string;
+  academicYearName?: string;
+  parentBriefing?: ParentMeetingBriefing;
 }
 
 export interface ExportComparativeChildDevelopmentPdfParams {
@@ -38,6 +44,14 @@ export interface ExportComparativeChildDevelopmentPdfParams {
   };
 }
 
+function resolveDefaultAcademicYearLabel(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  // Indonesian academic year runs July–June
+  const startYear = now.getMonth() >= 6 ? year : year - 1;
+  return `${startYear}/${startYear + 1}`;
+}
+
 /**
  * Export Single Semester Child Development Analysis to PDF
  */
@@ -47,6 +61,10 @@ export async function exportSingleChildDevelopmentPDF({
   schoolName,
   principalName = 'H. Masturi, S.Pd.I.',
   subjectAverages,
+  kkm: kkmParam,
+  semesterLabel,
+  academicYearName,
+  parentBriefing,
 }: ExportSingleChildDevelopmentPdfParams): Promise<void> {
   // Load school logos
   await ensureLogosLoaded();
@@ -57,6 +75,12 @@ export async function exportSingleChildDevelopmentPDF({
   const doc = new jsPDF('p', 'mm', 'a4');
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 14;
+  const kkm = kkmParam ?? studentData.kkm ?? 75;
+  const displayName = formatStudentDisplayName(studentData.student.name || analysis.summary.name);
+  const resolvedClass = studentData.student.class || analysis.summary.class || '-';
+  const resolvedAge = studentData.student.age ?? analysis.summary.age;
+  const resolvedAcademicYear = academicYearName || studentData.academicYearName || resolveDefaultAcademicYearLabel();
+  const resolvedPeriod = semesterLabel || studentData.semesterLabel || `TA ${resolvedAcademicYear}`;
 
   // Formal Kop Surat
   let y = addPdfHeader(doc, {
@@ -68,16 +92,23 @@ export async function exportSingleChildDevelopmentPDF({
   doc.setFontSize(13);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(30, 41, 59); // Slate 800
-  doc.text('LAPORAN ANALISIS PERKEMBANGAN SISWA', pageWidth / 2, y, { align: 'center' });
+  doc.text('LAPORAN PERKEMBANGAN SISWA', pageWidth / 2, y, { align: 'center' });
   y += 8;
+
+  const metadataRows: string[][] = [
+    ['Nama Siswa', `: ${displayName}`, 'Kelas / Periode', `: ${resolvedClass} / ${resolvedPeriod}`],
+    [
+      resolvedAge ? 'Usia' : 'KKM Sekolah',
+      resolvedAge ? `: ${resolvedAge} Tahun` : `: ${kkm}`,
+      'Tanggal Cetak',
+      `: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`,
+    ],
+  ];
 
   // Metadata Table (elegant, clean)
   autoTable(doc, {
     startY: y,
-    body: [
-      ['Nama Siswa', `: ${analysis.summary.name}`, 'Kelas / TA', `: ${analysis.summary.class} / ${new Date().getFullYear()}/${new Date().getFullYear() + 1}`],
-      ['Usia', `: ${analysis.summary.age} Tahun`, 'Tanggal Cetak', `: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`],
-    ],
+    body: metadataRows,
     theme: 'plain',
     styles: { fontSize: 9.5, cellPadding: 1.5, textColor: [51, 65, 85] },
     columnStyles: {
@@ -110,6 +141,27 @@ export async function exportSingleChildDevelopmentPDF({
   doc.text(splitOverall, margin, y);
   y += splitOverall.length * 4.5 + 4;
 
+  if (parentBriefing) {
+    autoTable(doc, {
+      startY: y,
+      head: [['Hal yang Membanggakan', 'Perlu Ditingkatkan', 'Saran di Rumah']],
+      body: [[
+        parentBriefing.talkingPoints.apresiasi.map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n'),
+        parentBriefing.talkingPoints.perluPerhatian.map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n'),
+        parentBriefing.talkingPoints.saranRumah.map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n'),
+      ]],
+      theme: 'grid',
+      headStyles: { fillColor: [16, 185, 129], textColor: 255, fontStyle: 'bold', fontSize: 8.5, halign: 'center' },
+      styles: { fontSize: 8, cellPadding: 2.5, textColor: [51, 65, 85], valign: 'top' },
+      columnStyles: {
+        0: { cellWidth: 60.5 },
+        1: { cellWidth: 60.5 },
+        2: { cellWidth: 61 },
+      },
+    });
+    y = getTableEndY(doc) + 6;
+  }
+
   // 2. Academic & Attendance Stats Table
   doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
@@ -122,7 +174,13 @@ export async function exportSingleChildDevelopmentPDF({
     idx + 1,
     sub.subject,
     sub.average,
-    sub.average >= 85 ? 'Sangat Baik' : sub.average >= 75 ? 'Baik' : sub.average >= 65 ? 'Cukup' : 'Perlu Pendampingan'
+    sub.average >= 85
+      ? 'Sangat Baik'
+      : sub.average >= kkm
+      ? 'Baik'
+      : sub.average >= Math.max(60, kkm - 10)
+      ? 'Cukup'
+      : 'Perlu Pendampingan',
   ]);
 
   autoTable(doc, {

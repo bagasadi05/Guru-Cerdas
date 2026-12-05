@@ -47,8 +47,10 @@ const StudentDetailPage: React.FC = () => {
         semesters: _semesters,
         selectedSemesterId,
         setSelectedSemesterId,
+        selectedSemester,
         selectedSemesterLabel,
         studentProfile,
+        studentDetails,
         isLoading,
         isError,
         queryError,
@@ -226,6 +228,8 @@ const StudentDetailPage: React.FC = () => {
                             user={user}
                             isOnline={isOnline}
                             selectedSemesterId={selectedSemesterId}
+                            selectedAcademicYearId={selectedSemester?.academic_year_id || null}
+                            academicYearName={selectedSemester?.academic_years?.name || undefined}
                             selectedSemesterLabel={selectedSemesterLabel}
                             onSelectSemesterId={setSelectedSemesterId}
                             kkm={kkm}
@@ -236,6 +240,10 @@ const StudentDetailPage: React.FC = () => {
                             filteredQuizPoints={filteredQuizPoints}
                             filteredViolations={filteredViolations}
                             filteredAttendance={filteredAttendance}
+                            allAcademicRecords={studentDetails?.academicRecords || filteredAcademicRecords}
+                            allAttendanceRecords={studentDetails?.attendanceRecords || filteredAttendance}
+                            allViolations={studentDetails?.violations || filteredViolations}
+                            allQuizPoints={studentDetails?.quizPoints || filteredQuizPoints}
                             filteredExtracurriculars={filteredExtracurriculars}
                             filteredExAttendance={filteredExAttendance}
                             filteredExGrades={filteredExGrades}

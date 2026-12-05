@@ -102,8 +102,11 @@ export const ChildDevelopmentAnalysisView: React.FC<ChildDevelopmentAnalysisTabP
           studentData={studentData}
           analysis={singleAnalysis.analysis}
           generatedAt={singleAnalysis.generatedAt}
+          isDataDrifted={singleAnalysis.isDataDrifted}
+          kkm={singleAnalysis.resolvedKkm}
+          parentBriefing={singleAnalysis.parentBriefing}
           overallAverage={singleAnalysis.overallAverage}
-          attendanceRate={singleAnalysis.attendanceRate}
+          characterScore={singleAnalysis.characterScore}
           keaktifan={singleAnalysis.keaktifan}
           glanceSummary={singleAnalysis.glanceSummary}
           developmentBadges={singleAnalysis.developmentBadges}
@@ -122,6 +125,8 @@ export const ChildDevelopmentAnalysisView: React.FC<ChildDevelopmentAnalysisTabP
           onConfirmRegenerate={singleAnalysis.doGenerateAnalysis}
           onGenerateAnalysis={singleAnalysis.handleGenerateAnalysis}
           onExportReport={singleAnalysis.handleExportReport}
+          onCopyParentSummary={singleAnalysis.handleCopyParentSummary}
+          onSendParentWhatsApp={singleAnalysis.handleSendParentWhatsApp}
         />
       )}
     </div>

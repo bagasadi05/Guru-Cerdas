@@ -4,6 +4,7 @@ export * from './DevelopmentScoreCard';
 export * from './DevelopmentTimeline';
 export * from './GlanceHeroCard';
 export * from './LoadingProgress';
+export * from './ParentMeetingBriefingCard';
 export * from './PeriodComparison';
 export * from './QuickInsightStrip';
 export * from './RadarChart';

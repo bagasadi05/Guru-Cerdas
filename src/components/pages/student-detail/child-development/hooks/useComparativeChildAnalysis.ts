@@ -373,9 +373,12 @@ export const useComparativeChildAnalysis = ({
         throw new Error('Gagal menghasilkan analisis perbandingan setelah beberapa percobaan.');
       }
 
+      const resolvedSource: 'AI' | 'Offline Fallback' =
+        result.generatedBy === 'Offline Fallback' ? 'Offline Fallback' : 'AI';
       result = sanitizeAnalysisData(result);
       const now = new Date().toISOString();
       (result as ComparativeChildAnalysis & { generatedAt?: string }).generatedAt = now;
+      result.generatedBy = resolvedSource;
       setCompGeneratedAt(now);
       setComparativeAnalysis(result);
 
@@ -390,14 +393,18 @@ export const useComparativeChildAnalysis = ({
             studentData.student.id,
             activeAcademicYear.id,
             result,
-            result.generatedBy || 'AI'
+            resolvedSource
           );
         }
       } catch (dbError) {
         console.error('Supabase Comparative Sync Error:', dbError);
       }
 
-      toast.success('Analisis perbandingan semester berhasil dibuat!');
+      toast.success(
+        resolvedSource === 'AI'
+          ? 'Analisis perbandingan semester berhasil dibuat!'
+          : 'Perbandingan semester dibuat menggunakan mode offline.'
+      );
     } catch (error) {
       toast.error(
         'Gagal membuat analisis perbandingan setelah beberapa percobaan. Silakan coba lagi.'

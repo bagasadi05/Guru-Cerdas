@@ -25,8 +25,10 @@ interface GlanceHeroCardProps {
   generatedBy?: 'AI' | 'Offline Fallback';
   /** ISO date string of last generation */
   generatedAt?: string | null;
-  /** True when the report is older than ~30 days */
+  /** True when the report is older than ~30 days or data has changed */
   isStale?: boolean;
+  /** Optional short label explaining why the report needs refresh */
+  staleReason?: string;
   /** 1-2 sentence AI-generated summary */
   overallAssessment?: string;
   onExportPdf: () => void;
@@ -54,12 +56,14 @@ export const GlanceHeroCard: React.FC<GlanceHeroCardProps> = ({
   generatedBy = 'AI',
   generatedAt,
   isStale = false,
+  staleReason,
   overallAssessment,
   onExportPdf,
   onRefresh,
 }) => {
   const isAI = generatedBy === 'AI';
   const { shouldReduceMotion } = useReducedMotion();
+  const displayAge = typeof studentAge === 'number' && studentAge > 0 ? studentAge : undefined;
 
   return (
     <MotionDiv
@@ -94,7 +98,7 @@ export const GlanceHeroCard: React.FC<GlanceHeroCardProps> = ({
               score={overallScore}
               size={96}
               strokeWidth={10}
-              label="Skor Keseluruhan"
+              label="Rata-rata Nilai"
             />
           </MotionDiv>
 
@@ -105,11 +109,11 @@ export const GlanceHeroCard: React.FC<GlanceHeroCardProps> = ({
             </h2>
 
             {/* Class & age line */}
-            {(studentClass || studentAge) && (
+            {(studentClass || displayAge) && (
               <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
                 {studentClass && <span>{studentClass}</span>}
-                {studentClass && studentAge && <span> · </span>}
-                {studentAge && <span>{studentAge} tahun</span>}
+                {studentClass && displayAge && <span> · </span>}
+                {displayAge && <span>{displayAge} tahun</span>}
               </p>
             )}
 
@@ -129,14 +133,14 @@ export const GlanceHeroCard: React.FC<GlanceHeroCardProps> = ({
                 ) : (
                   <WifiOffIcon className="w-3 h-3" />
                 )}
-                {isAI ? 'Analisis AI' : 'Offline Fallback'}
+                {isAI ? 'Narasi AI' : 'Template Offline'}
               </span>
 
               {/* Staleness warning */}
               {isStale && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 px-2.5 py-0.5 text-xs font-semibold">
                   <AlertTriangleIcon className="w-3 h-3" />
-                  Perlu diperbarui
+                  {staleReason || 'Perlu diperbarui'}
                 </span>
               )}
             </div>
@@ -144,13 +148,13 @@ export const GlanceHeroCard: React.FC<GlanceHeroCardProps> = ({
             {/* Generation date */}
             {generatedAt && (
               <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
-                Dibuat: {formatDate(generatedAt)}
+                Narasi dibuat: {formatDate(generatedAt)}
               </p>
             )}
 
-            {/* Narrative assessment (max 2 lines) */}
+            {/* Narrative assessment (max 3 lines) */}
             {overallAssessment && (
-              <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-2">
+              <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-3">
                 {stripMarkdown(overallAssessment)}
               </p>
             )}

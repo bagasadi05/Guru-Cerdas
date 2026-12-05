@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { TabsContent } from '../../../ui/Tabs';
 import { Skeleton } from '../../../ui/Skeleton';
 import { getStudentAvatar } from '../../../../utils/avatarUtils';
+import { calculateStudentAge } from '../../../../services/childDevelopmentStats';
 import type {
     AcademicRecordRow,
     AttendanceRow,
@@ -39,6 +40,8 @@ interface StudentDetailTabPanelsProps {
     user: any;
     isOnline: boolean;
     selectedSemesterId: string | null;
+    selectedAcademicYearId?: string | null;
+    academicYearName?: string;
     selectedSemesterLabel: string;
     onSelectSemesterId?: (semesterId: string | null) => void;
     kkm: number;
@@ -50,6 +53,10 @@ interface StudentDetailTabPanelsProps {
     filteredQuizPoints: QuizPointRow[];
     filteredViolations: ViolationRow[];
     filteredAttendance: AttendanceRow[];
+    allAcademicRecords?: AcademicRecordRow[];
+    allAttendanceRecords?: AttendanceRow[];
+    allViolations?: ViolationRow[];
+    allQuizPoints?: QuizPointRow[];
     filteredExtracurriculars: any[];
     filteredExAttendance: any[];
     filteredExGrades: any[];
@@ -77,6 +84,8 @@ export const StudentDetailTabPanels: React.FC<StudentDetailTabPanelsProps> = ({
     user,
     isOnline,
     selectedSemesterId,
+    selectedAcademicYearId = null,
+    academicYearName,
     selectedSemesterLabel,
     onSelectSemesterId,
     kkm,
@@ -87,6 +96,10 @@ export const StudentDetailTabPanels: React.FC<StudentDetailTabPanelsProps> = ({
     filteredQuizPoints,
     filteredViolations,
     filteredAttendance,
+    allAcademicRecords,
+    allAttendanceRecords,
+    allViolations,
+    allQuizPoints,
     filteredExtracurriculars,
     filteredExAttendance,
     filteredExGrades,
@@ -105,6 +118,22 @@ export const StudentDetailTabPanels: React.FC<StudentDetailTabPanelsProps> = ({
     handleDeleteAchievement,
     sendMessageMutation,
 }) => {
+    const computedAge = calculateStudentAge(student.birth_date) ?? undefined;
+    const semesterAchievements = selectedSemesterId
+        ? achievements.filter((item) => !item.semester_id || item.semester_id === selectedSemesterId)
+        : achievements;
+    const mappedExtracurriculars = filteredExtracurriculars.map((enrollment) => {
+        const extraId = enrollment.extracurricular_id || enrollment.extracurriculars?.id;
+        const matchingGrade = filteredExGrades.find(
+            (g) => g.extracurricular_id === extraId || g.extracurricular_student_id === enrollment.id
+        );
+        return {
+            name: enrollment.extracurriculars?.name || 'Ekstrakurikuler',
+            grade: matchingGrade?.grade || null,
+            score: typeof matchingGrade?.score === 'number' ? matchingGrade.score : null,
+        };
+    });
+
     return (
         <>
             <TabsContent value="grades" className="p-0">
@@ -241,7 +270,11 @@ export const StudentDetailTabPanels: React.FC<StudentDetailTabPanelsProps> = ({
                                 student: {
                                     id: student.id,
                                     name: student.name,
+                                    age: computedAge,
+                                    birthDate: student.birth_date || null,
                                     class: student.classes?.name || undefined,
+                                    parentName: student.parent_name || null,
+                                    parentPhone: student.parent_phone || null,
                                 },
                                 academicRecords: filteredAcademicRecords.map((r) => ({
                                     subject: r.subject,
@@ -264,12 +297,30 @@ export const StudentDetailTabPanels: React.FC<StudentDetailTabPanelsProps> = ({
                                     points: q.points,
                                     date: q.quiz_date || q.created_at,
                                 })),
+                                kkm,
+                                semesterLabel: selectedSemesterLabel,
+                                academicYearName,
+                                achievements: semesterAchievements.map((a) => ({
+                                    title: a.title,
+                                    category: a.category || null,
+                                    level: a.level || null,
+                                    rank: a.rank || null,
+                                    date: a.date || null,
+                                })),
+                                extracurriculars: mappedExtracurriculars,
+                                teacherNotes: reports.slice(0, 5).map((rep) => ({
+                                    title: rep.title,
+                                    notes: rep.notes || null,
+                                    category: rep.category || null,
+                                    date: rep.date || rep.created_at || null,
+                                })),
                             }}
-                            allAcademicRecords={filteredAcademicRecords}
-                            allAttendanceRecords={filteredAttendance}
-                            allViolations={filteredViolations}
-                            allQuizPoints={filteredQuizPoints}
+                            allAcademicRecords={allAcademicRecords ?? filteredAcademicRecords}
+                            allAttendanceRecords={allAttendanceRecords ?? filteredAttendance}
+                            allViolations={allViolations ?? filteredViolations}
+                            allQuizPoints={allQuizPoints ?? filteredQuizPoints}
                             selectedSemesterId={selectedSemesterId}
+                            selectedAcademicYearId={selectedAcademicYearId}
                         />
                     </Suspense>
                 )}

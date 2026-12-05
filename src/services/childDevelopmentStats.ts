@@ -11,6 +11,8 @@
  * @module services/childDevelopmentStats
  */
 
+import { schoolDate } from '../utils/reminderDates';
+
 export type DevTone = 'success' | 'info' | 'warning' | 'danger';
 
 /** One canonical scale for academic/subject scores (0-100). */
@@ -43,6 +45,10 @@ export interface ScoredRecordLike {
 
 export interface AttendanceRecordLike {
     status: string;
+}
+
+export interface ViolationLike {
+    points?: number | null;
 }
 
 export interface QuizPointLike {
@@ -95,6 +101,20 @@ export function attendanceRate(records: AttendanceRecordLike[]): number {
     if (records.length === 0) return 100;
     const present = records.filter((record) => normalizeStatus(record.status) === 'hadir').length;
     return Math.round((present / records.length) * 100);
+}
+
+/**
+ * Combined character & discipline score (0-100) factoring both attendance rate
+ * and cumulative violation points so violations visibly affect the score.
+ */
+export function characterScore(
+    attendanceRecords: AttendanceRecordLike[],
+    violations: ViolationLike[]
+): number {
+    const attRate = attendanceRate(attendanceRecords);
+    const totalViolationPoints = violations.reduce((sum, item) => sum + Math.max(0, item.points || 0), 0);
+    const penalty = Math.min(totalViolationPoints * 1.5, 50);
+    return Math.max(0, Math.min(100, Math.round(attRate - penalty)));
 }
 
 /**
@@ -161,3 +181,82 @@ export function computeTrendFromRecords(records: ScoredRecordLike[]): TrendResul
     if (delta < -5) return { trend: 'down', delta };
     return { trend: 'stable', delta };
 }
+
+/**
+ * Compute student's exact age in whole years using the school's WIB date.
+ * Returns null if birthDate is missing, malformed, or outside valid school range.
+ */
+export function calculateStudentAge(birthDate?: string | null, todayIso = schoolDate()): number | null {
+    if (!birthDate) return null;
+    const birthMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate.trim());
+    const todayMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(todayIso.trim());
+    if (!birthMatch || !todayMatch) return null;
+
+    const birthYear = Number(birthMatch[1]);
+    const birthMonth = Number(birthMatch[2]);
+    const birthDay = Number(birthMatch[3]);
+    const todayYear = Number(todayMatch[1]);
+    const todayMonth = Number(todayMatch[2]);
+    const todayDay = Number(todayMatch[3]);
+
+    if (birthMonth < 1 || birthMonth > 12 || birthDay < 1 || birthDay > 31) return null;
+
+    let age = todayYear - birthYear;
+    if (todayMonth < birthMonth || (todayMonth === birthMonth && todayDay < birthDay)) {
+        age -= 1;
+    }
+
+    if (age < 3 || age > 25) return null;
+    return age;
+}
+
+/**
+ * Converts ALL-CAPS or all-lowercase student names into readable Title Case
+ * while preserving intentionally mixed-case names (e.g., "Al-Faruq", "M. Rizki").
+ */
+export function formatStudentDisplayName(name: string): string {
+    const trimmed = name.trim().replace(/\s+/g, ' ');
+    if (!trimmed) return '';
+
+    const lettersOnly = trimmed.replace(/[^A-Za-zÀ-ÿ]/g, '');
+    const isAllUpper = lettersOnly.length > 0 && lettersOnly === lettersOnly.toUpperCase();
+    const isAllLower = lettersOnly.length > 0 && lettersOnly === lettersOnly.toLowerCase();
+
+    if (!isAllUpper && !isAllLower) return trimmed;
+
+    return trimmed
+        .toLowerCase()
+        .split(' ')
+        .map((word) =>
+            word
+                .split('-')
+                .map((part) => (part.length > 0 ? part[0].toUpperCase() + part.slice(1) : part))
+                .join('-')
+        )
+        .join(' ');
+}
+
+export interface AnalysisFingerprintInput {
+    academicRecords: ScoredRecordLike[];
+    attendanceRecords: AttendanceRecordLike[];
+    violations: ViolationLike[];
+    quizPoints: QuizPointLike[];
+}
+
+/**
+ * Compact deterministic fingerprint of live student data used to detect when
+ * a cached AI narrative has drifted from the current semester records.
+ */
+export function buildAnalysisDataFingerprint(input: AnalysisFingerprintInput): string {
+    const avg = averageScore(input.academicRecords);
+    const attRate = attendanceRate(input.attendanceRecords);
+    const violationPoints = input.violations.reduce((sum, v) => sum + Math.max(0, v.points || 0), 0);
+    const quizPointsTotal = input.quizPoints.reduce((sum, q) => sum + (q.points || 0), 0);
+    return [
+        `a:${input.academicRecords.length}:${avg}`,
+        `h:${input.attendanceRecords.length}:${attRate}`,
+        `v:${input.violations.length}:${violationPoints}`,
+        `q:${input.quizPoints.length}:${quizPointsTotal}`,
+    ].join('|');
+}
+

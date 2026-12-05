@@ -77,6 +77,7 @@ export function useStudentTabQueries({ studentId, user, activeTab }: UseStudentT
         enabled: !!studentId && !!user && shouldLoadActivity
     });
 
+    const shouldLoadReports = activeTab === 'reports' || activeTab === 'development';
     const { data: reports = [] } = useQuery({
         queryKey: ['studentReports', studentId],
         queryFn: async () => {
@@ -88,9 +89,10 @@ export function useStudentTabQueries({ studentId, user, activeTab }: UseStudentT
             if (error) throw error;
             return (data || []) as unknown as ReportRow[];
         },
-        enabled: !!studentId && !!user && activeTab === 'reports'
+        enabled: !!studentId && !!user && shouldLoadReports
     });
 
+    const shouldLoadExtracurricular = activeTab === 'extracurricular' || activeTab === 'development';
     const { data: extracurricularData } = useQuery({
         queryKey: ['studentExtra', studentId],
         queryFn: async () => {
@@ -120,7 +122,7 @@ export function useStudentTabQueries({ studentId, user, activeTab }: UseStudentT
                 extracurricularGrades: gradesRes.data || []
             };
         },
-        enabled: !!studentId && !!user && activeTab === 'extracurricular'
+        enabled: !!studentId && !!user && shouldLoadExtracurricular
     });
 
     const { data: unreadMessagesCount = 0 } = useQuery({

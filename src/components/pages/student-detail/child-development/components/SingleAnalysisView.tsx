@@ -13,13 +13,17 @@ import type {
   DevelopmentBadges,
   ActionableRecommendationItem,
 } from '../types/childDevelopmentTypes';
+import type { ParentMeetingBriefing } from '../utils/parentMeetingBriefing';
 
 interface SingleAnalysisViewProps {
   studentData: ChildDevelopmentData;
   analysis: ComprehensiveChildAnalysis | null;
   generatedAt: string | null;
+  isDataDrifted: boolean;
+  kkm: number;
+  parentBriefing: ParentMeetingBriefing;
   overallAverage: number;
-  attendanceRate: number;
+  characterScore: number;
   keaktifan: number;
   glanceSummary: GlanceSummary | null;
   developmentBadges: DevelopmentBadges;
@@ -36,14 +40,19 @@ interface SingleAnalysisViewProps {
   onConfirmRegenerate: () => void;
   onGenerateAnalysis: () => void;
   onExportReport: () => void;
+  onCopyParentSummary: () => Promise<boolean> | boolean;
+  onSendParentWhatsApp: () => void;
 }
 
 export const SingleAnalysisView: React.FC<SingleAnalysisViewProps> = ({
   studentData,
   analysis,
   generatedAt,
+  isDataDrifted,
+  kkm,
+  parentBriefing,
   overallAverage,
-  attendanceRate,
+  characterScore,
   keaktifan,
   glanceSummary,
   developmentBadges,
@@ -60,6 +69,8 @@ export const SingleAnalysisView: React.FC<SingleAnalysisViewProps> = ({
   onConfirmRegenerate,
   onGenerateAnalysis,
   onExportReport,
+  onCopyParentSummary,
+  onSendParentWhatsApp,
 }) => {
   const reportRef = useRef<HTMLDivElement>(null);
 
@@ -71,8 +82,12 @@ export const SingleAnalysisView: React.FC<SingleAnalysisViewProps> = ({
         studentScores={studentScores}
         subjects={subjects}
         overallAverage={overallAverage}
+        kkm={kkm}
         isRadarChartValid={isRadarChartValid}
+        parentBriefing={parentBriefing}
         onGenerateAnalysis={onGenerateAnalysis}
+        onCopyParentSummary={onCopyParentSummary}
+        onSendParentWhatsApp={onSendParentWhatsApp}
       />
     );
   }
@@ -83,9 +98,12 @@ export const SingleAnalysisView: React.FC<SingleAnalysisViewProps> = ({
         analysis={analysis}
         studentData={studentData}
         overallAverage={overallAverage}
-        attendanceRate={attendanceRate}
+        characterScore={characterScore}
         keaktifan={keaktifan}
+        kkm={kkm}
         generatedAt={generatedAt}
+        isDataDrifted={isDataDrifted}
+        parentBriefing={parentBriefing}
         glanceSummary={glanceSummary}
         developmentBadges={developmentBadges}
         isDetailsExpanded={isDetailsExpanded}
@@ -98,13 +116,15 @@ export const SingleAnalysisView: React.FC<SingleAnalysisViewProps> = ({
         actionableRecommendations={actionableRecommendations}
         onExportReport={onExportReport}
         onGenerateAnalysis={onGenerateAnalysis}
+        onCopyParentSummary={onCopyParentSummary}
+        onSendParentWhatsApp={onSendParentWhatsApp}
       />
 
       {/* Regenerate Confirmation Modal */}
       <RegenerateConfirmModal
         isOpen={showRegenerateConfirm}
-        title="Regenerate Analisis?"
-        description="Analisis baru akan menggantikan analisis sebelumnya. Lanjutkan?"
+        title="Perbarui Analisis Perkembangan?"
+        description="Narasi baru akan dibuat menggunakan data nilai, kehadiran, dan perilaku terbaru. Lanjutkan?"
         onConfirm={onConfirmRegenerate}
         onCancel={onCancelRegenerate}
       />

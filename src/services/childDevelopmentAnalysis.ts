@@ -3,13 +3,38 @@ import { generateGeminiJson } from './geminiService';
 import { logger } from './logger';
 import { sanitizeAnalysisData } from '../utils/textSanitizer';
 import * as childStats from './childDevelopmentStats';
+import type { Json } from './database.types';
+
+export interface ChildDevelopmentAchievementItem {
+  title: string;
+  category?: string | null;
+  level?: string | null;
+  rank?: string | null;
+  date?: string | null;
+}
+
+export interface ChildDevelopmentExtracurricularItem {
+  name: string;
+  grade?: string | null;
+  score?: number | null;
+}
+
+export interface ChildDevelopmentTeacherNote {
+  title: string;
+  notes?: string | null;
+  category?: string | null;
+  date?: string | null;
+}
 
 export interface ChildDevelopmentData {
   student: {
     id: string;
     name: string;
     age?: number;
+    birthDate?: string | null;
     class?: string;
+    parentName?: string | null;
+    parentPhone?: string | null;
   };
   academicRecords: Array<{
     subject: string;
@@ -32,6 +57,12 @@ export interface ChildDevelopmentData {
     points: number;
     date: string;
   }>;
+  kkm?: number;
+  semesterLabel?: string;
+  academicYearName?: string;
+  achievements?: ChildDevelopmentAchievementItem[];
+  extracurriculars?: ChildDevelopmentExtracurricularItem[];
+  teacherNotes?: ChildDevelopmentTeacherNote[];
 }
 
 export interface CognitiveDevelopmentAnalysis {
@@ -74,7 +105,7 @@ export interface ParentRecommendations {
 export interface ComprehensiveChildAnalysis {
   summary: {
     name: string;
-    age: number;
+    age?: number;
     class: string;
     overallAssessment: string;
   };
@@ -83,6 +114,14 @@ export interface ComprehensiveChildAnalysis {
   psychomotor: PsychomotorDevelopmentAnalysis;
   recommendations: ParentRecommendations;
   generatedBy?: 'AI' | 'Offline Fallback';
+  generatedAt?: string;
+  dataFingerprint?: string;
+}
+
+function isUpperElementary(className?: string, age?: number): boolean {
+  if (typeof age === 'number' && age >= 10) return true;
+  if (!className) return false;
+  return /\b([456]|IV|V|VI)\b/i.test(className);
 }
 
 function generateFallbackAnalysis(
@@ -91,171 +130,350 @@ function generateFallbackAnalysis(
   attendanceRate: number,
   totalViolations: number
 ): ComprehensiveChildAnalysis {
-  const performanceLevel = averageScore >= 85 ? 'sangat baik' : averageScore >= 75 ? 'baik' : averageScore >= 65 ? 'cukup' : 'perlu peningkatan';
-  const _attendanceLevel = attendanceRate >= 95 ? 'sangat baik' : attendanceRate >= 85 ? 'baik' : attendanceRate >= 75 ? 'cukup' : 'perlu peningkatan';
+  const displayName = childStats.formatStudentDisplayName(data.student.name) || data.student.name;
+  const resolvedAge =
+    data.student.age ?? childStats.calculateStudentAge(data.student.birthDate) ?? undefined;
+  const kkm = data.kkm ?? 75;
+  const upperGrade = isUpperElementary(data.student.class, resolvedAge);
+
+  const validAcademic = (data.academicRecords || []).filter(
+    (r) => r && typeof r.score === 'number'
+  );
+  const validAttendance = (data.attendanceRecords || []).filter((r) => r && r.status);
+  const validViolations = (data.violations || []).filter((v) => v && v.description);
+  const validQuizPoints = (data.quizPoints || []).filter((q) => q && q.activity);
+  const achievements = data.achievements || [];
+  const extracurriculars = data.extracurriculars || [];
+
+  const subjectAverages = childStats
+    .computeSubjectAverages(validAcademic)
+    .sort((a, b) => b.average - a.average);
+  const topSubjects = subjectAverages.slice(0, 2);
+  const belowKkmSubjects = subjectAverages.filter((s) => s.average < kkm);
+  const lowestSubject =
+    subjectAverages.length > 1 ? subjectAverages[subjectAverages.length - 1] : null;
+  const totalViolationPoints = validViolations.reduce((sum, v) => sum + (v.points || 0), 0);
+  const hadirCount = validAttendance.filter((a) => a.status.trim().toLowerCase() === 'hadir').length;
+  const alphaCount = validAttendance.filter((a) => a.status.trim().toLowerCase() === 'alpha').length;
+  const keaktifan = childStats.engagementScore(validQuizPoints);
+  const quizTotalPoints = validQuizPoints.reduce((sum, q) => sum + (q.points || 0), 0);
+
+  const performanceLevel =
+    averageScore >= 85
+      ? 'sangat baik'
+      : averageScore >= kkm
+      ? 'baik'
+      : averageScore >= 65
+      ? 'cukup baik'
+      : 'memerlukan pendampingan khusus';
+
+  const topSubjectText =
+    topSubjects.length > 0
+      ? ` Capaian paling menonjol terdapat pada mata pelajaran ${topSubjects
+          .map((s) => `${s.subject} (${s.average})`)
+          .join(' dan ')}.`
+      : '';
+
+  const disciplineText =
+    totalViolations === 0
+      ? 'Tidak terdapat catatan pelanggaran tata tertib selama periode ini.'
+      : `Terdapat ${totalViolations} catatan pembinaan kedisiplinan (${totalViolationPoints} poin) yang perlu kita dampingi bersama.`;
+
+  const attendanceText =
+    validAttendance.length > 0
+      ? `tingkat kehadiran ${attendanceRate}% (${hadirCount} dari ${validAttendance.length} hari)`
+      : 'kehadiran yang baik';
+
+  const cognitiveStrengths: string[] = [];
+  if (validAcademic.length > 0) {
+    cognitiveStrengths.push(
+      `Rata-rata nilai akademik mencapai ${averageScore} (${performanceLevel}) dari ${validAcademic.length} penilaian.`
+    );
+  }
+  if (topSubjects.length > 0) {
+    cognitiveStrengths.push(
+      `Penguasaan materi paling kuat terlihat pada ${topSubjects
+        .map((s) => `${s.subject} (${s.average})`)
+        .join(' dan ')}.`
+    );
+  }
+  if (achievements.length > 0) {
+    cognitiveStrengths.push(
+      `Berhasil menorehkan prestasi: ${achievements
+        .slice(0, 2)
+        .map((a) => a.title)
+        .join(', ')}.`
+    );
+  }
+  if (cognitiveStrengths.length < 3) {
+    cognitiveStrengths.push(
+      averageScore >= kkm
+        ? 'Ananda mampu mengikuti alur pembelajaran dan menyelesaikan tugas kelas dengan konsisten.'
+        : 'Ananda menunjukkan kesungguhan dalam mengikuti proses belajar dan mengerjakan tugas harian.'
+    );
+  }
+
+  const cognitiveAreas: string[] = [];
+  if (belowKkmSubjects.length > 0) {
+    cognitiveAreas.push(
+      `Perlu penguatan konsep dan latihan bertahap pada mata pelajaran di bawah KKM (${kkm}): ${belowKkmSubjects
+        .slice(0, 3)
+        .map((s) => `${s.subject} (${s.average})`)
+        .join(', ')}.`
+    );
+  } else if (lowestSubject && lowestSubject.average < 85) {
+    cognitiveAreas.push(
+      `Masih ada ruang peningkatan pada ${lowestSubject.subject} (${lowestSubject.average}) agar capaiannya setara dengan mata pelajaran unggulan.`
+    );
+  } else {
+    cognitiveAreas.push(
+      'Pertahankan konsistensi belajar dan latih pengerjaan soal pemecahan masalah tingkat lanjut.'
+    );
+  }
+  cognitiveAreas.push(
+    upperGrade
+      ? 'Biasakan merangkum materi pelajaran dengan kata-kata sendiri sebelum evaluasi.'
+      : 'Perkuat pemahaman dasar melalui latihan singkat dan rutin bersama Bapak/Ibu di rumah.'
+  );
+
+  const positiveCharacters: string[] = [];
+  if (validAttendance.length > 0) {
+    positiveCharacters.push(
+      `Kehadiran tercatat ${attendanceRate}% (${hadirCount}/${validAttendance.length} hari).`
+    );
+  }
+  positiveCharacters.push(
+    totalViolations === 0
+      ? 'Tertib mengikuti aturan sekolah tanpa catatan pelanggaran.'
+      : 'Menunjukkan sikap kooperatif saat diarahkan oleh guru dalam pembinaan disiplin.'
+  );
+  if (extracurriculars.length > 0) {
+    positiveCharacters.push(
+      `Aktif mengikuti kegiatan ekstrakurikuler: ${extracurriculars
+        .slice(0, 2)
+        .map((e) => e.name)
+        .join(', ')}.`
+    );
+  } else {
+    positiveCharacters.push(
+      'Mampu bekerja sama dan berinteraksi secara positif dengan teman sebaya di kelas.'
+    );
+  }
+
+  const characterAreas: string[] = [];
+  if (totalViolations > 0) {
+    characterAreas.push(
+      `Pendampingan konsisten terkait kedisiplinan (${totalViolations} catatan, ${totalViolationPoints} poin), khususnya: ${validViolations[0].description}.`
+    );
+  }
+  if (alphaCount > 0 || attendanceRate < 90) {
+    characterAreas.push(
+      alphaCount > 0
+        ? `Perlu perhatian pada ketidakhadiran tanpa keterangan (${alphaCount} hari) agar ritme belajar tidak tertinggal.`
+        : 'Jaga konsistensi kehadiran agar Ananda tidak tertinggal materi inti di kelas.'
+    );
+  }
+  if (characterAreas.length === 0) {
+    characterAreas.push(
+      'Terus dorong kemandirian, kepercayaan diri saat berpendapat, dan tanggung jawab terhadap tugas harian.'
+    );
+  }
+
+  const practicalSubjects = ['pjok', 'seni', 'sbdp', 'prakarya', 'keterampilan', 'seni budaya'];
+  const practicalRecords = validAcademic.filter((r) =>
+    practicalSubjects.some((p) => (r.subject || '').toLowerCase().includes(p))
+  );
+  const practicalAvg =
+    practicalRecords.length > 0
+      ? Math.round(practicalRecords.reduce((s, r) => s + r.score, 0) / practicalRecords.length)
+      : null;
+
+  const motorSkills =
+    practicalAvg !== null && practicalAvg >= 80
+      ? `Kemampuan praktik dan keterampilan berkarya sangat baik (rata-rata ${practicalAvg}).`
+      : keaktifan >= 60
+      ? 'Aktif berpartisipasi dan terampil dalam kegiatan praktik serta penugasan kelas.'
+      : 'Keterampilan praktik dan koordinasi berkembang sesuai tahap usianya.';
+
+  const outstandingSkills: string[] = [];
+  if (practicalAvg !== null && practicalAvg >= kkm) {
+    outstandingSkills.push(`Capaian nilai praktik/seni baik (rata-rata ${practicalAvg}).`);
+  }
+  if (validQuizPoints.length > 0) {
+    outstandingSkills.push(
+      `Berpartisipasi aktif dalam kegiatan kelas (${validQuizPoints.length} aktivitas, ${quizTotalPoints} poin).`
+    );
+  }
+  if (extracurriculars.length > 0) {
+    outstandingSkills.push(
+      `Mengembangkan bakat melalui ekstrakurikuler ${extracurriculars[0].name}${
+        extracurriculars[0].grade ? ` (predikat ${extracurriculars[0].grade})` : ''
+      }.`
+    );
+  }
+  if (topSubjects[0] && topSubjects[0].average >= 80 && outstandingSkills.length < 3) {
+    outstandingSkills.push(`Menonjol dalam tugas dan praktik ${topSubjects[0].subject} (${topSubjects[0].average}).`);
+  }
+  if (outstandingSkills.length === 0) {
+    outstandingSkills.push('Menunjukkan kemauan untuk terlibat dalam kegiatan praktik di kelas.');
+  }
+
+  const areasNeedingStimulation: string[] = [];
+  if (keaktifan < 40) {
+    areasNeedingStimulation.push(
+      'Dorong Ananda untuk lebih berani angkat tangan, bertanya, atau mempresentasikan hasil kerjanya di kelas.'
+    );
+  }
+  if (practicalAvg !== null && practicalAvg < kkm) {
+    areasNeedingStimulation.push(
+      'Berikan waktu latihan tambahan untuk tugas praktik, kerapian tulisan, atau proyek kreatif di rumah.'
+    );
+  }
+  areasNeedingStimulation.push(
+    upperGrade
+      ? 'Dukung aktivitas olahraga teratur atau kegiatan ekstrakurikuler yang sesuai minat Ananda.'
+      : 'Ajak Ananda rutin beraktivitas fisik ringan di luar ruangan serta melatih kerapian menulis dan berkarya.'
+  );
+
+  const homeSupport: string[] = [];
+  if (belowKkmSubjects.length > 0) {
+    homeSupport.push(
+      `Fokuskan pendampingan belajar di rumah pada ${belowKkmSubjects
+        .slice(0, 2)
+        .map((s) => s.subject)
+        .join(' dan ')} melalui latihan singkat 20-30 menit secara rutin.`
+    );
+  } else {
+    homeSupport.push(
+      'Pertahankan jadwal belajar mandiri yang teratur di rumah serta tanyakan materi yang dipelajari Ananda setiap hari.'
+    );
+  }
+  if (totalViolations > 0) {
+    homeSupport.push(
+      'Bangun kesepakatan jadwal dan aturan harian di rumah dengan pendekatan dialog yang hangat untuk mendukung kedisiplinan di sekolah.'
+    );
+  } else {
+    homeSupport.push(
+      'Berikan apresiasi secara spesifik atas usaha dan kedisiplinan Ananda, tidak hanya pada angka nilai.'
+    );
+  }
+  homeSupport.push(
+    upperGrade
+      ? 'Latih kemandirian Ananda menyiapkan buku pelajaran, jadwal tugas, dan target belajarnya sendiri.'
+      : 'Dampingi kebiasaan membaca 15 menit setiap hari serta pastikan waktu istirahat malam tercukupi.'
+  );
 
   return {
     summary: {
-      name: data.student.name,
-      age: data.student.age || 7,
-      class: data.student.class || 'SD',
-      overallAssessment: `${data.student.name} menunjukkan perkembangan yang ${performanceLevel} dengan rata-rata nilai ${averageScore} dan tingkat kehadiran ${attendanceRate}%. ${totalViolations === 0 ? 'Tidak ada catatan pelanggaran yang menunjukkan kedisiplinan yang baik.' : 'Perlu perhatian pada aspek kedisiplinan.'} Terus dukung semangat belajar dan perkembangannya.`
+      name: displayName,
+      age: resolvedAge,
+      class: data.student.class || 'SD/MI',
+      overallAssessment:
+        validAcademic.length > 0
+          ? `Ananda ${displayName} menunjukkan perkembangan belajar yang ${performanceLevel} dengan rata-rata nilai ${averageScore} dan ${attendanceText}.${topSubjectText} ${disciplineText}`
+          : `Ananda ${displayName} tercatat memiliki ${attendanceText}. ${disciplineText} Nilai akademik semester ini masih dalam proses pengumpulan.`,
     },
     cognitive: {
-      strengths: [
-        `🌟 Wow! Rata-rata nilainya ${averageScore}, membanggakan sekali ya Bun!`,
-        averageScore >= 75 ? '📚 Ananda mengikuti pelajaran dengan sangat antusias' : '📖 Ananda sudah menunjukkan usaha hebat di kelas',
-        '🙋‍♂️ Aktif bertanya dan berdiskusi seru dengan teman',
-        data.academicRecords.length > 5 ? '📈 Hasil belajarnya stabil terus lho' : '📝 Rajin banget ikut ujian dan tugas'
-      ].slice(0, 4),
-      areasForDevelopment: [
-        averageScore < 75 ? '💡 Bisa kita temani belajar lagi di rumah sambil santai' : '🚀 Semangat belajarnya perlu dijaga terus ya',
-        '✍️ Perbanyak latihan soal biar makin jago',
-        averageScore < 70 ? '🤝 Boleh banget ngobrol santai sama guru wali kelas' : '📚 Coba eksplor buku-buku seru lainnya'
-      ].slice(0, 3),
-      learningStyle: '🌈 Campuran (Unik banget!)',
-      criticalThinking: averageScore >= 75 ? '🧠 Pintar banget menangkap inti masalah' : '🌱 Sedang belajar memahami masalah, yuk sering diajak ngobrol!',
-      academicComparison: averageScore >= 75 ? '🏆 Perkembangannya juara untuk usianya' : '👣 Sedang asyik melangkah sesuai tahapannya'
+      strengths: cognitiveStrengths.slice(0, 4),
+      areasForDevelopment: cognitiveAreas.slice(0, 3),
+      learningStyle:
+        practicalAvg !== null && practicalAvg >= averageScore
+          ? 'Visual dan Praktik Langsung'
+          : 'Kombinasi Visual dan Auditori',
+      criticalThinking:
+        averageScore >= 85
+          ? 'Mampu memahami konsep dengan cepat dan menerapkannya pada soal evaluasi secara mandiri.'
+          : averageScore >= kkm
+          ? 'Mampu menangkap inti materi dengan baik dan terus berkembang dalam analisis soal.'
+          : 'Memerlukan penjelasan bertahap dengan contoh konkret agar konsep lebih mudah dipahami.',
+      academicComparison:
+        averageScore >= 85
+          ? `Melampaui kriteria ketuntasan minimal (KKM ${kkm}) dengan sangat baik.`
+          : averageScore >= kkm
+          ? `Memenuhi kriteria ketuntasan minimal (KKM ${kkm}) dengan baik.`
+          : `Masih berada di bawah KKM (${kkm}) sehingga memerlukan pendampingan terarah bersama orang tua.`,
     },
     affective: {
-      positiveCharacters: [
-        `🏫 Rajin banget sekolahnya (${attendanceRate}%)`,
-        '⭐ Anak yang bertanggung jawab, keren!',
-        totalViolations === 0 ? '😇 Anak baik, perilakunya sopan sekali' : '🌱 Sedang belajar jadi lebih tertib lagi',
-        attendanceRate >= 90 ? '🔥 Semangat sekolahnya patut diacungi jempol' : '🎒 Cukup rajin berangkat sekolah'
-      ].slice(0, 4),
-      socialSkills: '🤝 Senang berteman dan main bareng sahabatnya',
-      characterDevelopmentAreas: [
-        totalViolations > 0 ? '🗓️ Perlu diingatkan lagi soal aturan sekolah pelan-pelan ya' : '💖 Terus diajarkan untuk sayang teman',
-        '🎤 Bisa didorong jadi pemimpin barisan biar makin berani',
-        attendanceRate < 85 ? '⏰ Semangati lagi biar bangun pagi lebih happy' : '🦸‍♂️ Dorong untuk lebih mandiri saat belajar'
-      ].slice(0, 3),
-      emotionalIntelligence: '🥰 Bisa mengerti perasaan teman, anak yang peka',
-      discipline: attendanceRate >= 95 ? '🏅 Sangat Rajin (Teladan!)' : attendanceRate >= 85 ? '👍 Rajin' : attendanceRate >= 75 ? '👌 Cukup Rajin' : '💪 Perlu Semangat Lagi'
+      positiveCharacters: positiveCharacters.slice(0, 4),
+      socialSkills:
+        'Mampu bersosialisasi dan menjalin kerja sama yang baik bersama teman kelas serta guru.',
+      characterDevelopmentAreas: characterAreas.slice(0, 3),
+      emotionalIntelligence:
+        totalViolations === 0
+          ? 'Mampu mengelola emosi dan menaati kesepakatan kelas dengan baik.'
+          : 'Sedang berproses memperkuat pengendalian diri dan kepatuhan terhadap aturan bersama.',
+      discipline:
+        attendanceRate >= 95 && totalViolations === 0
+          ? 'Sangat Baik'
+          : attendanceRate >= 85 && totalViolations <= 1
+          ? 'Baik'
+          : attendanceRate >= 75
+          ? 'Cukup'
+          : 'Perlu Pendampingan',
     },
-    psychomotor: (() => {
-      // Data-aware psychomotor analysis
-      const keaktifan = childStats.engagementScore(data.quizPoints);
-
-      // Find practical/arts subjects
-      const practicalSubjects = ['pjok', 'seni', 'sbdp', 'prakarya', 'keterampilan', 'seni budaya'];
-      const practicalRecords = data.academicRecords.filter(r =>
-        practicalSubjects.some(p => (r.subject || '').toLowerCase().includes(p))
-      );
-      const practicalAvg = practicalRecords.length > 0
-        ? Math.round(practicalRecords.reduce((s, r) => s + r.score, 0) / practicalRecords.length)
-        : null;
-
-      // Find strongest subject
-      const subjectMap: Record<string, { total: number; count: number }> = {};
-      data.academicRecords.forEach(r => {
-        const subj = r.subject || 'Lainnya';
-        if (!subjectMap[subj]) subjectMap[subj] = { total: 0, count: 0 };
-        subjectMap[subj].total += r.score;
-        subjectMap[subj].count++;
-      });
-      const topSubject = Object.entries(subjectMap)
-        .map(([s, d]) => ({ subject: s, avg: Math.round(d.total / d.count) }))
-        .sort((a, b) => b.avg - a.avg)[0];
-
-      const motorSkills = practicalAvg !== null && practicalAvg >= 80
-        ? `🏃\u200d♂️ Kemampuan praktik dan seni sangat baik (rata-rata ${practicalAvg})`
-        : keaktifan >= 60
-        ? '🏃\u200d♂️ Aktif berpartisipasi dan cukup terampil dalam kegiatan praktik'
-        : '🏃\u200d♂️ Sedang mengembangkan keterampilan fisik dan koordinasi';
-
-      const outstandingSkills = [];
-      if (practicalAvg !== null && practicalAvg >= 75) {
-        outstandingSkills.push(`🎨 Nilai praktik/seni bagus (rata-rata ${practicalAvg})`);
-      }
-      const quizTotal = data.quizPoints.reduce((sum, q) => sum + (q.points || 0), 0);
-      const quizCount = data.quizPoints.length;
-      if (keaktifan >= 50) {
-        outstandingSkills.push(`🏆 Aktif dalam kuis dan kegiatan kelas (${quizCount} aktivitas, ${quizTotal} poin)`);
-      }
-      if (topSubject && topSubject.avg >= 80) {
-        outstandingSkills.push(`⭐ Terampil di ${topSubject.subject} (rata-rata ${topSubject.avg})`);
-      }
-      if (outstandingSkills.length === 0) {
-        outstandingSkills.push('🛠️ Suka praktek dan bikin karya seru', '✍️ Sedang mengembangkan keterampilan tangan');
-      }
-
-      const areasNeedingStimulation = [];
-      if (keaktifan < 40) {
-        areasNeedingStimulation.push('💡 Perlu lebih aktif berpartisipasi dalam kegiatan kelas');
-      }
-      if (practicalAvg !== null && practicalAvg < 70) {
-        areasNeedingStimulation.push('🎨 Dorong lebih banyak aktivitas seni dan prakarya di rumah');
-      }
-      areasNeedingStimulation.push('🌳 Sering ajak main di taman biar makin kuat fisiknya');
-      if (areasNeedingStimulation.length < 2) {
-        areasNeedingStimulation.push('✂️ Ajak main origami atau lego untuk melatih jari');
-      }
-
-      const coordination = keaktifan >= 70
-        ? '🕺 Koordinasi gerakan sangat baik, aktif dalam berbagai kegiatan fisik'
-        : keaktifan >= 40
-        ? '🕺 Koordinasi cukup baik, sedang berkembang dengan positif'
-        : '🌱 Koordinasi sedang berkembang, perlu lebih banyak aktivitas fisik';
-
-      return {
-        motorSkills,
-        outstandingSkills: outstandingSkills.slice(0, 3),
-        areasNeedingStimulation: areasNeedingStimulation.slice(0, 3),
-        coordination
-      };
-    })(),
+    psychomotor: {
+      motorSkills,
+      outstandingSkills: outstandingSkills.slice(0, 3),
+      areasNeedingStimulation: areasNeedingStimulation.slice(0, 3),
+      coordination:
+        keaktifan >= 70
+          ? 'Koordinasi gerak dan partisipasi kegiatan praktik sangat baik.'
+          : keaktifan >= 40
+          ? 'Koordinasi dan keaktifan dalam kegiatan praktik berkembang dengan baik.'
+          : 'Koordinasi berkembang sesuai tahapan, dapat ditingkatkan melalui keterlibatan aktif di kelas.',
+    },
     recommendations: {
-      homeSupport: [
-        'Dampingi anak belajar 30-45 menit setiap hari setelah pulang sekolah dengan suasana yang kondusif',
-        'Baca buku cerita atau artikel bersama 15-20 menit sebelum tidur untuk meningkatkan literasi',
-        'Diskusikan kegiatan sekolah hari ini dan apresiasi usaha serta pencapaiannya',
-        'Buat jadwal belajar yang konsisten dan pastikan waktu istirahat yang cukup'
-      ],
+      homeSupport,
       neededStimulation: {
         cognitive: [
-          'Berikan puzzle, permainan strategi, dan permainan edukatif sesuai usia',
-          'Ajak anak berdiskusi tentang hal-hal di sekitar dan dorong rasa ingin tahunya',
-          'Latihan soal matematika dan membaca 15-30 menit setiap hari',
-          averageScore < 75 ? 'Fokus pada mata pelajaran yang masih perlu peningkatan dengan pendekatan yang menyenangkan' : 'Berikan tantangan baru untuk meningkatkan kemampuan berpikir kritis'
+          belowKkmSubjects.length > 0
+            ? `Ulangi materi dasar ${belowKkmSubjects[0].subject} secara bertahap dengan contoh soal sehari-hari.`
+            : 'Berikan tantangan bacaan atau soal penalaran agar daya analisis Ananda semakin terasah.',
+          'Biasakan sesi diskusi singkat setelah belajar agar Ananda terlatih menjelaskan kembali pemahamannya.',
         ],
         affective: [
-          'Ajarkan anak berbagi dan berempati melalui kegiatan bersama saudara/teman',
-          'Libatkan dalam kegiatan sosial keluarga dan komunitas',
-          'Berikan tanggung jawab kecil di rumah seperti merapikan mainan atau membantu pekerjaan ringan',
-          'Diskusikan nilai-nilai moral melalui cerita dan pengalaman sehari-hari'
+          'Berikan tanggung jawab harian yang jelas di rumah untuk melatih kemandirian dan kedisiplinan.',
+          'Jaga komunikasi rutin antara Bapak/Ibu dan wali kelas agar pembiasaan di rumah dan sekolah selaras.',
         ],
         psychomotor: [
-          'Olahraga atau aktivitas fisik minimal 3-4 kali seminggu (bersepeda, berenang, bermain bola)',
-          'Aktivitas seni seperti menggambar, mewarnai, atau membuat kerajinan tangan',
-          'Bermain di luar rumah untuk melatih motorik kasar dan eksplorasi lingkungan',
-          'Latihan keterampilan sehari-hari seperti mengikat tali sepatu, mengancingkan baju'
-        ]
+          upperGrade
+            ? 'Jadwalkan aktivitas olahraga atau hobi kreatif secara teratur 2-3 kali seminggu untuk menjaga kebugaran dan fokus.'
+            : 'Dukung aktivitas fisik ringan di luar ruangan serta latihan keterampilan tangan sesuai minat Ananda.',
+          'Kurangi waktu layar berlebih menjelang tidur agar kebugaran dan konsentrasi di sekolah tetap terjaga.',
+        ],
       },
       developmentPlan: {
         threeMonths: [
-          averageScore < 75 ? 'Target peningkatan nilai rata-rata menjadi minimal 75' : 'Target mempertahankan nilai di atas 75 dan meningkatkan 5 poin',
-          attendanceRate < 90 ? 'Konsistensi kehadiran minimal 90%' : 'Pertahankan kehadiran di atas 90%',
-          'Rutinitas belajar teratur 30 menit setiap hari dengan pendampingan',
-          'Mengurangi atau menghilangkan pelanggaran kedisiplinan'
+          belowKkmSubjects.length > 0
+            ? `Meningkatkan capaian ${belowKkmSubjects[0].subject} agar melampaui KKM (${kkm}).`
+            : `Mempertahankan rata-rata nilai di atas ${Math.max(kkm, averageScore - 2)} secara konsisten.`,
+          attendanceRate < 90
+            ? 'Meningkatkan konsistensi kehadiran minimal 90%.'
+            : 'Mempertahankan tingkat kehadiran di atas 90%.',
+          totalViolations > 0
+            ? 'Membangun kebiasaan tertib agar tidak ada catatan pelanggaran baru.'
+            : 'Meningkatkan keaktifan bertanya dan keberanian tampil di kelas.',
         ],
         sixMonths: [
-          'Pencapaian nilai minimal 75 di semua mata pelajaran dengan konsistensi',
-          'Kemampuan belajar mandiri meningkat dengan pengawasan minimal',
-          'Partisipasi aktif dalam minimal 1 kegiatan ekstrakurikuler',
-          'Perkembangan sosial dan karakter yang positif terlihat dari interaksi sehari-hari'
-        ]
+          `Seluruh mata pelajaran tuntas di atas KKM (${kkm}) dengan perkembangan yang stabil.`,
+          'Kemandirian belajar dan kebiasaan menyiapkan perlengkapan sekolah terbentuk dengan baik.',
+          'Terlibat aktif dalam kegiatan pengembangan minat atau ekstrakurikuler pilihan.',
+        ],
       },
       warningsSigns: [
-        'Penurunan motivasi belajar yang drastis atau menunjukkan keengganan pergi sekolah',
-        'Perubahan perilaku atau mood yang signifikan dalam waktu singkat',
-        'Kesulitan berkonsentrasi dalam waktu lama atau mudah terdistraksi',
-        'Keluhan fisik berulang tanpa sebab medis jelas (sakit kepala, sakit perut)',
-        'Masalah tidur atau perubahan pola makan yang signifikan',
-        'Penurunan nilai akademik yang konsisten dalam beberapa minggu berturut-turut',
-        'Konflik berulang dengan teman atau guru di sekolah'
-      ]
-    }
+        'Penurunan semangat belajar atau keengganan berangkat sekolah yang berlangsung berulang.',
+        'Perubahan suasana hati atau kesulitan berkonsentrasi yang mencolok di rumah maupun kelas.',
+        'Penurunan nilai pada beberapa evaluasi berturut-turut tanpa sebab yang jelas.',
+        'Pola tidur tidak teratur atau kelelahan yang memengaruhi kehadiran dan fokus belajar.',
+      ],
+    },
+    generatedBy: 'Offline Fallback',
+    dataFingerprint: childStats.buildAnalysisDataFingerprint({
+      academicRecords: validAcademic,
+      attendanceRecords: validAttendance,
+      violations: validViolations,
+      quizPoints: validQuizPoints,
+    }),
   };
 }
 
@@ -263,39 +481,43 @@ export async function generateComprehensiveChildAnalysis(
   data: ChildDevelopmentData,
   options?: { bypassCache?: boolean }
 ): Promise<ComprehensiveChildAnalysis> {
+  const validAcademicRecords = (data?.academicRecords || []).filter(
+    (r) => r && typeof r.score === 'number'
+  );
+  const validAttendanceRecords = (data?.attendanceRecords || []).filter((r) => r && r.status);
+  const validViolations = (data?.violations || []).filter((v) => v && v.description);
+  const validQuizPoints = (data?.quizPoints || []).filter((q) => q && q.activity);
+  const fingerprint = childStats.buildAnalysisDataFingerprint({
+    academicRecords: validAcademicRecords,
+    attendanceRecords: validAttendanceRecords,
+    violations: validViolations,
+    quizPoints: validQuizPoints,
+  });
+
   try {
     // Validate data
     if (!data || !data.student?.name) {
       throw new Error('Data siswa tidak lengkap');
     }
 
-    // Sanitize data
-    const validAcademicRecords = (data.academicRecords || []).filter(r => r && typeof r.score === 'number');
-    const validAttendanceRecords = (data.attendanceRecords || []).filter(r => r && r.status);
-    const validViolations = (data.violations || []).filter(v => v && v.description);
-    const validQuizPoints = (data.quizPoints || []).filter(q => q && q.activity);
+    const displayName = childStats.formatStudentDisplayName(data.student.name) || data.student.name;
+    const resolvedAge =
+      data.student.age ?? childStats.calculateStudentAge(data.student.birthDate) ?? undefined;
+    const kkm = data.kkm ?? 75;
 
-    // Calculate statistics
+    // Calculate statistics (single source of truth)
     const averageScore = childStats.averageScore(validAcademicRecords);
-
-    const subjectScores = validAcademicRecords.reduce((acc, record) => {
-      const subject = record.subject || 'Lainnya';
-      if (!acc[subject]) acc[subject] = [];
-      acc[subject].push(record.score);
-      return acc;
-    }, {} as Record<string, number[]>);
-
-    const subjectAverages = Object.entries(subjectScores).map(([subject, scores]) => ({
-      subject,
-      average: Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-    }));
+    const subjectAverages = childStats
+      .computeSubjectAverages(validAcademicRecords)
+      .sort((a, b) => b.average - a.average);
+    const belowKkm = subjectAverages.filter((s) => s.average < kkm);
 
     const attendanceSummary = {
       total: validAttendanceRecords.length,
-      hadir: validAttendanceRecords.filter(r => r.status === 'Hadir').length,
-      sakit: validAttendanceRecords.filter(r => r.status === 'Sakit').length,
-      izin: validAttendanceRecords.filter(r => r.status === 'Izin').length,
-      alpha: validAttendanceRecords.filter(r => r.status === 'Alpha').length
+      hadir: validAttendanceRecords.filter((r) => r.status.trim().toLowerCase() === 'hadir').length,
+      sakit: validAttendanceRecords.filter((r) => r.status.trim().toLowerCase() === 'sakit').length,
+      izin: validAttendanceRecords.filter((r) => r.status.trim().toLowerCase() === 'izin').length,
+      alpha: validAttendanceRecords.filter((r) => r.status.trim().toLowerCase() === 'alpha').length,
     };
 
     const attendanceRate = childStats.attendanceRate(validAttendanceRecords);
@@ -303,7 +525,7 @@ export async function generateComprehensiveChildAnalysis(
     const violationSummary = {
       total: validViolations.length,
       totalPoints: validViolations.reduce((sum, v) => sum + (v.points || 0), 0),
-      recent: validViolations.slice(-3)
+      recent: validViolations.slice(-3),
     };
 
     // Check if AI is available
@@ -312,60 +534,99 @@ export async function generateComprehensiveChildAnalysis(
       return generateFallbackAnalysis(data, averageScore, attendanceRate, violationSummary.total);
     }
 
-    const systemInstruction = `Anda adalah seorang psikolog anak dan sobat orang tua yang sangat hangat, bijaksana, dan penuh empati.
-    Tugas Anda adalah memberikan analisis perkembangan anak yang "menyenangkan untuk dibaca" (delightful to read).
-    
-    PANDUAN GAYA BAHASA & FORMAT:
-    1.  **Nada Bicara**: Sangat personal, hangat, dan menenangkan. Gunakan kata sapaan seperti "Bunda/Ayah", "Ananda", atau langsung sebut nama anak dengan panggilan sayang.
-    2.  **Sederhana & Mengalir**: JANGAN gunakan bahasa kaku/akademis sama sekali. Tulis seperti sedang MENGAJAK NGOBROL santai sambil ngopi.
-    3.  **Visualisasi Teks**:
-        *   Gunakan **EMOJI** 🌟😊🚀 untuk membuat suasana hidup dan ceria di setiap poin.
-        *   DILARANG menggunakan format/simbol markdown seperti tanda bintang (** atau *), tanda pagar (#), atau markup lainnya di dalam nilai JSON. Tulis teks langsung dalam kalimat bersih tanpa tanda bintang.
-    4.  **Struktur Ulasan**:
-        *   Mulai dengan apresiasi tulus.
-        *   Fokus pada Kekuatan Unik anak.
-        *   Sampaikan area perkembangan sebagai "Petualangan Baru" atau "Tantangan Seru".
-    5.  **DILARANG**: Menggunakan kata "kurang", "lemah", "masalah". Ganti dengan "perlu sentuhan lebih", "bisa diasah lagi", "sedang berkembang".`;
+    const systemInstruction = `Anda adalah seorang wali kelas SD/MI yang berpengalaman, santun, objektif, dan hangat saat menyampaikan laporan perkembangan siswa kepada orang tua pada momen pengambilan rapor.
 
-    const prompt = `Analisis perkembangan anak dengan data berikut:
+PANDUAN GAYA BAHASA & AKURASI:
+1. Sapaan & Nada: Gunakan bahasa Indonesia yang sopan, hangat, jelas, dan langsung pada inti agar mudah disampaikan lisan oleh guru ke wali murid. Gunakan sapaan "Bapak/Ibu" dan "Ananda ${displayName}". DILARANG menggunakan sapaan gaul/tidak baku seperti "ya Bun!", "lho", "banget", "seru banget", atau panggilan berlebihan.
+2. Bersih Tanpa Emoji & Markdown: DILARANG menggunakan emoji dan DILARANG menggunakan simbol markdown (**, *, #) di dalam nilai JSON. Tulis kalimat yang rapi dan siap dibacakan.
+3. Wajib Akurat dengan Angka Data: Setiap angka yang Anda sebutkan (rata-rata nilai, nilai per mata pelajaran, persentase kehadiran, jumlah pelanggaran) HARUS 100% sama dengan data yang diberikan. Jangan mengarang angka atau usia jika usia tidak dicantumkan.
+4. Spesifik & Sesuai Jenjang: Sebutkan mata pelajaran unggulan dan mata pelajaran di bawah KKM secara spesifik bila ada. Sesuaikan saran pendampingan di rumah dengan jenjang kelas/usia siswa (jangan menyarankan mainan TK seperti origami/lego untuk siswa kelas atas).
+5. Konstruktif & Solutif: Mulai dengan apresiasi nyata, sampaikan area yang perlu ditingkatkan secara jujur namun santun, lalu berikan langkah praktis yang bisa dilakukan orang tua di rumah.`;
 
-SISWA: ${data.student.name}, Usia: ${data.student.age || 7} tahun, Kelas: ${data.student.class || 'SD'}
+    const achievementsText =
+      data.achievements && data.achievements.length > 0
+        ? data.achievements
+            .slice(0, 5)
+            .map((a) => `${a.title}${a.rank ? ` (${a.rank})` : ''}${a.level ? ` tingkat ${a.level}` : ''}`)
+            .join('; ')
+        : 'Belum ada catatan prestasi';
+
+    const extracurricularText =
+      data.extracurriculars && data.extracurriculars.length > 0
+        ? data.extracurriculars
+            .slice(0, 5)
+            .map((e) => `${e.name}${e.grade ? ` (Predikat ${e.grade})` : ''}`)
+            .join('; ')
+        : 'Belum ada data ekstrakurikuler';
+
+    const teacherNotesText =
+      data.teacherNotes && data.teacherNotes.length > 0
+        ? data.teacherNotes
+            .slice(0, 3)
+            .map((n) => `${n.title}${n.notes ? `: ${n.notes.slice(0, 120)}` : ''}`)
+            .join(' | ')
+        : 'Tidak ada catatan tambahan';
+
+    const prompt = `Susun laporan perkembangan siswa yang mudah disampaikan kepada wali murid saat pengambilan rapor berdasarkan data berikut:
+
+PROFIL SISWA:
+- Nama: ${displayName}
+- Kelas: ${data.student.class || 'SD/MI'}${resolvedAge ? `\n- Usia: ${resolvedAge} tahun` : ''}${data.semesterLabel ? `\n- Periode: ${data.semesterLabel}` : ''}
+- KKM Sekolah: ${kkm}
 
 AKADEMIK:
 - Jumlah penilaian: ${validAcademicRecords.length}
-- Rata-rata nilai: ${averageScore}
-- Nilai per mapel: ${subjectAverages.length > 0 ? subjectAverages.map(s => `${s.subject} (${s.average})`).join(', ') : 'Belum ada data'}
-- Tertinggi: ${validAcademicRecords.length > 0 ? Math.max(...validAcademicRecords.map(r => r.score)) : 0}
-- Terendah: ${validAcademicRecords.length > 0 ? Math.min(...validAcademicRecords.map(r => r.score)) : 0}
+- Rata-rata keseluruhan: ${averageScore}
+- Rata-rata per mata pelajaran (urut tertinggi): ${subjectAverages.length > 0 ? subjectAverages.map((s) => `${s.subject} (${s.average})`).join(', ') : 'Belum ada data nilai'}
+- Mapel di bawah KKM (${kkm}): ${belowKkm.length > 0 ? belowKkm.map((s) => `${s.subject} (${s.average})`).join(', ') : 'Tidak ada (semua tuntas)'}
 
-KEHADIRAN: ${attendanceRate}% (${attendanceSummary.hadir}/${attendanceSummary.total} hari)
+KEHADIRAN:
+- Persentase hadir: ${attendanceRate}% (${attendanceSummary.hadir}/${attendanceSummary.total} hari)
+- Rincian: Hadir ${attendanceSummary.hadir}, Sakit ${attendanceSummary.sakit}, Izin ${attendanceSummary.izin}, Alpha ${attendanceSummary.alpha}
 
-PERILAKU: ${violationSummary.total} pelanggaran (${violationSummary.totalPoints} poin)
+KEDISIPLINAN & PERILAKU:
+- Pelanggaran: ${violationSummary.total} catatan (${violationSummary.totalPoints} poin)${violationSummary.recent.length > 0 ? `\n- Catatan terakhir: ${violationSummary.recent.map((v) => `${v.description} (${v.points} poin)`).join('; ')}` : ''}
 
-PARTISIPASI: ${validQuizPoints.length} kegiatan
+KEAKTIFAN, PRESTASI & EKSTRAKURIKULER:
+- Partisipasi kuis/keaktifan kelas: ${validQuizPoints.length} aktivitas (${validQuizPoints.reduce((s, q) => s + (q.points || 0), 0)} poin)
+- Prestasi: ${achievementsText}
+- Ekstrakurikuler: ${extracurricularText}
+- Catatan guru: ${teacherNotesText}
 
-Berikan analisis dalam format JSON dengan struktur:
-{"summary":{"name":"","age":0,"class":"","overallAssessment":""},"cognitive":{"strengths":[],"areasForDevelopment":[],"learningStyle":"","criticalThinking":"","academicComparison":""},"affective":{"positiveCharacters":[],"socialSkills":"","characterDevelopmentAreas":[],"emotionalIntelligence":"","discipline":""},"psychomotor":{"motorSkills":"","outstandingSkills":[],"areasNeedingStimulation":[],"coordination":""},"recommendations":{"homeSupport":[],"neededStimulation":{"cognitive":[],"affective":[],"psychomotor":[]},"developmentPlan":{"threeMonths":[],"sixMonths":[]},"warningsSigns":[]}}`;
+Berikan hasil dalam format JSON valid dengan struktur persis berikut:
+{"summary":{"name":"${displayName}","class":"${data.student.class || 'SD/MI'}","overallAssessment":""},"cognitive":{"strengths":[],"areasForDevelopment":[],"learningStyle":"","criticalThinking":"","academicComparison":""},"affective":{"positiveCharacters":[],"socialSkills":"","characterDevelopmentAreas":[],"emotionalIntelligence":"","discipline":""},"psychomotor":{"motorSkills":"","outstandingSkills":[],"areasNeedingStimulation":[],"coordination":""},"recommendations":{"homeSupport":[],"neededStimulation":{"cognitive":[],"affective":[],"psychomotor":[]},"developmentPlan":{"threeMonths":[],"sixMonths":[]},"warningsSigns":[]}}`;
 
     // Call AI via OpenRouter
-    const analysis = await generateGeminiJson<ComprehensiveChildAnalysis>(prompt, systemInstruction, 'child-analysis', options);
+    const rawAnalysis = await generateGeminiJson<ComprehensiveChildAnalysis>(
+      prompt,
+      systemInstruction,
+      'child-analysis',
+      options
+    );
 
-    return sanitizeAnalysisData(analysis);
-
+    const sanitized = sanitizeAnalysisData(rawAnalysis);
+    return {
+      ...sanitized,
+      summary: {
+        ...sanitized.summary,
+        name: displayName,
+        age: resolvedAge,
+        class: data.student.class || sanitized.summary?.class || 'SD/MI',
+      },
+      generatedBy: 'AI',
+      dataFingerprint: fingerprint,
+    };
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error('Error generating child development analysis', undefined, error);
     logger.error('Error details:', errorMessage);
 
-    // Use fallback analysis
-    const validAcademicRecords = (data.academicRecords || []).filter(r => r && typeof r.score === 'number');
-    const validAttendanceRecords = (data.attendanceRecords || []).filter(r => r && r.status);
-    const validViolations = (data.violations || []).filter(v => v && v.description);
-
     const averageScore = childStats.averageScore(validAcademicRecords);
     const attendanceRate = childStats.attendanceRate(validAttendanceRecords);
 
-    return sanitizeAnalysisData(generateFallbackAnalysis(data, averageScore, attendanceRate, validViolations.length));
+    return sanitizeAnalysisData(
+      generateFallbackAnalysis(data, averageScore, attendanceRate, validViolations.length)
+    );
   }
 }
 
@@ -453,33 +714,37 @@ export async function saveAnalysisToDb(
 
     const analysisWithSource = {
       ...analysis,
-      generatedBy
+      generatedBy,
     };
 
-    // Check if record exists
-    const { data: existing } = await supabase
+    // Scope lookup by (student_id, user_id, semester_id) and skip comparative rows
+    // so saving Semester 2 never overwrites Semester 1 or comparative records.
+    let lookupQuery = supabase
       .from('student_development_analyses')
       .select('id')
       .eq('student_id', studentId)
       .eq('user_id', user.id)
-      .limit(1)
-      .maybeSingle();
+      .or('analysis_data->>isComparative.is.null,analysis_data->>isComparative.neq.true');
+
+    lookupQuery = semesterId
+      ? lookupQuery.eq('semester_id', semesterId)
+      : lookupQuery.is('semester_id', null);
+
+    const { data: existing } = await lookupQuery.limit(1).maybeSingle();
 
     if (existing?.id) {
-      // Update
       const { error } = await supabase
         .from('student_development_analyses')
         .update({
-          analysis_data: analysisWithSource as any,
+          analysis_data: analysisWithSource as unknown as NonNullable<Json>,
           generated_by: generatedBy,
           academic_year_id: academicYearId || null,
           semester_id: semesterId || null,
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
         })
         .eq('id', existing.id);
       if (error) throw error;
     } else {
-      // Insert
       const { error } = await supabase
         .from('student_development_analyses')
         .insert({
@@ -487,8 +752,8 @@ export async function saveAnalysisToDb(
           user_id: user.id,
           academic_year_id: academicYearId || null,
           semester_id: semesterId || null,
-          analysis_data: analysisWithSource as any,
-          generated_by: generatedBy
+          analysis_data: analysisWithSource as unknown as NonNullable<Json>,
+          generated_by: generatedBy,
         });
       if (error) throw error;
     }
@@ -543,17 +808,19 @@ export async function getAnalysisForSemesterFromDb(
       .select('analysis_data, generated_by')
       .eq('student_id', studentId)
       .eq('semester_id', semesterId)
+      .or('analysis_data->>isComparative.is.null,analysis_data->>isComparative.neq.true')
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
 
     if (error) throw error;
     if (!data) return null;
+    if ((data.analysis_data as Record<string, unknown> | null)?.isComparative === true) return null;
 
     const analysis = sanitizeAnalysisData(data.analysis_data as unknown as ComprehensiveChildAnalysis);
     return {
       ...analysis,
-      generatedBy: data.generated_by as 'AI' | 'Offline Fallback'
+      generatedBy: data.generated_by as 'AI' | 'Offline Fallback',
     };
   } catch (error) {
     logger.error('Gagal mengambil analisis semester dari database', undefined, error);
@@ -584,7 +851,7 @@ export async function getComparativeAnalysisFromDb(
     const analysis = sanitizeAnalysisData(data.analysis_data as unknown as ComparativeChildAnalysis);
     return {
       ...analysis,
-      generatedBy: data.generated_by as 'AI' | 'Offline Fallback'
+      generatedBy: data.generated_by as 'AI' | 'Offline Fallback',
     };
   } catch (error) {
     logger.error('Gagal mengambil analisis komparatif dari database', undefined, error);
@@ -605,33 +872,31 @@ export async function saveComparativeAnalysisToDb(
     const analysisWithSource = {
       ...analysis,
       generatedBy,
-      isComparative: true
+      isComparative: true,
     };
 
-    // Check if record exists
     const { data: existing } = await supabase
       .from('student_development_analyses')
       .select('id')
       .eq('student_id', studentId)
       .eq('academic_year_id', academicYearId)
+      .eq('analysis_data->>isComparative', 'true')
       .is('semester_id', null)
       .eq('user_id', user.id)
       .limit(1)
       .maybeSingle();
 
     if (existing?.id) {
-      // Update
       const { error } = await supabase
         .from('student_development_analyses')
         .update({
-          analysis_data: analysisWithSource as any,
+          analysis_data: analysisWithSource as unknown as NonNullable<Json>,
           generated_by: generatedBy,
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
         })
         .eq('id', existing.id);
       if (error) throw error;
     } else {
-      // Insert
       const { error } = await supabase
         .from('student_development_analyses')
         .insert({
@@ -639,8 +904,8 @@ export async function saveComparativeAnalysisToDb(
           user_id: user.id,
           academic_year_id: academicYearId,
           semester_id: null,
-          analysis_data: analysisWithSource as any,
-          generated_by: generatedBy
+          analysis_data: analysisWithSource as unknown as NonNullable<Json>,
+          generated_by: generatedBy,
         });
       if (error) throw error;
     }
@@ -652,7 +917,7 @@ export async function saveComparativeAnalysisToDb(
 
 export function generateComparativeFallbackAnalysis(
   data1: ChildDevelopmentData,
-  data2: ChildDevelopmentData,
+  _data2: ChildDevelopmentData,
   avgScore1: number,
   avgScore2: number,
   attRate1: number,
@@ -660,84 +925,88 @@ export function generateComparativeFallbackAnalysis(
   violations1: number,
   violations2: number
 ): ComparativeChildAnalysis {
-  const name = data1.student.name;
-  const studentClass = data1.student.class || 'SD';
-  const progressPercent = avgScore2 - avgScore1;
-  const progressText = progressPercent > 0
-    ? `mengalami peningkatan manis sebesar ${progressPercent} poin`
-    : progressPercent === 0
-    ? `mempertahankan kestabilan belajarnya dengan sangat baik`
-    : `sedang berproses dan beradaptasi dengan materi belajar yang lebih menantang`;
+  const name = childStats.formatStudentDisplayName(data1.student.name) || data1.student.name;
+  const studentClass = data1.student.class || 'SD/MI';
+  const progressDelta = avgScore2 - avgScore1;
+  const progressText =
+    progressDelta > 0
+      ? `mengalami peningkatan sebesar ${progressDelta} poin`
+      : progressDelta === 0
+      ? 'menjaga capaian belajar dengan stabil'
+      : `mengalami penyesuaian sebesar ${Math.abs(progressDelta)} poin seiring meningkatnya tingkat kesulitan materi`;
 
-  const attendanceText = attRate2 >= attRate1
-    ? `kehadirannya pun semakin mantap di angka ${attRate2}%`
-    : `tingkat kehadiran ananda berada di angka ${attRate2}%`;
+  const attendanceText =
+    attRate2 >= attRate1
+      ? `kehadiran tetap terjaga baik di angka ${attRate2}% (Semester 1: ${attRate1}%)`
+      : `tingkat kehadiran tercatat ${attRate2}% (Semester 1: ${attRate1}%)`;
 
   return {
     summary: {
       name,
       class: studentClass,
-      overallComparison: `✨ Halo Ayah & Bunda! Perjalanan belajar Ananda ${name} dari Semester 1 ke Semester 2 sungguh merupakan petualangan yang luar biasa. Secara akademik, Ananda ${progressText}, di mana rata-rata nilainya adalah ${avgScore1} di Semester 1 dan menjadi ${avgScore2} di Semester 2. Didukung dengan kedisiplinan yang baik, di mana ${attendanceText}, kami yakin Ananda menyimpan potensi yang luar biasa besar untuk terus mekar di masa depan. Terima kasih Ayah dan Bunda yang tiada henti mendampingi ananda dengan penuh cinta kasih! ❤️`
+      overallComparison: `Perkembangan belajar Ananda ${name} dari Semester 1 ke Semester 2 secara akademik ${progressText}, dari rata-rata ${avgScore1} pada Semester 1 menjadi ${avgScore2} pada Semester 2. Dari sisi kedisiplinan, ${attendanceText}. Terima kasih kepada Bapak/Ibu atas dukungan dan pendampingan selama satu tahun ajaran ini.`,
     },
     cognitive: {
       semester1Strengths: [
-        `⭐ Menunjukkan minat belajar yang baik di Semester 1`,
-        `📚 Rata-rata pencapaian akademik awal yang solid (${avgScore1})`,
-        `✍️ Aktif menyelesaikan tugas-tugas dasar kelas`
+        `Rata-rata capaian akademik Semester 1 tercatat ${avgScore1}.`,
+        'Menunjukkan fondasi pemahaman materi dasar dan ketertiban menyelesaikan tugas.',
       ],
       semester2Strengths: [
-        `🚀 Menunjukkan perkembangan pemahaman materi baru di Semester 2`,
-        `🧠 Lebih mandiri dalam memecahkan masalah pelajaran`,
-        `📈 Rata-rata pencapaian akademik akhir adalah ${avgScore2}`
+        `Rata-rata capaian akademik Semester 2 tercatat ${avgScore2}.`,
+        'Semakin terbiasa mengikuti evaluasi dengan cakupan materi yang lebih luas.',
       ],
-      comparisonNarrative: `🌟 Pertumbuhan kognitif Ananda ${name} menunjukkan grafik yang sangat positif. Dari peletakan fondasi di Semester 1, ananda melangkah mantap ke Semester 2 dengan rasa percaya diri yang lebih tinggi. Tantangan materi pelajaran yang semakin kompleks justru memicu keingintahuan ananda untuk belajar lebih giat lagi.`
+      comparisonNarrative: `Secara akademik, Ananda ${name} bergerak dari rata-rata ${avgScore1} di Semester 1 ke ${avgScore2} di Semester 2. Pendampingan yang konsisten di rumah dan sekolah akan membantu mempertahankan tren positif di jenjang berikutnya.`,
     },
     affective: {
       semester1PositiveCharacters: [
-        `🤗 Anak yang ramah dan disukai oleh teman-teman sekelas`,
-        `🌸 Menunjukkan sikap hormat kepada guru sejak awal tahun`,
-        violations1 === 0 ? `😇 Berperilaku sangat tertib tanpa pelanggaran` : `🌱 Belajar mematuhi peraturan sekolah`
+        `Kehadiran Semester 1 mencapai ${attRate1}%.`,
+        violations1 === 0
+          ? 'Tertib mengikuti peraturan sekolah tanpa catatan pelanggaran.'
+          : `Tercatat ${violations1} catatan pembinaan kedisiplinan yang menjadi bahan pendampingan.`,
       ],
       semester2PositiveCharacters: [
-        `🤝 Memiliki kepekaan sosial dan toleransi yang semakin matang`,
-        `💪 Lebih berani mengemukakan pendapat di forum kelas`,
-        violations2 === 0 ? `🏅 Menjadi teladan kedisiplinan bagi teman lainnya` : `👍 Menunjukkan komitmen untuk lebih tertib`
+        `Kehadiran Semester 2 mencapai ${attRate2}%.`,
+        violations2 === 0
+          ? 'Menjaga kedisiplinan dengan baik tanpa catatan pelanggaran.'
+          : `Tercatat ${violations2} catatan pembinaan yang perlu terus didampingi bersama.`,
       ],
-      comparisonNarrative: `💖 Dari segi afektif, kedewasaan emosi dan kepedulian sosial Ananda ${name} berkembang dengan sangat manis. Jika di Semester 1 ananda lebih banyak mengamati, di Semester 2 ananda mulai berani tampil memimpin, menunjukkan empati yang tinggi pada teman-temannya, serta semakin mandiri.`
+      comparisonNarrative: `Perkembangan sikap dan kedisiplinan Ananda ${name} menunjukkan kematangan interaksi bersama teman dan guru. Kerja sama antara Bapak/Ibu dan sekolah sangat membantu menjaga kebiasaan baik ini.`,
     },
     psychomotor: {
       semester1Skills: [
-        `🏃‍♂️ Aktif bergerak dan bersemangat saat pelajaran PJOK`,
-        `🎨 Terampil dalam kegiatan mewarnai dan menggambar dasar`
+        'Terlibat dalam kegiatan praktik dan aktivitas kelas pada Semester 1.',
+        'Mampu menyelesaikan penugasan keterampilan sesuai arahan guru.',
       ],
       semester2Skills: [
-        `🕺 Koordinasi gerak fisik yang semakin matang dan lincah`,
-        `🛠️ Menghasilkan karya keterampilan tangan yang kreatif`
+        'Menunjukkan peningkatan kepercayaan diri dalam kegiatan praktik di Semester 2.',
+        'Koordinasi dan kemandirian dalam menyelesaikan tugas semakin terarah.',
       ],
-      comparisonNarrative: `👟 Aspek psikomotorik ananda tumbuh selaras dengan keaktifan fisiknya yang luar biasa. Di Semester 2 ini, koordinasi motorik halus (seperti menulis, memotong, menempel) dan motorik kasar ananda tampak jauh lebih terkoordinasi dan ekspresif dibanding awal semester lalu.`
+      comparisonNarrative:
+        'Aspek keterampilan dan partisipasi Ananda berkembang selaras dengan kematangan belajar sepanjang dua semester.',
     },
     recommendations: {
       homeSupport: [
-        `Sediakan waktu minimal 15-30 menit setiap sore untuk mengobrol santai tentang hari ananda di sekolah.`,
-        `Berikan apresiasi atas setiap proses usahanya, bukan hanya hasil nilai ujian semata.`,
-        `Diskusikan bersama ananda rencana belajarnya dengan suasana yang menyenangkan.`
+        'Luangkan waktu singkat setiap hari untuk menanyakan kegiatan belajar Ananda di sekolah dan mengecek jadwal tugas.',
+        'Apresiasi usaha dan kedisiplinan Ananda secara spesifik untuk menjaga motivasi belajar di tahun ajaran berikutnya.',
+        'Pertahankan rutinitas belajar, membaca, dan waktu istirahat yang teratur di rumah.',
       ],
       stimulation: {
         cognitive: [
-          `Ajak anak bermain permainan logika/strategi seperti catur sederhana, monopoli, atau tebak kata.`,
-          `Sediakan buku bacaan menarik di rumah untuk merangsang minat literasinya.`
+          'Biasakan latihan soal pemecahan masalah secara bertahap dan diskusi singkat tentang bacaan sehari-hari.',
+          'Review mata pelajaran yang masih perlu penguatan sebelum memasuki tahun ajaran baru.',
         ],
         affective: [
-          `Berikan tanggung jawab kecil di rumah, misalnya menyiram tanaman atau merapikan tempat tidur sendiri.`,
-          `Ajari anak meregulasi emosi dengan teknik pernapasan saat sedang merasa kesal.`
+          'Berikan tanggung jawab harian sesuai usia di rumah untuk melatih kemandirian dan kepedulian.',
+          'Biasakan berdialog tenang saat menghadapi kesulitan agar Ananda terlatih mengelola emosi.',
         ],
         psychomotor: [
-          `Semangati anak untuk berolahraga bersama keluarga di akhir pekan (bersepeda, jalan pagi, dsb).`,
-          `Fasilitasi hobi seni atau eksperimen ilmiah sederhana yang memadukan aktivitas motorik halus.`
-        ]
-      }
+          'Dukung aktivitas olahraga teratur atau kegiatan ekstrakurikuler yang sesuai minat Ananda.',
+          'Fasilitasi kegiatan kreatif atau praktik mandiri yang melatih ketelitian dan koordinasi.',
+        ],
+      },
     },
-    isComparative: true
+    generatedBy: 'Offline Fallback',
+    isComparative: true,
   };
 }
 
@@ -746,154 +1015,156 @@ export async function generateComparativeChildAnalysis(
   data2: ChildDevelopmentData,
   options?: { bypassCache?: boolean }
 ): Promise<ComparativeChildAnalysis> {
+  const validAcademicRecords1 = (data1?.academicRecords || []).filter(
+    (r) => r && typeof r.score === 'number'
+  );
+  const validAcademicRecords2 = (data2?.academicRecords || []).filter(
+    (r) => r && typeof r.score === 'number'
+  );
+  const avgScore1 = childStats.averageScore(validAcademicRecords1);
+  const avgScore2 = childStats.averageScore(validAcademicRecords2);
+  const attend1 = (data1?.attendanceRecords || []).filter((r) => r && r.status);
+  const attend2 = (data2?.attendanceRecords || []).filter((r) => r && r.status);
+  const attRate1 = childStats.attendanceRate(attend1);
+  const attRate2 = childStats.attendanceRate(attend2);
+  const violationsCount1 = (data1?.violations || []).length;
+  const violationsCount2 = (data2?.violations || []).length;
+
   try {
-    // Validate data
     if (!data1 || !data1.student?.name || !data2) {
       throw new Error('Data siswa untuk perbandingan tidak lengkap');
     }
 
-    // Sanitize data
-    const validAcademicRecords1 = (data1.academicRecords || []).filter(r => r && typeof r.score === 'number');
-    const validAcademicRecords2 = (data2.academicRecords || []).filter(r => r && typeof r.score === 'number');
-
-    const avgScore1 = validAcademicRecords1.length > 0
-      ? Math.round(validAcademicRecords1.reduce((sum, r) => sum + r.score, 0) / validAcademicRecords1.length)
-      : 0;
-    const avgScore2 = validAcademicRecords2.length > 0
-      ? Math.round(validAcademicRecords2.reduce((sum, r) => sum + r.score, 0) / validAcademicRecords2.length)
-      : 0;
-
-    const attend1 = (data1.attendanceRecords || []).filter(r => r && r.status);
-    const attend2 = (data2.attendanceRecords || []).filter(r => r && r.status);
+    const displayName = childStats.formatStudentDisplayName(data1.student.name) || data1.student.name;
+    const resolvedAge =
+      data1.student.age ?? childStats.calculateStudentAge(data1.student.birthDate) ?? undefined;
 
     const attSummary1 = {
       total: attend1.length,
-      hadir: attend1.filter(r => r.status === 'Hadir').length,
-      sakit: attend1.filter(r => r.status === 'Sakit').length,
-      izin: attend1.filter(r => r.status === 'Izin').length,
-      alpha: attend1.filter(r => r.status === 'Alpha').length
+      hadir: attend1.filter((r) => r.status.trim().toLowerCase() === 'hadir').length,
+      sakit: attend1.filter((r) => r.status.trim().toLowerCase() === 'sakit').length,
+      izin: attend1.filter((r) => r.status.trim().toLowerCase() === 'izin').length,
+      alpha: attend1.filter((r) => r.status.trim().toLowerCase() === 'alpha').length,
     };
     const attSummary2 = {
       total: attend2.length,
-      hadir: attend2.filter(r => r.status === 'Hadir').length,
-      sakit: attend2.filter(r => r.status === 'Sakit').length,
-      izin: attend2.filter(r => r.status === 'Izin').length,
-      alpha: attend2.filter(r => r.status === 'Alpha').length
+      hadir: attend2.filter((r) => r.status.trim().toLowerCase() === 'hadir').length,
+      sakit: attend2.filter((r) => r.status.trim().toLowerCase() === 'sakit').length,
+      izin: attend2.filter((r) => r.status.trim().toLowerCase() === 'izin').length,
+      alpha: attend2.filter((r) => r.status.trim().toLowerCase() === 'alpha').length,
     };
 
-    const attRate1 = attSummary1.total > 0 ? Math.round((attSummary1.hadir / attSummary1.total) * 100) : 100;
-    const attRate2 = attSummary2.total > 0 ? Math.round((attSummary2.hadir / attSummary2.total) * 100) : 100;
-
-    const violationsCount1 = (data1.violations || []).length;
-    const violationsCount2 = (data2.violations || []).length;
-
-    // Check if AI is available
     if (!isAiEnabled) {
       logger.warn('AI service not available, using comparative fallback analysis');
-      return sanitizeAnalysisData(generateComparativeFallbackAnalysis(data1, data2, avgScore1, avgScore2, attRate1, attRate2, violationsCount1, violationsCount2));
+      return sanitizeAnalysisData(
+        generateComparativeFallbackAnalysis(
+          data1,
+          data2,
+          avgScore1,
+          avgScore2,
+          attRate1,
+          attRate2,
+          violationsCount1,
+          violationsCount2
+        )
+      );
     }
 
-    const systemInstruction = `Anda adalah seorang psikolog anak dan mitra setia orang tua yang hangat, bijaksana, dan penuh empati.
-    Tugas Anda adalah membandingkan perkembangan anak antara Semester 1 (Ganjil) dan Semester 2 (Genap) dari tahun ajaran aktif, lalu memberikan analisis komparatif yang "sangat hangat dan menyentuh hati orang tua" (delightful and heartwarming to read for parents).
-    
-    PANDUAN GAYA BAHASA & NADA:
-    1. Nada Bicara: Sangat personal, penuh kasih sayang, dan menenangkan. Sapalah dengan "Ayah/Bunda" dan panggil anak dengan panggilan sayang "Ananda" atau namanya langsung.
-    2. Fokus pada Pertumbuhan: Tonjolkan setiap kemajuan sekecil apa pun dari Semester 1 ke Semester 2. JANGAN menggunakan kata-kata kaku atau negatif seperti "menurun", "buruk", atau "gagal". Gantilah dengan ungkapan optimis dan penuh semangat (misal: "sedang berproses", "menyimpan energi untuk melompat lebih tinggi", "perjalanan belajar yang menantang namun seru").
-    3. Pesan Emosional: Buat tulisan yang menyentuh hati, mengapresiasi kerja keras ananda, dan memberikan motivasi yang manis kepada Ayah dan Bunda untuk terus membersamai ananda.
-    4. Gunakan Emoji: Selipkan emoji-emoji hangat dan penuh warna 🌟💖🌱🤗🏆 di setiap bagian agar ramah dibaca.
-    5. FORMATTING PENTING: DILARANG menggunakan tanda formatting markdown seperti tanda bintang dobel (**) atau tanda bintang tunggal (*) untuk menebalkan kata dalam nilai string JSON. Tulis teks langsung dalam kalimat biasa yang rapi tanpa simbol markdown.`;
+    const systemInstruction = `Anda adalah seorang wali kelas SD/MI yang santun, objektif, dan hangat saat menyampaikan perbandingan perkembangan siswa Semester 1 dan Semester 2 kepada wali murid saat kenaikan kelas/pengambilan rapor.
 
-    const prompt = `Lakukan analisis perbandingan perkembangan anak berikut antara Semester 1 (Ganjil) dan Semester 2 (Genap):
-    
-    SISWA: ${data1.student.name}, Usia: ${data1.student.age || 7} tahun, Kelas: ${data1.student.class || 'SD'}
-    
-    DATA SEMESTER 1 (GANJIL):
-    - Rata-rata Nilai Akademik: ${avgScore1}
-    - Rincian Nilai Mapel: ${validAcademicRecords1.map(s => `${s.subject} (${s.score})`).join(', ')}
-    - Kehadiran: ${attRate1}% (${attSummary1.hadir}/${attSummary1.total} hari)
-    - Pelanggaran: ${violationsCount1} catatan
-    - Kuis/Partisipasi: ${(data1.quizPoints || []).length} kali
-    
-    DATA SEMESTER 2 (GENAP):
-    - Rata-rata Nilai Akademik: ${avgScore2}
-    - Rincian Nilai Mapel: ${validAcademicRecords2.map(s => `${s.subject} (${s.score})`).join(', ')}
-    - Kehadiran: ${attRate2}% (${attSummary2.hadir}/${attSummary2.total} hari)
-    - Pelanggaran: ${violationsCount2} catatan
-    - Kuis/Partisipasi: ${(data2.quizPoints || []).length} kali
-    
-    Hasilkan respons dalam format JSON dengan struktur persis seperti ini:
-    {
-      "summary": {
-        "name": "${data1.student.name}",
-        "class": "${data1.student.class || 'SD'}",
-        "overallComparison": "[Tulis ulasan naratif komparatif yang sangat hangat, menyentuh, dan mengalir tentang keseluruhan perkembangan anak dari Semester 1 ke Semester 2. Apresiasi usaha ananda dan kehadiran Ayah/Bunda]"
-      },
-      "cognitive": {
-        "semester1Strengths": ["[Kekuatan kognitif/akademik utama semester 1]"],
-        "semester2Strengths": ["[Kekuatan kognitif/akademik utama semester 2]"],
-        "comparisonNarrative": "[Naratif hangat tentang bagaimana kognitif/akademik anak berkembang, berproses, atau menghadapi tantangan secara positif dari Semester 1 ke Semester 2]"
-      },
-      "affective": {
-        "semester1PositiveCharacters": ["[Karakter/sikap positif utama semester 1]"],
-        "semester2PositiveCharacters": ["[Karakter/sikap positif utama semester 2]"],
-        "comparisonNarrative": "[Naratif hangat tentang perkembangan emosi, kemandirian, kedisiplinan, dan interaksi sosial anak dari Semester 1 ke Semester 2]"
-      },
-      "psychomotor": {
-        "semester1Skills": ["[Keterampilan fisik/motorik utama semester 1]"],
-        "semester2Skills": ["[Keterampilan fisik/motorik utama semester 2]"],
-        "comparisonNarrative": "[Naratif hangat tentang perkembangan koordinasi fisik, karya tangan, olahraga, atau kreativitas psikomotorik anak dari Semester 1 ke Semester 2]"
-      },
-      "recommendations": {
-        "homeSupport": [
-          "[Rekomendasi pendampingan di rumah yang spesifik dan penuh kasih]"
-        ],
-        "stimulation": {
-          "cognitive": ["[Stimulasi berpikir/akademik di rumah]"],
-          "affective": ["[Stimulasi karakter/emosi di rumah]"],
-          "psychomotor": ["[Stimulasi fisik/kreativitas di rumah]"]
-        }
-      }
-    }`;
+PANDUAN GAYA BAHASA & AKURASI:
+1. Gunakan sapaan "Bapak/Ibu" dan "Ananda ${displayName}". Hindari bahasa gaul ("ya Bun!", "lho", "banget").
+2. DILARANG menggunakan emoji dan simbol markdown (**, *, #) di dalam nilai JSON.
+3. Angka nilai, kehadiran, dan pelanggaran HARUS persis sesuai data Semester 1 dan Semester 2 yang diberikan.
+4. Sampaikan perbandingan secara jujur, konstruktif, dan mudah dibacakan langsung ke orang tua.`;
 
-    const rawAnalysis = await generateGeminiJson<ComparativeChildAnalysis>(prompt, systemInstruction, 'child-analysis', options);
+    const subjAvg1 = childStats.computeSubjectAverages(validAcademicRecords1);
+    const subjAvg2 = childStats.computeSubjectAverages(validAcademicRecords2);
+
+    const prompt = `Susun analisis perbandingan perkembangan siswa antara Semester 1 (Ganjil) dan Semester 2 (Genap):
+
+SISWA: ${displayName}${resolvedAge ? `, Usia: ${resolvedAge} tahun` : ''}, Kelas: ${data1.student.class || 'SD/MI'}
+
+DATA SEMESTER 1 (GANJIL):
+- Rata-rata Nilai Akademik: ${avgScore1}
+- Rata-rata per Mapel: ${subjAvg1.length > 0 ? subjAvg1.map((s) => `${s.subject} (${s.average})`).join(', ') : 'Belum ada data'}
+- Kehadiran: ${attRate1}% (${attSummary1.hadir}/${attSummary1.total} hari; S:${attSummary1.sakit}, I:${attSummary1.izin}, A:${attSummary1.alpha})
+- Pelanggaran: ${violationsCount1} catatan
+- Kuis/Partisipasi: ${(data1.quizPoints || []).length} aktivitas
+
+DATA SEMESTER 2 (GENAP):
+- Rata-rata Nilai Akademik: ${avgScore2}
+- Rata-rata per Mapel: ${subjAvg2.length > 0 ? subjAvg2.map((s) => `${s.subject} (${s.average})`).join(', ') : 'Belum ada data'}
+- Kehadiran: ${attRate2}% (${attSummary2.hadir}/${attSummary2.total} hari; S:${attSummary2.sakit}, I:${attSummary2.izin}, A:${attSummary2.alpha})
+- Pelanggaran: ${violationsCount2} catatan
+- Kuis/Partisipasi: ${(data2.quizPoints || []).length} aktivitas
+
+Hasilkan respons dalam format JSON dengan struktur persis seperti ini:
+{
+  "summary": {
+    "name": "${displayName}",
+    "class": "${data1.student.class || 'SD/MI'}",
+    "overallComparison": ""
+  },
+  "cognitive": {
+    "semester1Strengths": [],
+    "semester2Strengths": [],
+    "comparisonNarrative": ""
+  },
+  "affective": {
+    "semester1PositiveCharacters": [],
+    "semester2PositiveCharacters": [],
+    "comparisonNarrative": ""
+  },
+  "psychomotor": {
+    "semester1Skills": [],
+    "semester2Skills": [],
+    "comparisonNarrative": ""
+  },
+  "recommendations": {
+    "homeSupport": [],
+    "stimulation": {
+      "cognitive": [],
+      "affective": [],
+      "psychomotor": []
+    }
+  }
+}`;
+
+    const rawAnalysis = await generateGeminiJson<ComparativeChildAnalysis>(
+      prompt,
+      systemInstruction,
+      'child-analysis',
+      options
+    );
     const analysis = sanitizeAnalysisData(rawAnalysis);
     return {
       ...analysis,
-      isComparative: true
+      summary: {
+        ...analysis.summary,
+        name: displayName,
+        class: data1.student.class || analysis.summary?.class || 'SD/MI',
+      },
+      generatedBy: 'AI',
+      isComparative: true,
     };
-
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error('Error generating comparative child development analysis', undefined, error);
     logger.error('Error details:', errorMessage);
 
-    const validAcademicRecords1 = (data1.academicRecords || []).filter(r => r && typeof r.score === 'number');
-    const validAcademicRecords2 = (data2.academicRecords || []).filter(r => r && typeof r.score === 'number');
-
-    const avgScore1 = validAcademicRecords1.length > 0
-      ? Math.round(validAcademicRecords1.reduce((sum, r) => sum + r.score, 0) / validAcademicRecords1.length)
-      : 0;
-    const avgScore2 = validAcademicRecords2.length > 0
-      ? Math.round(validAcademicRecords2.reduce((sum, r) => sum + r.score, 0) / validAcademicRecords2.length)
-      : 0;
-
-    const attendRate1 = (data1.attendanceRecords || []).length > 0
-      ? Math.round(((data1.attendanceRecords || []).filter(r => r.status === 'Hadir').length / (data1.attendanceRecords || []).length) * 100)
-      : 100;
-    const attendRate2 = (data2.attendanceRecords || []).length > 0
-      ? Math.round(((data2.attendanceRecords || []).filter(r => r.status === 'Hadir').length / (data2.attendanceRecords || []).length) * 100)
-      : 100;
-
-    return sanitizeAnalysisData(generateComparativeFallbackAnalysis(
-      data1,
-      data2,
-      avgScore1,
-      avgScore2,
-      attendRate1,
-      attendRate2,
-      (data1.violations || []).length,
-      (data2.violations || []).length
-    ));
+    return sanitizeAnalysisData(
+      generateComparativeFallbackAnalysis(
+        data1,
+        data2,
+        avgScore1,
+        avgScore2,
+        attRate1,
+        attRate2,
+        violationsCount1,
+        violationsCount2
+      )
+    );
   }
 }
 
