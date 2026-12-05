@@ -184,24 +184,24 @@ export default defineConfig(({ mode }) => {
           ]
         },
         injectManifest: {
-          // Keep the offline shell small. Route chunks, export libraries, and
-          // tutorial images are cached at runtime only when the user opens them.
+          // Keep the offline shell lean (~1 MB) so first-visit PWA install doesn't
+          // download heavy PNG icons, unused fonts, or lazy barrel chunks. All other
+          // hashed scripts, styles, and font weights are runtime-cached CacheFirst
+          // via src/sw.js (app-static-runtime) on first use.
           globPatterns: [
             'index.html',
             'manifest.webmanifest',
             'assets/index-*.css',
-            'assets/fonts/*.{woff,woff2}',
-            'assets/js/index-*.js',
+            'assets/fonts/inter-latin-400-normal-*.woff2',
+            'assets/fonts/inter-latin-600-normal-*.woff2',
+            'assets/fonts/inter-latin-700-normal-*.woff2',
+            'assets/js/app-*.js',
             'assets/js/vendor-react-*.js',
             'assets/js/vendor-query-*.js',
-            'assets/js/vendor-utils-*.js',
             'assets/js/vendor-icons-*.js',
             'assets/js/vendor-supabase-*.js',
-            'assets/js/vendor-forms-*.js',
             'assets/js/workbox-window*.js',
             'logo.svg',
-            'pwa-192x192.png',
-            'pwa-512x512.png',
           ],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
@@ -246,7 +246,7 @@ export default defineConfig(({ mode }) => {
             return `assets/[name]-[hash][extname]`;
           },
           chunkFileNames: 'assets/js/[name]-[hash].js',
-          entryFileNames: 'assets/js/[name]-[hash].js',
+          entryFileNames: 'assets/js/app-[hash].js',
         },
       },
       // Stop Vite from module-preloding export-library and charting chunks (jspdf, exceljs,

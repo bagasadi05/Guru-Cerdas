@@ -24,11 +24,9 @@ jobs:
       # separately and do not fail CI yet.
       - run: npx eslint . --max-warnings=-1
       # Structural audits: seconds-fast and stable green; they gate regressions.
-      # audit:schema stays manual until the drift recorded in
-      # docs/DB_SCHEMA_DRIFT_2026-11-16.md is fixed (owner db push + type regen).
+      - run: npm run audit:schema
       - run: npm run audit:dead
       - run: npm run audit:mocks
-      - run: npm run test:wa-worker
       - run: npx vitest run --coverage
       - run: npx vite build
 

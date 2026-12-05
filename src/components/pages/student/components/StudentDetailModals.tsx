@@ -19,43 +19,61 @@ import { QuizForm } from '../forms/QuizForm';
 import { ViolationForm } from '../forms/ViolationForm';
 import { AchievementForm } from '../forms/AchievementForm';
 import { CommunicationForm } from '../forms/CommunicationForm';
-import { DuplicateViolationDialog } from './DuplicateViolationDialog';
+import { DuplicateViolationDialog, type DuplicateViolationData } from './DuplicateViolationDialog';
 import { createWhatsAppLink } from '../../../../utils/whatsappUtils';
-import type { ClassRow, StudentWithClass } from '../types';
-import type { AchievementFormValues } from '../schemas';
+import type {
+    AcademicRecordRow,
+    ClassRow,
+    ModalState,
+    QuizPointRow,
+    StudentWithClass,
+} from '../types';
+import type {
+    AcademicFormValues,
+    AchievementFormValues,
+    CommunicationFormValues,
+    EditStudentFormValues,
+    QuizFormValues,
+    ReportFormValues,
+    ViolationFormValues,
+} from '../schemas';
+
+interface PendingMutationState {
+    isPending: boolean;
+}
 
 interface StudentDetailModalsProps {
-    modalState: any;
-    setModalState: React.Dispatch<React.SetStateAction<any>>;
+    modalState: ModalState;
+    setModalState: React.Dispatch<React.SetStateAction<ModalState>>;
     student: StudentWithClass;
     classes: ClassRow[];
     isOnline: boolean;
     // Form submit handlers
-    handleEditStudentSubmit: (data: any) => void;
-    handleReportSubmit: (data: any) => void;
-    handleAcademicSubmit: (data: any) => void;
-    handleQuizSubmit: (data: any) => void;
-    handleViolationSubmit: (data: any) => void;
+    handleEditStudentSubmit: (data: EditStudentFormValues) => void;
+    handleReportSubmit: (data: ReportFormValues & { attachment_file?: File }) => void;
+    handleAcademicSubmit: (data: AcademicFormValues) => void;
+    handleQuizSubmit: (data: QuizFormValues) => void;
+    handleViolationSubmit: (data: ViolationFormValues & { evidence_file?: File }) => void;
     handleAchievementSubmit: (data: AchievementFormValues & { evidence_file?: File | null; certificate_removed?: boolean }) => Promise<void>;
-    handleCommunicationSubmit: (data: any) => void;
+    handleCommunicationSubmit: (data: CommunicationFormValues) => void;
     // Conflict & duplicate handlers
-    violationConflictFields: any[];
-    setViolationConflictFields: React.Dispatch<React.SetStateAction<any[]>>;
-    duplicateDialog: any;
+    violationConflictFields: string[];
+    setViolationConflictFields: React.Dispatch<React.SetStateAction<string[]>>;
+    duplicateDialog: { existingViolation: DuplicateViolationData } | null;
     handleDuplicateConfirm: () => void;
     handleDuplicateCancel: () => void;
     // Mutation pending states
-    studentMutation: any;
-    reportMutation: any;
-    academicMutation: any;
-    quizMutation: any;
-    violationMutation: any;
-    communicationMutation: any;
-    deleteMutation: any;
-    deleteAchievementMutation: any;
-    createAchievementMutation: any;
-    updateAchievementMutation: any;
-    applyPointsMutation: any;
+    studentMutation: PendingMutationState;
+    reportMutation: PendingMutationState;
+    academicMutation: PendingMutationState;
+    quizMutation: PendingMutationState;
+    violationMutation: PendingMutationState;
+    communicationMutation: PendingMutationState;
+    deleteMutation: PendingMutationState;
+    deleteAchievementMutation: PendingMutationState;
+    createAchievementMutation: PendingMutationState;
+    updateAchievementMutation: PendingMutationState;
+    applyPointsMutation: PendingMutationState;
     fileActionStatus: 'idle' | 'uploading' | 'deleting';
     // Portal access handlers
     copied: boolean;
@@ -64,11 +82,11 @@ interface StudentDetailModalsProps {
     handlePrint: () => void;
     handleGenerateAccessCode: () => void;
     // Apply points
-    availableFilteredQuizPoints: any[];
+    availableFilteredQuizPoints: QuizPointRow[];
     subjectToApply: string;
     setSubjectToApply: (val: string) => void;
     uniqueSubjectsForGrades: (string | null | undefined)[];
-    currentRecordForSubject: any;
+    currentRecordForSubject: AcademicRecordRow | null | undefined;
     handleApplyPointsSubmit: () => void;
     // AI Assistant
     isAiReportLoading: boolean;
@@ -78,7 +96,7 @@ interface StudentDetailModalsProps {
     copiedAiReport: boolean;
     setCopiedAiReport: (val: boolean) => void;
     handleGenerateAiReport: () => void;
-    toast: any;
+    toast: { success: (message: string) => void };
 }
 
 export const StudentDetailModals: React.FC<StudentDetailModalsProps> = ({

@@ -1,5 +1,17 @@
 [
   {
+    "id": "2026.12.05",
+    "date": "2026-12-05",
+    "title": "Panduan pertemuan wali murid, 106 katalog pelanggaran, antrean offline, dan tampilan mobile lebih nyaman",
+    "changes": [
+      { "type": "baru", "text": "Menu Perkembangan siswa kini dilengkapi Ringkasan Pertemuan Wali Murid (poin apresiasi, fokus pendampingan, pesan santun siap salin/WA, dan ekspor PDF) khusus untuk saat pengambilan rapor." },
+      { "type": "baru", "text": "Katalog pelanggaran diperluas menjadi 106 butir keseharian MI/SD dengan filter aspek BINTANG (Adab, Kedisiplinan, Kerapian) dan tampilan pemilih layar penuh di HP." },
+      { "type": "baru", "text": "Catat Pelanggaran dan Poin Keaktifan di Input Penilaian kini mendukung simpan offline ke antrean perangkat dan otomatis terkirim saat sinyal kembali." },
+      { "type": "peningkatan", "text": "Tampilan HP dirombak lebih rapi: header menampilkan judul halaman aktif, menu Lainnya terkelompok dengan konfirmasi keluar 2 langkah & gestur geser-tutup, Detail Siswa 9 tab lebih mudah dijangkau, serta Portal Orang Tua dan Pratinjau Rapor lebih lega di layar HP." },
+      { "type": "peningkatan", "text": "Ukuran precache PWA dirampingkan sekitar 40% agar aplikasi terbuka lebih ringan dan cepat pada kunjungan pertama." }
+    ]
+  },
+  {
     "id": "2026.10.25",
     "date": "2026-10-25",
     "title": "Konektivitas lebih tangguh (anti Lie-Fi), pemuatan dashboard lebih cepat, dan sinkronisasi terpadu",

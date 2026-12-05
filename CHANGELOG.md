@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - 2026-12-05
+
+### Added (Apa yang baru)
+- **Menu Perkembangan untuk Pertemuan Wali Murid:** kartu `ParentMeetingBriefingCard` dengan poin apresiasi, fokus pendampingan, kalimat siap sampaikan/WA, ekspor PDF, dan kalkulasi KKM dinamis per semester.
+- **Katalog 106 Pelanggaran MI/SD:** +33 butir pelanggaran keseharian (`74`–`106`) dengan filter aspek BINTANG (`Adab`, `Kedisiplinan`, `Kerapian`) dan pemilih layar penuh `100dvh` di layar `< 640px`.
+- **Antrean Offline Pelanggaran & Keaktifan:** simpan massal mode `violation` dan `quiz` otomatis masuk ke `functionalQueue` saat offline atau gagal jaringan, lalu terkirim otomatis saat online.
+
+### Changed (Perbaikan & Peningkatan Mobile, Performa, dan Kualitas)
+- **Mobile Shell & Web/PWA:** viewport `100svh`/`dvh`, safe-area insets, target sentuh `≥ 44px`, guard swipe horizontal di `PullToRefresh`, header mobile ringkas dengan judul halaman aktif, `MoreMenuBottomSheet` terkelompok dengan swipe-to-dismiss & konfirmasi keluar 2 langkah, Dashboard mobile collapse default, FAB aksi cepat non-duplikat, dan navigasi 9-tab Detail Siswa dengan `BottomSheet`.
+- **Mobile Portal Orang Tua & Pratinjau Rapor:** header Portal Wali Murid lebih ringkas di HP, bottom bar 6 tab bebas overflow di 360px, perbaikan scroll `PortalLoginPage`, serta sticky action bar (Atur, Cetak PDF, WA) di `ReportPage`.
+- **Performa PWA & Kebersihan Repo:** precache PWA dirampingkan (~40% lebih kecil), sisa Edge Function/skrip WA daily report yang sudah dinonaktifkan dihapus, `audit:schema` dipasang di CI, dan `any` di `StudentDetailModals`, `ClassComparisonTab`, serta `ReportPage` dibersihkan.
+
+---
+
 ## [Unreleased] - 2026-09-28
 
 ### Changed (Perubahan)

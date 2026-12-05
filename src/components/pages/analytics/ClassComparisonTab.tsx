@@ -32,22 +32,28 @@ const ClassComparisonTab: React.FC = () => {
             const { classes, students, roles, violations, attendance, academics } =
                 await fetchClassComparisonData(semesterId);
 
-            const roleMap = new Map<string, string>(roles.map((r: any) => [r.user_id, r.full_name]));
-            const studentClass = new Map<string, string>(students.map((s: any) => [s.id, s.class_id]));
-            const studentName = new Map<string, string>(students.map((s: any) => [s.id, s.name]));
+            const roleMap = new Map<string, string>(
+                roles.map((r) => [r.user_id, r.full_name || '-']),
+            );
+            const studentClass = new Map<string, string>(
+                students.map((s) => [s.id, s.class_id || '']),
+            );
+            const studentName = new Map<string, string>(
+                students.map((s) => [s.id, s.name]),
+            );
 
-            const rows: ClassRow[] = classes.map((c: any) => {
-                const classStudents = students.filter((s: any) => s.class_id === c.id);
-                const aForClass = attendance.filter((a: any) => studentClass.get(a.student_id) === c.id);
-                const acForClass = academics.filter((a: any) => studentClass.get(a.student_id) === c.id);
-                const vForClass = violations.filter((v: any) => studentClass.get(v.student_id) === c.id);
-                const present = aForClass.filter((a: any) => a.status === 'Hadir').length;
-                const counted = aForClass.filter((a: any) => a.status !== 'Libur').length;
-                const scoreSum = acForClass.reduce((sum: number, a: any) => sum + (Number(a.score) || 0), 0);
+            const rows: ClassRow[] = classes.map((c) => {
+                const classStudents = students.filter((s) => s.class_id === c.id);
+                const aForClass = attendance.filter((a) => studentClass.get(a.student_id) === c.id);
+                const acForClass = academics.filter((a) => studentClass.get(a.student_id) === c.id);
+                const vForClass = violations.filter((v) => studentClass.get(v.student_id) === c.id);
+                const present = aForClass.filter((a) => a.status === 'Hadir').length;
+                const counted = aForClass.filter((a) => a.status !== 'Libur').length;
+                const scoreSum = acForClass.reduce((sum, a) => sum + (Number(a.score) || 0), 0);
                 return {
                     classId: c.id,
                     className: c.name,
-                    homeroom: roleMap.get(c.user_id) || '-',
+                    homeroom: (c.user_id ? roleMap.get(c.user_id) : undefined) || '-',
                     students: classStudents.length,
                     violations: vForClass.length,
                     avgScore: acForClass.length ? Math.round((scoreSum / acForClass.length) * 10) / 10 : null,
@@ -56,9 +62,9 @@ const ClassComparisonTab: React.FC = () => {
             });
 
             const violatorsByClass: Record<string, { name: string; count: number }[]> = {};
-            classes.forEach((c: any) => {
+            classes.forEach((c) => {
                 const counts: Record<string, number> = {};
-                violations.forEach((v: any) => {
+                violations.forEach((v) => {
                     if (studentClass.get(v.student_id) === c.id) {
                         counts[v.student_id] = (counts[v.student_id] || 0) + 1;
                     }
