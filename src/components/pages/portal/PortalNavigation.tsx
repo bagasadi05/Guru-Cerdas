@@ -9,20 +9,20 @@ interface PortalNavigationProps {
     attentionCount: number;
 }
 
-const tabs: Array<{ value: PortalPrimaryTab; label: string; description: string; icon: React.ElementType }> = [
-    { value: 'beranda', label: 'Beranda', description: 'Ringkasan utama siswa', icon: SparklesIcon },
-    { value: 'perkembangan', label: 'Perkembangan', description: 'Nilai dan capaian belajar', icon: BarChartIcon },
-    { value: 'kehadiran', label: 'Kehadiran', description: 'Rekap presensi semester', icon: ClockIcon },
-    { value: 'bintang', label: 'Rapor BINTANG', description: 'Karakter & Kedisiplinan', icon: SparklesIcon },
-    { value: 'komunikasi', label: 'Komunikasi', description: 'Pesan dengan guru', icon: SendIcon },
-    { value: 'lainnya', label: 'Layanan Lain', description: 'Tugas, jadwal, dokumen', icon: BookOpenIcon },
+const tabs: Array<{ value: PortalPrimaryTab; label: string; shortLabel: string; description: string; icon: React.ElementType }> = [
+    { value: 'beranda', label: 'Beranda', shortLabel: 'Beranda', description: 'Ringkasan utama siswa', icon: SparklesIcon },
+    { value: 'perkembangan', label: 'Perkembangan', shortLabel: 'Nilai', description: 'Nilai dan capaian belajar', icon: BarChartIcon },
+    { value: 'kehadiran', label: 'Kehadiran', shortLabel: 'Absen', description: 'Rekap presensi semester', icon: ClockIcon },
+    { value: 'bintang', label: 'Rapor BINTANG', shortLabel: 'Bintang', description: 'Karakter & Kedisiplinan', icon: SparklesIcon },
+    { value: 'komunikasi', label: 'Komunikasi', shortLabel: 'Pesan', description: 'Pesan dengan guru', icon: SendIcon },
+    { value: 'lainnya', label: 'Layanan Lain', shortLabel: 'Lainnya', description: 'Tugas, jadwal, dokumen', icon: BookOpenIcon },
 ];
 
 export const PortalNavigation: React.FC<PortalNavigationProps> = ({ activeTab, unreadMessagesCount, attentionCount }) => {
     const activeMenu = tabs.find((tab) => tab.value === activeTab);
 
     return (
-        <div className="border-b border-slate-200 bg-[linear-gradient(180deg,rgba(248,250,252,0.96)_0%,rgba(255,255,255,0.92)_100%)] p-4 dark:border-slate-800 dark:bg-[linear-gradient(180deg,rgba(15,23,42,0.92)_0%,rgba(15,23,42,0.82)_100%)] sm:p-5 md:block">
+        <div className="p-0 md:border-b md:border-slate-200 md:bg-[linear-gradient(180deg,rgba(248,250,252,0.96)_0%,rgba(255,255,255,0.92)_100%)] md:p-5 dark:md:border-slate-800 dark:md:bg-[linear-gradient(180deg,rgba(15,23,42,0.92)_0%,rgba(15,23,42,0.82)_100%)]">
             {/* Header: Hidden on mobile to save precious vertical space */}
             <div className="hidden md:flex mb-4 flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
                 <div>
@@ -67,8 +67,11 @@ export const PortalNavigation: React.FC<PortalNavigationProps> = ({ activeTab, u
                     })}
                 </div>
 
-                {/* Mobile Floating Sticky Tab Bar */}
-                <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/96 dark:bg-slate-950/96 backdrop-blur-xl border-t border-slate-200/70 dark:border-slate-800/70 px-2 py-2 flex justify-around items-center shadow-[0_-12px_40px_rgba(15,23,42,0.12)] pb-[calc(env(safe-area-inset-bottom)+0.5rem)] animate-slide-up">
+                {/* Mobile Floating Sticky Tab Bar — grid-cols-6 prevents overflow on 360px phones */}
+                <div
+                    className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/96 dark:bg-slate-950/96 backdrop-blur-xl border-t border-slate-200/70 dark:border-slate-800/70 px-1 pt-1.5 grid grid-cols-6 items-center shadow-[0_-12px_40px_rgba(15,23,42,0.12)] animate-slide-up"
+                    style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 0.5rem)' }}
+                >
                     {tabs.map((tab) => {
                         const isActive = activeTab === tab.value;
 
@@ -76,31 +79,29 @@ export const PortalNavigation: React.FC<PortalNavigationProps> = ({ activeTab, u
                             <TabsTrigger
                                 key={tab.value}
                                 value={tab.value}
-                                className="group relative flex flex-col items-center justify-center min-h-[46px] min-w-[62px] px-2 py-1 bg-transparent text-slate-600 dark:text-slate-400 border-none rounded-xl transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-amber-400 active:scale-95 data-[state=active]:text-emerald-600 dark:data-[state=active]:text-amber-400 shadow-none"
+                                className="group relative flex flex-col items-center justify-center min-h-[48px] h-auto min-w-0 px-0.5 py-1 bg-transparent text-slate-600 dark:text-slate-400 border-none rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-amber-400 active:scale-95 data-[state=active]:bg-transparent data-[state=active]:text-emerald-600 dark:data-[state=active]:text-amber-400 data-[state=active]:shadow-none shadow-none"
                             >
-                                <span className={`inline-flex items-center justify-center rounded-xl p-1.5 transition-transform duration-300 ${isActive ? 'scale-110 text-emerald-600 dark:text-amber-400' : 'text-slate-600 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'}`}>
+                                <span className={`relative inline-flex items-center justify-center rounded-xl p-1 transition-transform duration-200 ${isActive ? 'scale-105 bg-emerald-50 dark:bg-amber-400/10 text-emerald-600 dark:text-amber-400' : 'text-slate-600 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'}`}>
                                     <tab.icon className="h-5 w-5" />
+                                    {tab.value === 'komunikasi' && unreadMessagesCount > 0 && (
+                                        <span className="absolute -top-1 -right-1.5 h-4 min-w-4 px-1 rounded-full bg-rose-500 text-[9px] font-bold text-white flex items-center justify-center shadow-md shadow-rose-500/20">
+                                            {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                                        </span>
+                                    )}
+                                    {tab.value === 'beranda' && attentionCount > 0 && (
+                                        <span className="absolute -top-1 -right-1.5 h-4 min-w-4 px-1 rounded-full bg-amber-500 text-[9px] font-bold text-white flex items-center justify-center shadow-md shadow-amber-500/20">
+                                            {attentionCount > 9 ? '9+' : attentionCount}
+                                        </span>
+                                    )}
                                 </span>
 
-                                <span className={`mt-0.5 text-xxs font-semibold tracking-wide transition-colors ${isActive ? 'text-emerald-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>
-                                    {tab.label}
+                                <span className={`mt-0.5 text-[10px] leading-tight font-semibold truncate max-w-full transition-colors ${isActive ? 'text-emerald-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>
+                                    {tab.shortLabel}
                                 </span>
 
-                                {/* Red Dot/Number Badges on top of Icon */}
-                                {tab.value === 'komunikasi' && unreadMessagesCount > 0 && (
-                                    <span className="absolute top-1.5 right-4 h-4 min-w-4 px-1 rounded-full bg-rose-500 text-[8px] font-bold text-white flex items-center justify-center shadow-md shadow-rose-500/20 animate-pulse">
-                                        {unreadMessagesCount}
-                                    </span>
-                                )}
-                                {tab.value === 'beranda' && attentionCount > 0 && (
-                                    <span className="absolute top-1.5 right-4 h-4 min-w-4 px-1 rounded-full bg-amber-500 text-[8px] font-bold text-white flex items-center justify-center shadow-md shadow-amber-500/20">
-                                        {attentionCount}
-                                    </span>
-                                )}
-
-                                {/* Underline visual indicator active */}
+                                {/* Active indicator dot */}
                                 {isActive && (
-                                    <span className="absolute -bottom-1 h-1 w-2.5 rounded-full bg-emerald-600 dark:bg-amber-400 animate-scale-in" />
+                                    <span className="absolute bottom-0.5 h-0.5 w-4 rounded-full bg-emerald-600 dark:bg-amber-400" />
                                 )}
                             </TabsTrigger>
                         );

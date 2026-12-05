@@ -186,24 +186,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
                                         : 'Aktifkan untuk menerima info nilai & absensi secara real-time.'}
                                 </p>
                             </div>
-                            {/* Toggle Switch */}
+                            {/* Toggle Switch — 44px touch-friendly hit wrapper */}
                             <button
                                 type="button"
                                 role="switch"
                                 aria-checked={pushSubscribed}
+                                aria-label="Notifikasi push portal wali murid"
                                 disabled={pushLoading}
                                 onClick={handleTogglePush}
-                                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:opacity-50 ${
-                                    pushSubscribed
-                                        ? 'bg-emerald-500'
-                                        : 'bg-slate-300 dark:bg-slate-600'
-                                }`}
+                                className="min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-xl disabled:opacity-50"
                             >
                                 <span
-                                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform duration-200 ${
-                                        pushSubscribed ? 'translate-x-6' : 'translate-x-1'
+                                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 ${
+                                        pushSubscribed
+                                            ? 'bg-emerald-500'
+                                            : 'bg-slate-300 dark:bg-slate-600'
                                     }`}
-                                />
+                                >
+                                    <span
+                                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform duration-200 ${
+                                            pushSubscribed ? 'translate-x-6' : 'translate-x-1'
+                                        }`}
+                                    />
+                                </span>
                             </button>
                         </div>
                         {pushError && (
@@ -242,7 +247,10 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
     onLogout,
     onSettingsClick
 }) => (
-    <header className="relative overflow-hidden bg-slate-950">
+    <header
+        className="relative overflow-hidden bg-slate-950"
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+    >
         <AnnouncementsTicker announcements={announcements} />
 
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(245,158,11,0.18),_transparent_30%),linear-gradient(135deg,_#0f172a_0%,_#16213c_45%,_#1e293b_100%)]" />
@@ -250,26 +258,26 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
         <div className="absolute -top-32 right-0 h-80 w-80 rounded-full bg-amber-400/10 blur-3xl" />
         <div className="absolute -bottom-24 left-0 h-72 w-72 rounded-full bg-sky-400/10 blur-3xl" />
 
-        <div className="relative z-10 px-4 pb-16 pt-4 sm:px-6 sm:pb-24 sm:pt-6">
+        <div className="relative z-10 px-4 pb-12 pt-3.5 sm:px-6 sm:pb-24 sm:pt-6">
             <div className="mx-auto max-w-7xl">
-                <div className="mb-6 sm:mb-8 flex flex-col gap-4 sm:gap-6 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="max-w-2xl">
-                        <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.24em] text-slate-100/90">
-                            <GraduationCapIcon className="h-4 w-4 text-amber-300" />
+                <div className="mb-4 sm:mb-8 flex items-center sm:items-start justify-between gap-3 sm:gap-6">
+                    <div className="max-w-2xl min-w-0">
+                        <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] sm:text-xs font-semibold uppercase tracking-[0.2em] text-slate-100/90">
+                            <GraduationCapIcon className="h-4 w-4 text-amber-300 shrink-0" />
                             Portal Wali Murid
                         </div>
-                        <h1 className="mt-3 sm:mt-5 font-serif text-2xl sm:text-3xl lg:text-4xl leading-tight text-white">
+                        <h1 className="hidden md:block mt-5 font-serif text-3xl lg:text-4xl leading-tight text-white">
                             Informasi akademik siswa dalam satu portal yang rapi dan resmi.
                         </h1>
-                        <p className="mt-2.5 sm:mt-4 max-w-xl text-xs sm:text-sm md:text-base leading-relaxed text-slate-200/80">
+                        <p className="hidden md:block mt-4 max-w-xl text-sm md:text-base leading-relaxed text-slate-200/80">
                             Pantau perkembangan belajar, kehadiran, tugas, dan komunikasi sekolah dengan tampilan yang lebih jelas untuk wali murid.
                         </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 self-start">
+                    <div className="flex items-center gap-2 shrink-0">
                         <Button
                             variant="ghost"
                             onClick={onSettingsClick}
-                            className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-4 text-white hover:bg-white/15 cursor-pointer active:scale-95 transition-all duration-150"
+                            className="min-h-[44px] min-w-[44px] rounded-xl border border-white/15 bg-white/10 px-3 sm:px-4 text-white hover:bg-white/15 cursor-pointer active:scale-95 transition-all duration-150"
                             aria-label="Pengaturan"
                         >
                             <SettingsIcon className="h-5 w-5 sm:mr-2" />
@@ -278,7 +286,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                         <Button
                             variant="ghost"
                             onClick={onLogout}
-                            className="min-h-[44px] rounded-xl border border-white/15 bg-white/10 px-4 text-white hover:bg-white/15 cursor-pointer active:scale-95 transition-all duration-150"
+                            className="min-h-[44px] min-w-[44px] rounded-xl border border-white/15 bg-white/10 px-3 sm:px-4 text-white hover:bg-white/15 cursor-pointer active:scale-95 transition-all duration-150"
                             aria-label="Logout"
                         >
                             <LogoutIcon className="h-5 w-5 sm:mr-2" />
@@ -287,33 +295,33 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                     </div>
                 </div>
 
-                <div className="grid gap-5 lg:grid-cols-[1.4fr_0.9fr]">
-                    <div className="rounded-[28px] border border-white/12 bg-white/10 p-5 shadow-2xl backdrop-blur-md sm:p-7">
-                        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                <div className="grid gap-4 sm:gap-5 lg:grid-cols-[1.4fr_0.9fr]">
+                    <div className="rounded-2xl sm:rounded-[28px] border border-white/12 bg-white/10 p-4 shadow-2xl backdrop-blur-md sm:p-7">
+                        <div className="flex items-center gap-4 sm:gap-5">
                             <img
                                 src={getStudentAvatar(student.avatar_url, student.gender, student.id, student.name, 'md')}
                                 alt={student.name}
-                                className="h-20 w-20 rounded-[24px] border-4 border-white/20 object-cover shadow-xl bg-slate-200 sm:h-24 sm:w-24"
+                                className="h-16 w-16 rounded-2xl border-2 sm:border-4 border-white/20 object-cover shadow-xl bg-slate-200 sm:h-24 sm:w-24 shrink-0"
                             />
                             <div className="min-w-0 flex-1">
-                                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-200/70">Profil Siswa</p>
-                                <h2 className="mt-2 text-2xl font-semibold text-white sm:text-3xl">{student.name}</h2>
-                                <p className="mt-1 text-sm text-slate-200/80">
-                                    Kelas {student.classes.name} • Akses aktif untuk wali murid
+                                <p className="hidden sm:block text-xs font-semibold uppercase tracking-[0.22em] text-slate-200/70">Profil Siswa</p>
+                                <h2 className="text-lg font-semibold text-white sm:mt-2 sm:text-3xl truncate">{student.name}</h2>
+                                <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm text-slate-200/80">
+                                    Kelas {student.classes.name} • Portal Wali Murid
                                 </p>
-                                <div className="mt-4 flex flex-wrap gap-2">
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-3 py-1 text-xs font-medium text-emerald-100">
+                                <div className="mt-2.5 sm:mt-4 flex flex-wrap gap-1.5 sm:gap-2">
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2.5 py-0.5 sm:px-3 sm:py-1 text-[11px] sm:text-xs font-medium text-emerald-100">
                                         <UsersIcon className="h-3.5 w-3.5" />
                                         Siswa aktif
                                     </span>
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-slate-100/85">
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 sm:px-3 sm:py-1 text-[11px] sm:text-xs font-medium text-slate-100/85 max-w-full truncate">
                                         Wali: {student.parent_name || 'Belum diperbarui'}
                                     </span>
                                 </div>
                             </div>
                         </div>
                     </div>
-                    <div className="grid gap-3 rounded-[28px] border border-white/12 bg-slate-950/30 p-5 backdrop-blur-md sm:grid-cols-2 lg:grid-cols-1">
+                    <div className="hidden md:grid gap-3 rounded-[28px] border border-white/12 bg-slate-950/30 p-5 backdrop-blur-md sm:grid-cols-2 lg:grid-cols-1">
                         <div className="rounded-2xl border border-white/10 bg-white/10 p-4">
                             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-200/65">Wali Terdaftar</p>
                             <p className="mt-2 text-lg font-semibold text-white">{student.parent_name || 'Silakan lengkapi data wali'}</p>

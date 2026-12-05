@@ -158,16 +158,20 @@ const PortalLoginPage: React.FC = () => {
             initial="initial"
             animate="animate"
             exit="exit"
-            className="min-h-[100dvh] w-full bg-gray-950 text-gray-100 flex flex-col justify-center relative overflow-x-hidden py-10 lg:py-0"
+            className="h-[100svh] w-full bg-gray-950 text-gray-100 flex flex-col relative overflow-x-hidden overflow-y-auto overscroll-contain py-8 lg:py-0"
+            style={{
+                paddingTop: 'max(env(safe-area-inset-top, 0px), 1.5rem)',
+                paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 2rem)',
+            }}
         >
             {/* Background effects */}
             <div className="absolute inset-0 bg-gradient-to-br from-primary-900/20 via-gray-950 to-gray-950 z-0"></div>
             <div className="absolute -left-64 top-1/4 w-[800px] h-[800px] bg-primary-600/10 blur-[120px] rounded-full z-0 pointer-events-none"></div>
 
-            <div className="flex flex-col-reverse lg:flex-row items-center lg:items-stretch justify-center w-full max-w-6xl z-10 px-4 sm:px-6 gap-12 lg:gap-20 mx-auto mt-auto mb-auto">
+            <div className="flex flex-col-reverse lg:flex-row items-center lg:items-stretch justify-center w-full max-w-6xl z-10 px-4 sm:px-6 gap-8 sm:gap-12 lg:gap-20 mx-auto my-auto">
                 
                 {/* Left side text */}
-                <div className="flex-1 flex flex-col justify-center max-w-xl mx-auto lg:mx-0 w-full mt-8 lg:mt-0 text-center lg:text-left">
+                <div className="flex-1 flex flex-col justify-center max-w-xl mx-auto lg:mx-0 w-full mt-4 lg:mt-0 text-center lg:text-left">
                     <div className="mb-4 flex flex-col items-center lg:items-start">
                         <span className="hidden lg:block text-6xl font-serif text-primary-500 leading-none mb-2">"</span>
                         <h2 className="text-2xl sm:text-3xl lg:text-5xl font-bold tracking-tight text-white mb-4 lg:mb-6 leading-tight font-display-serif">
@@ -180,7 +184,7 @@ const PortalLoginPage: React.FC = () => {
                             potensi terbaik buah hati Anda bersama kami.<br/>
                             Karena setiap langkah kecil sangat berarti.
                         </p>
-                        <div className="w-12 h-0.5 bg-primary-600/50 mb-8 lg:mb-10 mx-auto lg:mx-0"></div>
+                        <div className="w-12 h-0.5 bg-primary-600/50 mb-6 lg:mb-10 mx-auto lg:mx-0"></div>
                         
                         <div className="flex items-center gap-3 sm:gap-4 bg-gray-900/60 border border-gray-800 p-3 sm:p-4 rounded-2xl backdrop-blur-sm max-w-md text-left w-full sm:w-auto">
                             <div className="p-2 sm:p-3 bg-primary-950/50 rounded-xl shrink-0">
@@ -195,7 +199,7 @@ const PortalLoginPage: React.FC = () => {
                 </div>
 
                 {/* Right side form */}
-                <div className="flex-1 flex items-center justify-center w-full pt-4 lg:pt-0">
+                <div className="flex-1 flex items-center justify-center w-full pt-2 lg:pt-0">
                     <div className="login-card !m-0 w-full max-w-md !bg-[#151921] !border-gray-800/60 backdrop-blur-xl shadow-2xl relative p-6 sm:p-8 overflow-hidden">
                         
                         {/* We can keep the holographic orb here for a nice touch */}
@@ -208,12 +212,12 @@ const PortalLoginPage: React.FC = () => {
                             </div>
                         </div>
 
-                        <img src="/logo_sekolah.png" alt="Logo MI Al Irsyad" className="w-24 h-24 sm:w-28 sm:h-28 mx-auto mb-6 object-contain drop-shadow-md relative z-10" />
+                        <img src="/logo_sekolah.png" alt="Logo MI Al Irsyad" className="w-20 h-20 sm:w-28 sm:h-28 mx-auto mb-5 sm:mb-6 object-contain drop-shadow-md relative z-10" />
                         
                         <h1 className="text-2xl font-bold text-center text-white mb-2 font-display-serif relative z-10">
                             Portal <span className="text-primary-500">Siswa & Orang Tua</span>
                         </h1>
-                        <p className="text-gray-400 text-sm text-center mb-8 relative z-10">
+                        <p className="text-gray-400 text-sm text-center mb-6 sm:mb-8 relative z-10">
                             Masukkan kode akses 6 digit dari guru Anda.
                         </p>
 
@@ -234,7 +238,7 @@ const PortalLoginPage: React.FC = () => {
                                     spellCheck="false"
                                     disabled={lockedOut}
                                     maxLength={6}
-                                    className="text-center font-bold tracking-[0.3em] uppercase disabled:opacity-50 bg-gray-900/50 border-gray-700/50 focus:border-primary-500/50 text-white placeholder-gray-500"
+                                    className="min-h-[48px] text-base text-center font-bold tracking-[0.3em] uppercase disabled:opacity-50 bg-gray-900/50 border-gray-700/50 focus:border-primary-500/50 text-white placeholder-gray-500"
                                     style={{ paddingLeft: '15px', paddingRight: '15px' }}
                                 />
                             </div>
@@ -246,7 +250,7 @@ const PortalLoginPage: React.FC = () => {
                                 </p>
                             )}
 
-                            <button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white font-semibold py-2.5 px-4 min-h-[44px] rounded-xl transition-all duration-150 flex items-center justify-center gap-2 mt-6 cursor-pointer active:scale-95 shadow-md shadow-primary-600/20" disabled={loading || lockedOut}>
+                            <button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white font-semibold py-2.5 px-4 min-h-[48px] rounded-xl transition-all duration-150 flex items-center justify-center gap-2 mt-6 cursor-pointer active:scale-95 shadow-md shadow-primary-600/20" disabled={loading || lockedOut}>
                                 {loading ? 'Memverifikasi...' : (
                                     <>
                                         Masuk <ArrowRightIcon className="w-4 h-4" />

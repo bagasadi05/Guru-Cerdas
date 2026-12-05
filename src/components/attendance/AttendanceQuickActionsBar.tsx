@@ -30,7 +30,7 @@ export const AttendanceQuickActionsBar: React.FC<AttendanceQuickActionsBarProps>
           <QuickTemplateIcons onApplyTemplate={onApplyTemplate} />
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2">
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
           <Button
             onClick={onReset}
             size="default"

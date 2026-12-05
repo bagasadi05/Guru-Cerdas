@@ -491,7 +491,7 @@ export const ParentPortalPage: React.FC = () => {
 
     if (isError && !data) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
+            <div className="h-[100svh] overflow-y-auto flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
                 <div className="max-w-md w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-center shadow-lg">
                     <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-400">
                         <AlertCircle className="h-8 w-8" />
@@ -506,14 +506,14 @@ export const ParentPortalPage: React.FC = () => {
                         <button
                             type="button"
                             onClick={() => refetch()}
-                            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors"
+                            className="inline-flex min-h-[44px] items-center justify-center px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors"
                         >
                             Coba Lagi
                         </button>
                         <button
                             type="button"
                             onClick={handleLogout}
-                            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-medium transition-colors"
+                            className="inline-flex min-h-[44px] items-center justify-center px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-medium transition-colors"
                         >
                             Keluar
                         </button>
@@ -533,7 +533,7 @@ export const ParentPortalPage: React.FC = () => {
     };
 
     return (
-        <div className="fixed inset-0 overflow-y-auto bg-[linear-gradient(180deg,#e2e8f0_0%,#f8fafc_18%,#f8fafc_100%)] font-sans text-slate-900 dark:bg-[linear-gradient(180deg,#020617_0%,#0f172a_18%,#020617_100%)] dark:text-slate-100">
+        <div className="fixed inset-0 overflow-y-auto overscroll-contain bg-[linear-gradient(180deg,#e2e8f0_0%,#f8fafc_18%,#f8fafc_100%)] font-sans text-slate-900 dark:bg-[linear-gradient(180deg,#020617_0%,#0f172a_18%,#020617_100%)] dark:text-slate-100">
             <PortalHeader
                 student={student}
                 announcements={filteredAnnouncements}
@@ -549,26 +549,27 @@ export const ParentPortalPage: React.FC = () => {
                 onSave={async (name, phone) => updateParentInfo({ name: name || '', phone: phone || '' })}
             />
 
-            <main className="relative z-10 -mt-14 mx-auto max-w-7xl px-4 pb-28 md:pb-14 sm:px-6">
+            <main className="relative z-10 -mt-8 sm:-mt-14 mx-auto max-w-7xl px-3.5 sm:px-6 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:pb-14">
                 <div className="absolute inset-x-4 top-8 -z-10 h-48 rounded-[36px] bg-slate-900/8 blur-3xl dark:bg-slate-100/5 sm:inset-x-10" />
 
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-white/70 bg-white/88 p-4 shadow-[0_16px_40px_-28px_rgba(15,23,42,0.35)] backdrop-blur-xl animate-fade-in-up dark:border-white/10 dark:bg-slate-900/82">
+                <div className="mb-4 sm:mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl sm:rounded-[24px] border border-white/70 bg-white/88 p-3.5 sm:p-4 shadow-[0_16px_40px_-28px_rgba(15,23,42,0.35)] backdrop-blur-xl animate-fade-in-up dark:border-white/10 dark:bg-slate-900/82">
                     <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Filter Data</p>
-                        <span className="mt-1 block text-sm text-slate-600 dark:text-slate-300">Tampilkan ringkasan sesuai semester yang ingin ditinjau.</span>
+                        <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Filter Data</p>
+                        <span className="mt-0.5 block text-xs sm:text-sm text-slate-600 dark:text-slate-300">Tampilkan ringkasan sesuai semester yang ingin ditinjau.</span>
                         {activeAcademicYear?.name && (
-                            <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                            <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
                                 Tahun ajaran aktif: {activeAcademicYear.name}
                             </span>
                         )}
                     </div>
 
-                    <div className="relative min-w-[240px]">
+                    <div className="relative w-full sm:w-auto sm:min-w-[240px]">
                         <CalendarIcon className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-emerald-500" />
                         <Select
                             value={selectedSemesterFilter}
                             onChange={(event) => setSelectedSemesterFilter(event.target.value as PortalSemesterFilter)}
-                            className="h-10 rounded-xl border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                            aria-label="Filter semester portal wali murid"
+                            className="h-11 min-h-[44px] w-full rounded-xl border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                         >
                             <option value="all">Semua Semester</option>
                             <option value="ganjil">Semester Ganjil</option>
