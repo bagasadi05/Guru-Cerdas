@@ -366,7 +366,7 @@ export const GlobalSearchModal: React.FC<{
                 )}
 
                 {/* Results */}
-                <div className="max-h-[50vh] overflow-y-auto">
+                <div className="max-h-[50dvh] overflow-y-auto">
                     {isLoading ? (
                         <div className="flex items-center justify-center py-12">
                             <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />

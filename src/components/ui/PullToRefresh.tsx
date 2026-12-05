@@ -32,8 +32,10 @@ const PullToRefresh: React.FC<PullToRefreshProps> = ({
     const [isPulling, setIsPulling] = useState(false);
     const [showToast, setShowToast] = useState<ToastType>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const startX = useRef(0);
     const startY = useRef(0);
     const currentY = useRef(0);
+    const gestureAxis = useRef<'vertical' | 'horizontal' | null>(null);
     const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const haptics = useEnhancedHaptics();
@@ -71,27 +73,51 @@ const PullToRefresh: React.FC<PullToRefreshProps> = ({
     }, [onRefresh, haptics]);
 
     const handleTouchStart = useCallback((e: React.TouchEvent) => {
-        if (disabled || isRefreshing) return;
+        if (disabled || isRefreshing || e.touches.length !== 1) return;
+
+        // Do not hijack touches inside open dialogs/sheets
+        if ((e.target as HTMLElement | null)?.closest('[role="dialog"]')) return;
 
         const scrollTop = containerRef.current?.scrollTop ?? 0;
         if (scrollTop > 0) return; // Only enable pull when at top
 
+        startX.current = e.touches[0].clientX;
         startY.current = e.touches[0].clientY;
+        gestureAxis.current = null;
         setIsPulling(true);
     }, [disabled, isRefreshing]);
 
     const handleTouchMove = useCallback((e: React.TouchEvent) => {
-        if (!isPulling || disabled || isRefreshing) return;
+        if (!isPulling || disabled || isRefreshing || e.touches.length !== 1) return;
 
         const scrollTop = containerRef.current?.scrollTop ?? 0;
         if (scrollTop > 0) {
+            gestureAxis.current = null;
             setIsPulling(false);
             setPullDistance(0);
             return;
         }
 
+        const deltaX = e.touches[0].clientX - startX.current;
+        const deltaY = e.touches[0].clientY - startY.current;
+
+        // Lock gesture axis once the finger moves beyond a small deadzone so
+        // diagonal horizontal swipes (e.g. tabs, tables) never trigger refresh.
+        if (gestureAxis.current === null) {
+            if (Math.abs(deltaX) < 8 && Math.abs(deltaY) < 8) return;
+            if (Math.abs(deltaX) >= Math.abs(deltaY) || deltaY <= 0) {
+                gestureAxis.current = 'horizontal';
+                setIsPulling(false);
+                setPullDistance(0);
+                return;
+            }
+            gestureAxis.current = 'vertical';
+        }
+
+        if (gestureAxis.current !== 'vertical') return;
+
         currentY.current = e.touches[0].clientY;
-        const distance = Math.max(0, currentY.current - startY.current);
+        const distance = Math.max(0, deltaY);
 
         // Apply resistance - pull distance decreases as you pull more
         const resistedDistance = Math.min(distance * 0.5, threshold * 1.5);
@@ -104,6 +130,7 @@ const PullToRefresh: React.FC<PullToRefreshProps> = ({
     }, [isPulling, disabled, isRefreshing, threshold, pullDistance]);
 
     const handleTouchEnd = useCallback(async () => {
+        gestureAxis.current = null;
         if (!isPulling || disabled) return;
 
         setIsPulling(false);

@@ -40,11 +40,17 @@ export const DashboardSection: React.FC<DashboardSectionProps> = ({
     <section className={`space-y-3 ${className}`} data-tutorial={dataTutorial}>
       {showHeader && (
         <div
-          className={`flex items-center justify-between gap-3 ${collapsible ? 'cursor-pointer select-none' : ''}`}
+          className={`flex items-center justify-between gap-3 ${collapsible ? 'min-h-[44px] cursor-pointer select-none rounded-xl px-1 -mx-1 hover:bg-slate-100/70 dark:hover:bg-slate-800/50 transition-colors' : ''}`}
           onClick={collapsible ? () => setIsOpen(!isOpen) : undefined}
           role={collapsible ? 'button' : undefined}
           tabIndex={collapsible ? 0 : undefined}
-          onKeyDown={collapsible ? (e) => { if (e.key === 'Enter' || e.key === ' ') setIsOpen(!isOpen); } : undefined}
+          aria-expanded={collapsible ? isOpen : undefined}
+          onKeyDown={collapsible ? (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setIsOpen(!isOpen);
+            }
+          } : undefined}
         >
           <div className="flex items-center gap-2 min-w-0">
             {icon}
@@ -62,13 +68,12 @@ export const DashboardSection: React.FC<DashboardSectionProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             {action}
             {collapsible && (
-              <button
-                type="button"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                aria-label={isOpen ? 'Tutup section' : 'Buka section'}
+              <span
+                className="h-11 w-11 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                aria-hidden="true"
               >
                 {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </button>
+              </span>
             )}
           </div>
         </div>

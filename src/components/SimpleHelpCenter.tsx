@@ -49,7 +49,7 @@ export const SimpleHelpCenter: React.FC<SimpleHelpCenterProps> = ({ isOpen, onCl
             onClick={onClose}
         >
             <div
-                className={`bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col ${fontSizeClass}`}
+                className={`bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90dvh] overflow-hidden flex flex-col ${fontSizeClass}`}
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}

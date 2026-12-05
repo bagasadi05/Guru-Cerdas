@@ -1,14 +1,8 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { useState } from 'react';
 import { MotionDiv } from './MotionComponents';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { duration as motionDuration, easing } from '../../styles/motion';
-
-interface TabsContextType {
-  activeTab: string;
-  setActiveTab: (value: string) => void;
-}
-
-const TabsContext = createContext<TabsContextType | undefined>(undefined);
+import { TabsContext, useTabs } from './tabsContext';
 
 export interface TabsProps {
   children: React.ReactNode;
@@ -39,14 +33,6 @@ export const Tabs: React.FC<TabsProps> = ({ children, defaultValue, value, class
       <div className={className} style={style}>{children}</div>
     </TabsContext.Provider>
   );
-};
-
-const useTabs = () => {
-  const context = useContext(TabsContext);
-  if (!context) {
-    throw new Error('useTabs must be used within a Tabs component');
-  }
-  return context;
 };
 
 interface TabsListProps {

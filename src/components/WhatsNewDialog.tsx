@@ -44,7 +44,7 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({ isOpen, mode, re
                             : 'Anda sekarang memakai versi terbaru aplikasi.'}
                     </p>
                 ) : (
-                    <div className="max-h-[55vh] space-y-5 overflow-y-auto pr-1">
+                    <div className="max-h-[55dvh] space-y-5 overflow-y-auto pr-1">
                         {releases.map((release) => (
                             <section key={release.id} aria-label={release.title || release.id}>
                                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{formatReleaseDate(release.date)}</p>

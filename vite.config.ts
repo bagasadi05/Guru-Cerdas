@@ -153,7 +153,7 @@ export default defineConfig(({ mode }) => {
           display: "standalone",
           background_color: "#f8fafc", // slate-50
           theme_color: "#10b981", // emerald-500
-          orientation: "portrait",
+          orientation: "any",
           lang: "id",
           categories: ["education", "productivity", "utilities"],
           icons: [
@@ -167,13 +167,19 @@ export default defineConfig(({ mode }) => {
               src: "/pwa-512x512.png",
               sizes: "512x512",
               type: "image/png",
-              purpose: "any maskable"
+              purpose: "any"
+            },
+            {
+              src: "/pwa-512x512.png",
+              sizes: "512x512",
+              type: "image/png",
+              purpose: "maskable"
             },
             {
               src: "/logo.svg",
               sizes: "any",
               type: "image/svg+xml",
-              purpose: "any maskable"
+              purpose: "any"
             }
           ]
         },

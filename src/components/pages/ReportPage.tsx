@@ -351,11 +351,11 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
     }, [filteredAttendance]);
 
     if (isLoading) return <ReportPageSkeleton />;
-    if (isError) return <div className="flex items-center justify-center h-screen bg-slate-50 dark:bg-slate-950 text-red-600">Error: {error.message}</div>;
+    if (isError) return <div className="flex items-center justify-center h-[100svh] bg-slate-50 dark:bg-slate-950 text-red-600">Error: {error.message}</div>;
     if (!data) return null;
 
     return (
-        <div className="h-screen flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950 font-sans overflow-hidden">
+        <div className="h-[100svh] flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950 font-sans overflow-hidden">
             {/* Sidebar / Settings Panel */}
             <aside className={`
                 fixed inset-y-0 left-0 z-30 w-full md:w-80 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl shadow-2xl transform transition-transform duration-300 ease-in-out border-r border-slate-200 dark:border-slate-800

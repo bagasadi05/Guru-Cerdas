@@ -13,6 +13,7 @@ export interface DashboardMenuItem {
   href: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  section?: MenuSectionId;
 }
 
 export interface DashboardMenuSection {
@@ -44,7 +45,7 @@ export const getDashboardNavSections = (audience: MenuAudience): DashboardMenuSe
       (entry) =>
         isEntryVisible(entry, audience) &&
         (leadership ? promoteForLeadership(entry.section, entry.href) : entry.section) === sectionId,
-    ).map(({ href, label, icon }) => ({ href, label, icon })),
+    ).map(({ href, label, icon, section }) => ({ href, label, icon, section })),
   })).filter((section) => section.items.length > 0);
 };
 
@@ -52,4 +53,22 @@ export const getDashboardNavSections = (audience: MenuAudience): DashboardMenuSe
 export const getDashboardMoreMenuItems = (audience: MenuAudience): DashboardMenuItem[] =>
   MENU_ENTRIES.filter((entry) => entry.moreOrder !== undefined && isEntryVisible(entry, audience))
     .sort((a, b) => (a.moreOrder ?? 0) - (b.moreOrder ?? 0))
-    .map(({ href, label, icon }) => ({ href, label, icon }));
+    .map(({ href, label, icon, section }) => ({ href, label, icon, section }));
+
+/** Resolves a concise Indonesian title for the mobile top bar from the active pathname. */
+export const getPageTitleForPath = (pathname: string): string => {
+  if (pathname.startsWith('/siswa/')) return 'Detail Siswa';
+  if (pathname.startsWith('/cetak-rapot')) return 'Cetak Rapor';
+  if (pathname.startsWith('/riwayat')) return 'Riwayat Aksi';
+  if (pathname.startsWith('/sampah')) return 'Sampah & Pemulihan';
+
+  const exact = MENU_ENTRIES.find((entry) => entry.href === pathname);
+  if (exact) return exact.label;
+
+  const prefix = MENU_ENTRIES.find(
+    (entry) => entry.href !== '/dashboard' && pathname.startsWith(`${entry.href}/`),
+  );
+  if (prefix) return prefix.label;
+
+  return 'Portal Guru';
+};

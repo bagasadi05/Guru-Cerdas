@@ -5,6 +5,7 @@ import ThemeToggle from '../ui/ThemeToggle';
 import NotificationPanel from '../ui/NotificationPanel';
 import { NetworkQualityIndicator, EnhancedSyncStatus } from '../ui/PerformanceIndicators';
 import { useAccessibility } from '../ui/AccessibilityFeatures';
+import { SearchTrigger } from '../SearchTrigger';
 
 interface ShellHeaderActionsProps {
     user: {
@@ -21,11 +22,16 @@ export const ShellHeaderActions: React.FC<ShellHeaderActionsProps> = ({
     const userInitial = (user?.name?.trim()?.[0] || 'G').toUpperCase();
 
     return (
-        <div className="ml-auto flex items-center gap-1.5 sm:gap-3">
-            {/* Easy Mode Toggle */}
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-3 shrink-0">
+            {/* Mobile search trigger — sits cleanly beside NotificationPanel */}
+            <div className="sm:hidden">
+                <SearchTrigger iconOnly={true} />
+            </div>
+
+            {/* Easy Mode Toggle (moved into MoreMenuBottomSheet on mobile < sm) */}
             <button type="button"
                 onClick={toggleEasyMode}
-                className={`flex min-h-[44px] items-center justify-center gap-2 px-3 rounded-xl border transition-all ${
+                className={`hidden sm:flex min-h-[44px] items-center justify-center gap-2 px-3 rounded-xl border transition-all ${
                     isEasyMode 
                     ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-900/50 dark:border-emerald-700/50 dark:text-emerald-300' 
                     : 'border-black/5 bg-white/50 text-slate-600 hover:bg-white dark:border-white/10 dark:bg-slate-800/50 dark:text-slate-300 dark:hover:bg-slate-800'
@@ -43,23 +49,25 @@ export const ShellHeaderActions: React.FC<ShellHeaderActionsProps> = ({
                 </span>
             </button>
 
-            {/* Unified Help & Tutorial Button */}
+            {/* Unified Help & Tutorial Button (also accessible in MoreMenuBottomSheet on mobile) */}
             <button type="button"
                 onClick={() => document.dispatchEvent(new CustomEvent('open-help-center'))}
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-black/5 bg-white/50 transition-all hover:bg-white dark:border-white/10 dark:bg-slate-800/50 dark:hover:bg-slate-800 text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300"
+                className="hidden sm:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-black/5 bg-white/50 transition-all hover:bg-white dark:border-white/10 dark:bg-slate-800/50 dark:hover:bg-slate-800 text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300"
                 aria-label="Pusat Bantuan & Tutorial"
                 title="Bantuan & Tutorial"
             >
                 <HelpCircle className="w-5 h-5" />
             </button>
 
-            <ThemeToggle />
+            <div className="hidden sm:block">
+                <ThemeToggle />
+            </div>
 
             <div className="hidden xl:block">
                 <NetworkQualityIndicator size="sm" showLabel={true} />
             </div>
 
-            <EnhancedSyncStatus showDetails={true} />
+            <EnhancedSyncStatus showDetails={true} hideWhenHealthyOnMobile={true} />
 
             <NotificationPanel />
 

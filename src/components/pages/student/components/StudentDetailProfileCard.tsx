@@ -62,7 +62,7 @@ export const StudentDetailProfileCard: React.FC<StudentDetailProfileCardProps> =
                                 onClick={() => photoInputRef.current?.click()}
                                 disabled={isUploadingPhoto || !isOnline}
                                 aria-label="Unggah foto profil siswa"
-                                className="absolute -bottom-1.5 -right-1.5 w-10 h-10 min-w-[40px] min-h-[40px] flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white rounded-full shadow-md transition-transform hover:scale-105 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+                                className="absolute -bottom-1.5 -right-1.5 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white rounded-full shadow-md transition-transform hover:scale-105 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                             >
                                 <CameraIcon className="w-4 h-4" />
                             </button>

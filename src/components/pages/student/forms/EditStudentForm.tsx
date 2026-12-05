@@ -33,7 +33,7 @@ export const EditStudentForm: React.FC<EditStudentFormProps> = ({ defaultValues,
     const selectedGender = watch('gender');
 
     return (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 max-h-[75vh] overflow-y-auto px-1 pr-2">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 max-h-[75dvh] overflow-y-auto px-1 pr-2">
             {/* Nama Lengkap */}
             <div>
                 <label htmlFor="edit-student-name" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">

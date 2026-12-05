@@ -27,7 +27,7 @@ import {
   getMobileNavItems,
 } from './mobile';
 import DashboardSidebar from './navigation/DashboardSidebar';
-import { getDashboardMoreMenuItems } from './navigation/dashboardMenuConfig';
+import { getDashboardMoreMenuItems, getPageTitleForPath } from './navigation/dashboardMenuConfig';
 import { ShellHeaderActions } from './layout/ShellHeaderActions';
 
 // ── Lazy-loaded UI overlays ──
@@ -119,6 +119,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
 
   const location = useLocation();
+  const mobilePageTitle = useMemo(() => getPageTitleForPath(location.pathname), [location.pathname]);
 
   useEffect(() => {
     setNavigationInProgress(300);
@@ -132,7 +133,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   }, [location.pathname]);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950/50" style={{ height: '100dvh' }}>
+    <div className="flex h-[100svh] overflow-hidden bg-slate-50 dark:bg-slate-950/50">
       {/* Accessibility: Skip Links */}
       <SkipLinks />
 
@@ -169,16 +170,16 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           <div className="absolute inset-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl border-b border-white/20 dark:border-white/5 shadow-sm"></div>
 
           <div className="relative z-10 flex items-center gap-3 w-full h-16 lg:h-20">
-
-
-            {/* Search button */}
+            {/* Desktop/tablet search bar */}
             <div id="search" className="hidden sm:block">
               <SearchTrigger className="hidden sm:flex" />
             </div>
 
-            {/* Mobile search icon */}
-            <div className="sm:hidden">
-              <SearchTrigger iconOnly={true} />
+            {/* Mobile active page title — gives instant orientation on small viewports */}
+            <div className="sm:hidden min-w-0 flex-1 pr-1">
+              <span className="block truncate text-base font-bold tracking-tight text-slate-900 dark:text-white">
+                {mobilePageTitle}
+              </span>
             </div>
 
             <ShellHeaderActions

@@ -320,15 +320,19 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
 interface EnhancedSyncStatusProps {
     className?: string;
     showDetails?: boolean;
+    hideWhenHealthyOnMobile?: boolean;
 }
 
 export const EnhancedSyncStatus: React.FC<EnhancedSyncStatusProps> = ({
     className = '',
     showDetails = true,
+    hideWhenHealthyOnMobile = false,
 }) => {
     const { items, pendingCount, failedCount, retryAll, clearFailed } = useSyncStatus();
     const network = useNetworkStatus();
     const [isExpanded, setIsExpanded] = useState(false);
+
+    const isHealthy = network.online && failedCount === 0 && pendingCount === 0;
 
     const getStatusConfig = () => {
         if (!network.online) {
@@ -382,12 +386,12 @@ export const EnhancedSyncStatus: React.FC<EnhancedSyncStatusProps> = ({
     const Icon = config.icon;
 
     return (
-        <div className={`relative ${className}`}>
+        <div className={`relative ${hideWhenHealthyOnMobile && isHealthy ? 'hidden sm:block' : ''} ${className}`}>
             {/* Main Status Button - Icon Only with Tooltip */}
             <button type="button"
                 onClick={() => showDetails && setIsExpanded(!isExpanded)}
                 className={`
-                    flex items-center justify-center w-10 h-10 rounded-xl border transition-all
+                    flex items-center justify-center w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border transition-all
                     ${config.bgColor} ${config.borderColor}
                     ${showDetails ? 'cursor-pointer hover:shadow-md' : 'cursor-default'}
                     group relative
@@ -414,7 +418,7 @@ export const EnhancedSyncStatus: React.FC<EnhancedSyncStatusProps> = ({
 
             {/* Expanded Details */}
             {showDetails && isExpanded && (failedCount > 0 || pendingCount > 0) && (
-                <div className="absolute top-full mt-2 right-0 w-80 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50">
+                <div className="absolute top-full mt-2 right-0 w-[min(20rem,calc(100vw-2rem))] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50">
                     <div className="p-4 border-b border-slate-100 dark:border-slate-800">
                         <div className="flex items-center justify-between">
                             <h3 className="font-semibold text-slate-800 dark:text-slate-200">
@@ -422,7 +426,8 @@ export const EnhancedSyncStatus: React.FC<EnhancedSyncStatusProps> = ({
                             </h3>
                             <button type="button"
                                 onClick={() => setIsExpanded(false)}
-                                className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                                aria-label="Tutup detail sinkronisasi"
+                                className="h-11 w-11 sm:h-8 sm:w-8 -mr-2 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
                             >
                                 <X className="w-4 h-4 text-slate-400" />
                             </button>

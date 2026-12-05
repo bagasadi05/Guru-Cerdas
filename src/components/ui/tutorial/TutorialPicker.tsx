@@ -48,7 +48,7 @@ export const TutorialPicker: React.FC<TutorialPickerProps> = ({ isOpen, onClose 
       aria-label="Pilih Tutorial Praktik"
     >
       <div
-        className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-md max-h-[85vh] overflow-hidden flex flex-col"
+        className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-md max-h-[85dvh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

@@ -84,7 +84,7 @@ export { preloadRoute } from './utils/routePreloader';
 // It shows a loader while checking the session, redirects to login if not authenticated,
 // or renders the main Layout with the requested page.
 const AppLoadingScreen = () => (
-  <div className="flex items-center justify-center h-screen bg-slate-50 dark:bg-slate-950">
+  <div className="flex items-center justify-center h-[100svh] bg-slate-50 dark:bg-slate-950">
     <div className="w-16 h-16 border-4 border-brand-500 border-t-transparent rounded-full animate-spin"></div>
   </div>
 );

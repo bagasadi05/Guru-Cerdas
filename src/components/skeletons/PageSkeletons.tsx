@@ -269,7 +269,7 @@ export const MassInputPageSkeleton: React.FC = () => (
 // REPORT PAGE SKELETON
 // ============================================
 export const ReportPageSkeleton: React.FC = () => (
-    <div className="h-screen flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950 font-sans overflow-hidden animate-fade-in">
+    <div className="h-[100svh] flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950 font-sans overflow-hidden animate-fade-in">
         {/* Sidebar / Settings Panel Skeleton */}
         <aside className="hidden md:flex w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex-col p-5 space-y-6">
             <div className="flex items-center gap-2 pb-4 border-b border-slate-200 dark:border-slate-800">

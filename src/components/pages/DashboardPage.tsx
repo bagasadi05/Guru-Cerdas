@@ -8,13 +8,12 @@ import { useTodayJournalStatus } from '../../hooks/useTodayJournalStatus';
 import { resolveClassName } from '../../utils/scheduleUtils';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  CalendarIcon,
-  SearchIcon,
   BrainCircuitIcon,
-  SettingsIcon,
   PlusIcon,
   BarChart3Icon,
+  UsersIcon,
 } from '../Icons';
+import { ShieldAlert, Star } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { WelcomeEmptyState } from '../EmptyStates';
 import { AIInsightWidget } from '../dashboard/AIInsightWidget';
@@ -44,7 +43,6 @@ import {
 } from '../dashboard/LazyWidgets';
 import { transformToGameData } from '../../services/gamificationService';
 import { ErrorState } from '../ui/ErrorState';
-import { useGlobalSearch } from '../GlobalSearchContext';
 
 // ==========================================
 // DASHBOARD PAGE
@@ -62,6 +60,11 @@ const DashboardPage: React.FC = () => {
   const currentTime = useClock(60_000);
   const [isFabOpen, setIsFabOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [isCompactMobile] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false,
+  );
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -73,7 +76,15 @@ const DashboardPage: React.FC = () => {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
-  const { open: openSearch } = useGlobalSearch();
+
+  useEffect(() => {
+    if (!isFabOpen) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFabOpen(false);
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [isFabOpen]);
 
   const randomQuote = useMemo(() => {
     const quotes = [
@@ -218,10 +229,11 @@ const DashboardPage: React.FC = () => {
       {/* ============================================ */}
       <DashboardSection
         title="Wawasan & Analisis"
+        subtitle={isCompactMobile ? 'Analisis AI harian & audit nilai' : undefined}
         icon={<BrainCircuitIcon className="w-5 h-5 text-brand-600 dark:text-brand-400" />}
         dataTutorial="ai-insight"
         collapsible
-        defaultOpen={true}
+        defaultOpen={!isCompactMobile}
       >
         <div className={`grid grid-cols-1 ${isLeadershipOnly ? 'lg:grid-cols-1' : 'lg:grid-cols-2'} gap-4 items-stretch`}>
           {/* AI Insight */}
@@ -254,9 +266,10 @@ const DashboardPage: React.FC = () => {
       {/* ============================================ */}
       <DashboardSection
         title="Performa Kelas & Siswa"
+        subtitle={isCompactMobile ? 'Grafik kehadiran, analitik kelas & peringkat' : undefined}
         icon={<BarChart3Icon className="w-5 h-5 text-emerald-500" />}
         collapsible
-        defaultOpen={true}
+        defaultOpen={!isCompactMobile}
       >
         <div className={`grid grid-cols-1 ${data && data.classes.length > 0 ? 'lg:grid-cols-2' : 'lg:grid-cols-1'} gap-4 items-stretch`}>
           {/* Attendance Chart */}
@@ -302,6 +315,7 @@ const DashboardPage: React.FC = () => {
       {/* ============================================ */}
       <DashboardSection
         title="Lainnya"
+        subtitle={isCompactMobile ? 'Wall of Fame, pesan wali & aktivitas' : undefined}
         collapsible
         defaultOpen={false}
       >
@@ -329,50 +343,91 @@ const DashboardPage: React.FC = () => {
         </div>
       </DashboardSection>
 
-      {/* Speed Dial FAB */}
-      <nav className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] right-4 lg:bottom-10 lg:right-10 z-50 flex flex-col items-end gap-4 pointer-events-none" aria-label="Aksi cepat">
+      {/* Backdrop when Speed Dial FAB is open */}
+      {isFabOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/20 backdrop-blur-[1px]"
+          onClick={() => setIsFabOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Speed Dial FAB — high-value quick actions that don't duplicate bottom nav or header */}
+      <nav className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] right-4 lg:bottom-10 lg:right-10 z-50 flex flex-col items-end gap-3.5 pointer-events-none" aria-label="Aksi cepat">
         <div
           role="menu"
           aria-hidden={!isFabOpen}
-          className={`flex flex-col gap-3 transition-all duration-300 ${isFabOpen ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-10 pointer-events-none'}`}
+          className={`flex flex-col items-end gap-3 transition-all duration-300 ${isFabOpen ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-10 pointer-events-none'}`}
         >
-          <Link to="/jadwal" role="menuitem" aria-label="Buka jadwal" className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150">
-            <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-xl shadow-lg text-sm font-bold opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all transform translate-x-0 sm:translate-x-4 sm:group-hover:translate-x-0">
-              Jadwal
+          {!isLeadershipOnly && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsFabOpen(false);
+                navigate('/input-massal', { state: { prefill: { mode: 'violation' } } });
+              }}
+              role="menuitem"
+              aria-label="Catat Pelanggaran"
+              className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150"
+            >
+              <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl shadow-lg text-sm font-bold border border-slate-100 dark:border-slate-700">
+                Catat Pelanggaran
+              </span>
+              <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-800 text-rose-500 shadow-lg flex items-center justify-center hover:scale-110 active:scale-90 transition-transform border border-slate-100 dark:border-slate-700">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+            </button>
+          )}
+
+          {!isLeadershipOnly && (
+            <Link
+              to="/siswa"
+              onClick={() => setIsFabOpen(false)}
+              role="menuitem"
+              aria-label="Buka Data Siswa"
+              className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150"
+            >
+              <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl shadow-lg text-sm font-bold border border-slate-100 dark:border-slate-700">
+                Data Siswa
+              </span>
+              <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-lg flex items-center justify-center hover:scale-110 active:scale-90 transition-transform border border-slate-100 dark:border-slate-700">
+                <UsersIcon className="w-6 h-6" />
+              </div>
+            </Link>
+          )}
+
+          <Link
+            to="/bintang"
+            onClick={() => setIsFabOpen(false)}
+            role="menuitem"
+            aria-label="Buka Program Bintang"
+            className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150"
+          >
+            <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl shadow-lg text-sm font-bold border border-slate-100 dark:border-slate-700">
+              Program Bintang
             </span>
-            <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-800 text-brand-500 shadow-lg flex items-center justify-center hover:scale-110 active:scale-90 transition-transform border border-slate-100 dark:border-slate-700">
-              <CalendarIcon className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-800 text-amber-500 shadow-lg flex items-center justify-center hover:scale-110 active:scale-90 transition-transform border border-slate-100 dark:border-slate-700">
+              <Star className="w-6 h-6" />
             </div>
           </Link>
-          <button type="button" onClick={openSearch} role="menuitem" aria-label="Cari" className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150">
-            <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-xl shadow-lg text-sm font-bold opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all transform translate-x-0 sm:translate-x-4 sm:group-hover:translate-x-0">
-              Cari
-            </span>
-            <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-800 text-slate-500 shadow-lg flex items-center justify-center hover:scale-110 active:scale-90 transition-transform border border-slate-100 dark:border-slate-700">
-              <SearchIcon className="w-6 h-6" />
-            </div>
-          </button>
-          <button type="button"
-            onClick={() => document.dispatchEvent(new CustomEvent('open-ai-chat'))}
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsFabOpen(false);
+              document.dispatchEvent(new CustomEvent('open-ai-chat'));
+            }}
             role="menuitem"
             aria-label="Buka AI Chat"
             className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150"
           >
-            <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-xl shadow-lg text-sm font-bold opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all transform translate-x-0 sm:translate-x-4 sm:group-hover:translate-x-0">
+            <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl shadow-lg text-sm font-bold border border-slate-100 dark:border-slate-700">
               AI Chat
             </span>
             <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-800 text-brand-500 shadow-lg flex items-center justify-center hover:scale-110 active:scale-90 transition-transform border border-slate-100 dark:border-slate-700">
               <BrainCircuitIcon className="w-6 h-6" />
             </div>
           </button>
-          <Link to="/pengaturan" role="menuitem" aria-label="Buka pengaturan" className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150">
-            <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-xl shadow-lg text-sm font-bold opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all transform translate-x-0 sm:translate-x-4 sm:group-hover:translate-x-0">
-              Pengaturan
-            </span>
-            <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-800 text-slate-400 shadow-lg flex items-center justify-center hover:scale-110 active:scale-90 transition-transform border border-slate-100 dark:border-slate-700">
-              <SettingsIcon className="w-6 h-6" />
-            </div>
-          </Link>
         </div>
         <FloatingActionButton
           onClick={() => setIsFabOpen(!isFabOpen)}

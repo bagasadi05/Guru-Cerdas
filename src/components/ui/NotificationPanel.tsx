@@ -151,12 +151,13 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({ className 
                     {/* Header */}
                     <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
                         <h3 className="font-semibold text-gray-900 dark:text-white">Notifikasi</h3>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5 sm:gap-1 -mr-1.5">
                             {unreadCount > 0 && (
                                 <button type="button"
                                     onClick={handleMarkAllAsRead}
-                                    className="p-1.5 rounded-lg text-gray-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors"
+                                    className="h-11 w-11 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg text-gray-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors"
                                     title="Tandai semua sudah dibaca"
+                                    aria-label="Tandai semua sudah dibaca"
                                 >
                                     <CheckIcon className="w-4 h-4" />
                                 </button>
@@ -164,15 +165,17 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({ className 
                             {notifications.length > 0 && (
                                 <button type="button"
                                     onClick={handleClear}
-                                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                                    className="h-11 w-11 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
                                     title="Hapus semua"
+                                    aria-label="Hapus semua notifikasi"
                                 >
                                     <TrashIcon className="w-4 h-4" />
                                 </button>
                             )}
                             <button type="button"
                                 onClick={() => setIsOpen(false)}
-                                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                                className="h-11 w-11 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                                aria-label="Tutup panel notifikasi"
                             >
                                 <XIcon className="w-4 h-4" />
                             </button>
