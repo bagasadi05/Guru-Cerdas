@@ -19,9 +19,9 @@ import {
 
 // Severity levels configuration
 export const SEVERITY_LEVELS = {
-    ringan: { label: 'Ringan', color: 'yellow', points: '1-10', bgClass: 'bg-yellow-50 dark:bg-yellow-900/20', textClass: 'text-yellow-700 dark:text-yellow-400', borderClass: 'border-yellow-200 dark:border-yellow-800' },
-    sedang: { label: 'Sedang', color: 'orange', points: '11-25', bgClass: 'bg-orange-50 dark:bg-orange-900/20', textClass: 'text-orange-700 dark:text-orange-400', borderClass: 'border-orange-200 dark:border-orange-800' },
-    berat: { label: 'Berat', color: 'red', points: '26+', bgClass: 'bg-red-50 dark:bg-red-900/20', textClass: 'text-red-700 dark:text-red-400', borderClass: 'border-red-200 dark:border-red-800' },
+    ringan: { label: 'Ringan', color: 'yellow', points: '3', bgClass: 'bg-yellow-50 dark:bg-yellow-900/20', textClass: 'text-yellow-700 dark:text-yellow-400', borderClass: 'border-yellow-200 dark:border-yellow-800' },
+    sedang: { label: 'Sedang', color: 'orange', points: '7', bgClass: 'bg-orange-50 dark:bg-orange-900/20', textClass: 'text-orange-700 dark:text-orange-400', borderClass: 'border-orange-200 dark:border-orange-800' },
+    berat: { label: 'Berat', color: 'red', points: '15-20', bgClass: 'bg-red-50 dark:bg-red-900/20', textClass: 'text-red-700 dark:text-red-400', borderClass: 'border-red-200 dark:border-red-800' },
 } as const;
 
 export type SeverityLevel = keyof typeof SEVERITY_LEVELS;
@@ -248,7 +248,7 @@ const ViolationCard: React.FC<{
                     <Button
                         variant="ghost"
                         size="icon"
-                        className="h-10 w-10 sm:h-8 sm:w-8 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
+                        className="h-11 w-11 sm:h-8 sm:w-8 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
                         onClick={handleSendWhatsApp}
                         disabled={!isOnline}
                         title={parentPhone ? `Kirim WA ke Orang Tua (${parentPhone})` : 'Nomor WA orang tua belum diisi'}
@@ -260,18 +260,19 @@ const ViolationCard: React.FC<{
                         <Button
                             variant="ghost"
                             size="icon"
-                            className="h-10 w-10 sm:h-8 sm:w-8 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 text-blue-500 hover:text-blue-600"
+                            className="h-11 w-11 sm:h-8 sm:w-8 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-blue-500 hover:text-blue-600"
                             onClick={onNotifyParent}
                             disabled={!isOnline}
                             title="Notifikasi Portal Siswa"
+                            aria-label="Kirim notifikasi ke Portal Siswa"
                         >
                             <BellIcon className="h-4 w-4" />
                         </Button>
                     )}
-                    <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0" onClick={onEdit} disabled={!isOnline || !canModify} title={!canModify ? 'Semester Terkunci' : 'Edit'} aria-label={!canModify ? 'Semester Terkunci' : 'Edit pelanggaran'}>
+                    <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-8 sm:w-8 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0" onClick={onEdit} disabled={!isOnline || !canModify} title={!canModify ? 'Semester Terkunci' : 'Edit'} aria-label={!canModify ? 'Semester Terkunci' : 'Edit pelanggaran'}>
                         {canModify ? <PencilIcon className="h-4 w-4" /> : <LockIcon className="h-4 w-4 text-amber-500" />}
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 text-red-600 dark:text-red-400" onClick={onDelete} disabled={!isOnline || !canModify} title={!canModify ? 'Semester Terkunci' : 'Hapus'} aria-label={!canModify ? 'Semester Terkunci' : 'Hapus pelanggaran'}>
+                    <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-8 sm:w-8 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-red-600 dark:text-red-400" onClick={onDelete} disabled={!isOnline || !canModify} title={!canModify ? 'Semester Terkunci' : 'Hapus'} aria-label={!canModify ? 'Semester Terkunci' : 'Hapus pelanggaran'}>
                         <TrashIcon className="h-4 w-4" />
                     </Button>
                 </div>

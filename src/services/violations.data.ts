@@ -113,6 +113,50 @@ export const violationList: ViolationItem[] = [
     { code: '71', description: 'Judi online / slot / taruhan digital saat jam sekolah', points: 20, category: 'Berat', bintangAspect: 'ADAB' },
     { code: '72', description: 'Membawa benda berbahaya / petasan / bahan peledak ke sekolah', points: 15, category: 'Berat', bintangAspect: 'KEDISIPLINAN' },
     { code: '73', description: 'Menyimpan, melihat, atau menyebarkan konten/media pornografi digital', points: 20, category: 'Berat', bintangAspect: 'ADAB' },
+
+    // ── Penambahan Pelanggaran Harian MI/SD (Ringan, Sedang, Berat) ──────
+    // Ringan – 3 Poin (Ibadah & Adab)
+    { code: '74', description: 'Tidak membawa perlengkapan ibadah (mukena, sarung, peci/songkok, sajadah, atau Al-Qur\'an/Iqra)', points: 3, category: 'Ringan', bintangAspect: 'ADAB' },
+    { code: '75', description: 'Bercanda, mengobrol, atau tidak khusyuk saat sholat berjamaah / mengaji / tahfidz', points: 3, category: 'Ringan', bintangAspect: 'ADAB' },
+    { code: '76', description: 'Tidak mengucapkan salam atau bersikap kurang sopan saat bertemu/berpapasan dengan guru', points: 3, category: 'Ringan', bintangAspect: 'ADAB' },
+    { code: '77', description: 'Menyela pembicaraan guru atau berbicara dengan nada tidak sopan', points: 3, category: 'Ringan', bintangAspect: 'ADAB' },
+    { code: '78', description: 'Makan atau minum dengan tangan kiri / tidak berdoa sebelum makan', points: 3, category: 'Ringan', bintangAspect: 'ADAB' },
+    { code: '79', description: 'Tidak menjaga kebersihan tempat wudhu / toilet atau bermain air sembarangan', points: 3, category: 'Ringan', bintangAspect: 'ADAB' },
+    { code: '80', description: 'Berlari-lari atau berteriak-teriak di dalam kelas, lorong, atau masjid saat jam belajar', points: 3, category: 'Ringan', bintangAspect: 'ADAB' },
+    { code: '81', description: 'Mengganggu teman yang sedang belajar atau beribadah', points: 3, category: 'Ringan', bintangAspect: 'ADAB' },
+
+    // Ringan – 3 Poin (KBM & Ketertiban)
+    { code: '82', description: 'Tidur atau meletakkan kepala di meja saat KBM berlangsung', points: 3, category: 'Ringan', bintangAspect: 'KEDISIPLINAN' },
+    { code: '83', description: 'Mengobrol sendiri saat guru menjelaskan materi pelajaran', points: 3, category: 'Ringan', bintangAspect: 'KEDISIPLINAN' },
+    { code: '84', description: 'Tidak mengumpulkan tugas kelas / lembar kerja tepat waktu tanpa alasan jelas', points: 3, category: 'Ringan', bintangAspect: 'KEDISIPLINAN' },
+    { code: '85', description: 'Tidak membawa buku penghubung / buku mutaba\'ah / kartu prestasi tahfidz', points: 3, category: 'Ringan', bintangAspect: 'KEDISIPLINAN' },
+    { code: '86', description: 'Tidak berbaris rapi saat masuk kelas, upacara, atau antre wudhu/kantin', points: 3, category: 'Ringan', bintangAspect: 'KEDISIPLINAN' },
+    { code: '87', description: 'Terlambat mengikuti pembiasaan pagi (tadarus, tahfidz, apel pagi, atau sholat dhuha)', points: 3, category: 'Ringan', bintangAspect: 'KEDISIPLINAN' },
+    { code: '88', description: 'Keluar kelas atau bermain di halaman saat pergantian jam pelajaran tanpa izin', points: 3, category: 'Ringan', bintangAspect: 'KEDISIPLINAN' },
+
+    // Ringan – 3 Poin (Seragam & Kerapian)
+    { code: '89', description: 'Memakai seragam tidak sesuai jadwal hari (nasional, batik, pramuka, atau busana muslim)', points: 3, category: 'Ringan', bintangAspect: 'KERAPIAN' },
+    { code: '90', description: 'Baju seragam tidak dimasukkan (sesuai ketentuan) atau kancing baju tidak rapi', points: 3, category: 'Ringan', bintangAspect: 'KERAPIAN' },
+    { code: '91', description: 'Tidak memakai jilbab sesuai ketentuan / jilbab tidak rapi / rambut terlihat keluar (putri)', points: 3, category: 'Ringan', bintangAspect: 'KERAPIAN' },
+    { code: '92', description: 'Tidak memakai peci/songkok saat sholat berjamaah atau kegiatan keagamaan (putra)', points: 3, category: 'Ringan', bintangAspect: 'KERAPIAN' },
+    { code: '93', description: 'Memakai sandal ke sekolah atau menginjak bagian belakang sepatu tanpa izin medis', points: 3, category: 'Ringan', bintangAspect: 'KERAPIAN' },
+    { code: '94', description: 'Meja, laci, atau area tempat duduk kotor dan penuh sampah/kertas berserakan', points: 3, category: 'Ringan', bintangAspect: 'KERAPIAN' },
+
+    // Sedang – 7 Poin
+    { code: '95', description: 'Berbohong kepada guru, orang tua, atau teman terkait tugas/kejadian di sekolah', points: 7, category: 'Sedang', bintangAspect: 'ADAB' },
+    { code: '96', description: 'Membantah atau membentak nasihat guru dengan kata-kata kasar/nada tinggi', points: 7, category: 'Sedang', bintangAspect: 'ADAB' },
+    { code: '97', description: 'Mengucilkan, menjauhi, atau mengajak teman memusuhi siswa lain / perundungan sosial', points: 7, category: 'Sedang', bintangAspect: 'ADAB' },
+    { code: '98', description: 'Menyembunyikan, mengambil tanpa izin, atau merusak barang milik teman', points: 7, category: 'Sedang', bintangAspect: 'ADAB' },
+    { code: '99', description: 'Memukul, menendang, meludahi, atau menyakiti fisik teman', points: 7, category: 'Sedang', bintangAspect: 'ADAB' },
+    { code: '100', description: 'Memperlakukan Al-Qur\'an, Iqra, atau buku pelajaran agama secara tidak pantas', points: 7, category: 'Sedang', bintangAspect: 'ADAB' },
+    { code: '101', description: 'Tidak mengikuti kegiatan ekstrakurikuler wajib (Pramuka/HW) tanpa keterangan', points: 7, category: 'Sedang', bintangAspect: 'KEDISIPLINAN' },
+    { code: '102', description: 'Berulang kali tidak mengerjakan PR / tugas sekolah lebih dari 3 kali', points: 7, category: 'Sedang', bintangAspect: 'KEDISIPLINAN' },
+    { code: '103', description: 'Keluar dari lingkungan madrasah/sekolah saat jam istirahat tanpa izin guru piket', points: 7, category: 'Sedang', bintangAspect: 'KEDISIPLINAN' },
+    { code: '104', description: 'Memakai pakaian ketat, transparan, atau tidak sesuai ketentuan busana muslim/muslimah', points: 7, category: 'Sedang', bintangAspect: 'KERAPIAN' },
+
+    // Berat – 20 Poin
+    { code: '105', description: 'Menyakiti fisik teman hingga menyebabkan luka / cedera serius', points: 20, category: 'Berat', bintangAspect: 'ADAB' },
+    { code: '106', description: 'Melakukan perundungan (bullying) fisik atau verbal secara berulang setelah pembinaan', points: 20, category: 'Berat', bintangAspect: 'ADAB' },
 ];
 
 

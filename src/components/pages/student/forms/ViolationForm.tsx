@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { SubmitHandler, useForm, useWatch } from 'react-hook-form';
 import { violationRules, ViolationFormValues } from '../schemas';
 import { validationResolver } from '../../../../utils/formValidation';
@@ -6,7 +7,7 @@ import { Button } from '../../../ui/Button';
 import { Input } from '../../../ui/Input';
 import { Textarea } from '../../../ui/Textarea';
 import { ViolationRow } from '../types';
-import { violationList, ViolationItem } from '../../../../services/violations.data';
+import { violationList, ViolationItem, type BintangAspect } from '../../../../services/violations.data';
 import { SEVERITY_LEVELS, SeverityLevel } from '../violationMeta';
 import { AlertTriangle, Camera, Upload, Search, ChevronDown, Check, X } from 'lucide-react';
 
@@ -17,6 +18,13 @@ interface ViolationFormProps {
     isPending: boolean;
     conflictFields?: string[];
 }
+
+const ASPECT_FILTERS: Array<{ value: 'SEMUA' | BintangAspect; label: string }> = [
+    { value: 'SEMUA', label: 'Semua Aspek' },
+    { value: 'ADAB', label: 'Adab' },
+    { value: 'KEDISIPLINAN', label: 'Kedisiplinan' },
+    { value: 'KERAPIAN', label: 'Kerapian' },
+];
 
 export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onSubmit, onClose, isPending, conflictFields = [] }) => {
     const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
@@ -40,12 +48,30 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
     const selectedDescription = useWatch({ control, name: 'description' });
     const selectedSeverity = useWatch({ control, name: 'severity' });
 
-    // ─── Custom Searchable Dropdown State ─────────────────────────────────────
+    // ─── Custom Searchable Picker State (Inline popover on desktop, full sheet on <640px) ──
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+    const [isMobilePicker, setIsMobilePicker] = useState(() =>
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+            ? window.matchMedia('(max-width: 639px)').matches
+            : false,
+    );
     const [searchQuery, setSearchQuery] = useState('');
     const [activeCategoryTab, setActiveCategoryTab] = useState<'Semua' | 'Ringan' | 'Sedang' | 'Berat'>('Semua');
+    const [activeAspectFilter, setActiveAspectFilter] = useState<'SEMUA' | BintangAspect>('SEMUA');
     const dropdownRef = useRef<HTMLDivElement>(null);
     const searchInputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+        const mq = window.matchMedia('(max-width: 639px)');
+        const onChange = (e: MediaQueryListEvent) => setIsMobilePicker(e.matches);
+        if (mq.addEventListener) {
+            mq.addEventListener('change', onChange);
+            return () => mq.removeEventListener('change', onChange);
+        }
+        mq.addListener(onChange);
+        return () => mq.removeListener(onChange);
+    }, []);
 
     // Sync active category tab if user clicks severity radio
     const handleSeverityChange = (level: SeverityLevel) => {
@@ -55,35 +81,41 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
         else if (level === 'berat') setActiveCategoryTab('Berat');
     };
 
-    // Close on click outside or escape key
+    // Close on click outside (desktop popover) or Escape key
     useEffect(() => {
+        if (!isDropdownOpen) return;
+
         const handleClickOutside = (e: MouseEvent) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+            if (!isMobilePicker && dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
                 setIsDropdownOpen(false);
             }
         };
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
+                e.stopPropagation();
                 setIsDropdownOpen(false);
             }
         };
 
-        if (isDropdownOpen) {
-            document.addEventListener('mousedown', handleClickOutside);
-            document.addEventListener('keydown', handleKeyDown);
-            setTimeout(() => searchInputRef.current?.focus(), 50);
-        }
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-            document.removeEventListener('keydown', handleKeyDown);
-        };
-    }, [isDropdownOpen]);
+        document.addEventListener('mousedown', handleClickOutside);
+        document.addEventListener('keydown', handleKeyDown, true);
+        const focusTimer = setTimeout(() => searchInputRef.current?.focus(), 60);
 
-    // Filtered violations based on tab & search query
+        return () => {
+            clearTimeout(focusTimer);
+            document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('keydown', handleKeyDown, true);
+        };
+    }, [isDropdownOpen, isMobilePicker]);
+
+    // Filtered violations based on tab, BINTANG aspect & search query
     const filteredViolations = useMemo(() => {
         let list = violationList;
         if (activeCategoryTab !== 'Semua') {
             list = list.filter(v => v.category === activeCategoryTab);
+        }
+        if (activeAspectFilter !== 'SEMUA') {
+            list = list.filter(v => v.bintangAspect === activeAspectFilter);
         }
         if (searchQuery.trim()) {
             const q = searchQuery.toLowerCase();
@@ -95,15 +127,20 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
             );
         }
         return list;
-    }, [activeCategoryTab, searchQuery]);
+    }, [activeCategoryTab, activeAspectFilter, searchQuery]);
 
-    // Category count metrics
-    const categoryCounts = useMemo(() => ({
-        Semua: violationList.length,
-        Ringan: violationList.filter(v => v.category === 'Ringan').length,
-        Sedang: violationList.filter(v => v.category === 'Sedang').length,
-        Berat: violationList.filter(v => v.category === 'Berat').length,
-    }), []);
+    // Category count metrics (aware of active aspect filter)
+    const categoryCounts = useMemo(() => {
+        const base = activeAspectFilter === 'SEMUA'
+            ? violationList
+            : violationList.filter(v => v.bintangAspect === activeAspectFilter);
+        return {
+            Semua: base.length,
+            Ringan: base.filter(v => v.category === 'Ringan').length,
+            Sedang: base.filter(v => v.category === 'Sedang').length,
+            Berat: base.filter(v => v.category === 'Berat').length,
+        };
+    }, [activeAspectFilter]);
 
     // Currently selected violation object
     const currentViolation = useMemo(() => {
@@ -166,6 +203,127 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
         });
     };
 
+    const renderPickerFilters = () => (
+        <>
+            {/* Search Box */}
+            <div className="relative mb-2">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari pelanggaran (cth: seragam, sepatu, kuku, hp, berantem)..."
+                    className="w-full min-h-[44px] sm:min-h-0 pl-9 pr-10 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                />
+                {searchQuery && (
+                    <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Hapus pencarian"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 h-9 w-9 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                )}
+            </div>
+
+            {/* Category Filter Tabs */}
+            <div className="flex gap-1 mb-2 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl overflow-x-auto custom-scrollbar">
+                {(['Semua', 'Ringan', 'Sedang', 'Berat'] as const).map(cat => (
+                    <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setActiveCategoryTab(cat)}
+                        className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+                            activeCategoryTab === cat
+                                ? 'bg-white dark:bg-slate-700 text-brand-600 dark:text-brand-300 shadow-sm'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                    >
+                        {cat === 'Ringan' && '⚠️ '}
+                        {cat === 'Sedang' && '🔶 '}
+                        {cat === 'Berat' && '🔴 '}
+                        {cat} ({categoryCounts[cat]})
+                    </button>
+                ))}
+            </div>
+
+            {/* BINTANG Aspect Filter Chips */}
+            <div className="flex items-center gap-1.5 mb-2 overflow-x-auto custom-scrollbar pb-0.5">
+                {ASPECT_FILTERS.map(opt => (
+                    <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setActiveAspectFilter(opt.value)}
+                        className={`min-h-[34px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs sm:text-[11px] font-semibold rounded-full transition-colors whitespace-nowrap ${
+                            activeAspectFilter === opt.value
+                                ? 'bg-brand-600 text-white shadow-sm'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                        }`}
+                    >
+                        {opt.label}
+                    </button>
+                ))}
+            </div>
+        </>
+    );
+
+    const renderPickerList = () => (
+        filteredViolations.length === 0 ? (
+            <div className="py-10 text-center text-slate-500 text-sm">
+                {searchQuery.trim()
+                    ? `Tidak ada pelanggaran yang sesuai dengan pencarian "${searchQuery}"`
+                    : 'Tidak ada pelanggaran pada kombinasi kategori & aspek ini.'}
+            </div>
+        ) : (
+            filteredViolations.map(v => {
+                const isSelected = selectedDescription === v.description;
+                return (
+                    <button
+                        key={v.code}
+                        type="button"
+                        onClick={() => handleSelectViolation(v)}
+                        className={`w-full min-h-[52px] sm:min-h-0 text-left px-3 py-2.5 sm:py-2 rounded-xl text-sm transition-colors flex items-center justify-between gap-2.5 ${
+                            isSelected
+                                ? 'bg-rose-50 dark:bg-rose-900/30 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800/50'
+                                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        }`}
+                    >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <div className={`w-4 h-4 rounded-md flex items-center justify-center shrink-0 ${
+                                isSelected
+                                    ? 'bg-rose-500 text-white'
+                                    : 'border border-slate-300 dark:border-slate-600'
+                            }`}>
+                                {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                            </div>
+                            <div className="min-w-0">
+                                <p className="font-medium text-sm leading-snug line-clamp-2 sm:line-clamp-1">
+                                    {v.description}
+                                </p>
+                                <span className="text-[11px] sm:text-[10px] text-slate-400 dark:text-slate-500">
+                                    {v.bintangAspect} • Kode {v.code}
+                                </span>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                                v.category === 'Ringan'
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                                    : v.category === 'Sedang'
+                                    ? 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300'
+                                    : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
+                            }`}>
+                                +{v.points} poin
+                            </span>
+                        </div>
+                    </button>
+                );
+            })
+        )
+    );
+
     return (
         <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4">
             {/* Severity Selection */}
@@ -212,7 +370,7 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
                 <Input id="violation-date" aria-label="Tanggal Kejadian" type="date" {...register('date')} error={errors.date?.message} className={conflictFields.includes('date') ? 'border-amber-300 dark:border-amber-600' : ''} />
             </div>
 
-            {/* Violation Type Selection (Searchable Dropdown) */}
+            {/* Violation Type Selection (Inline Popover on desktop, Full 100dvh Sheet on mobile) */}
             <div className={conflictFields.includes('description') ? 'p-3 rounded-lg border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20' : ''}>
                 <label className="block text-sm font-medium mb-1">
                     Jenis Pelanggaran <span className="text-rose-500">*</span>
@@ -265,106 +423,61 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
                         <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 shrink-0 ${isDropdownOpen ? 'rotate-180' : ''}`} />
                     </button>
 
-                    {/* Popover Dropdown Panel */}
-                    {isDropdownOpen && (
+                    {/* Desktop Inline Popover Panel */}
+                    {isDropdownOpen && !isMobilePicker && (
                         <div className="absolute z-50 mt-1.5 left-0 right-0 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden p-2.5">
-                            {/* Search Box */}
-                            <div className="relative mb-2">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-                                <input
-                                    ref={searchInputRef}
-                                    type="text"
-                                    value={searchQuery}
-                                    onChange={(e) => setSearchQuery(e.target.value)}
-                                    placeholder="Cari pelanggaran (cth: seragam, sepatu, kuku, hp, berantem)..."
-                                    className="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                                />
-                                {searchQuery && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setSearchQuery('')}
-                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                                    >
-                                        <X className="w-4 h-4" />
-                                    </button>
-                                )}
-                            </div>
-
-                            {/* Category Filter Tabs */}
-                            <div className="flex gap-1 mb-2 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl overflow-x-auto custom-scrollbar">
-                                {(['Semua', 'Ringan', 'Sedang', 'Berat'] as const).map(cat => (
-                                    <button
-                                        key={cat}
-                                        type="button"
-                                        onClick={() => setActiveCategoryTab(cat)}
-                                        className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
-                                            activeCategoryTab === cat
-                                                ? 'bg-white dark:bg-slate-700 text-brand-600 dark:text-brand-300 shadow-sm'
-                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                                        }`}
-                                    >
-                                        {cat === 'Ringan' && '⚠️ '}
-                                        {cat === 'Sedang' && '🔶 '}
-                                        {cat === 'Berat' && '🔴 '}
-                                        {cat} ({categoryCounts[cat]})
-                                    </button>
-                                ))}
-                            </div>
-
-                            {/* Scrollable Violation Option List */}
-                            <div className="max-h-56 overflow-y-auto space-y-1 custom-scrollbar pr-1">
-                                {filteredViolations.length === 0 ? (
-                                    <div className="py-8 text-center text-slate-500 text-sm">
-                                        Tidak ada pelanggaran yang sesuai dengan pencarian "{searchQuery}"
-                                    </div>
-                                ) : (
-                                    filteredViolations.map(v => {
-                                        const isSelected = selectedDescription === v.description;
-                                        return (
-                                            <button
-                                                key={v.code}
-                                                type="button"
-                                                onClick={() => handleSelectViolation(v)}
-                                                className={`w-full text-left px-3 py-2 rounded-xl text-sm transition-colors flex items-center justify-between gap-2.5 ${
-                                                    isSelected
-                                                        ? 'bg-rose-50 dark:bg-rose-900/30 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800/50'
-                                                        : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
-                                                }`}
-                                            >
-                                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                                    <div className={`w-4 h-4 rounded-md flex items-center justify-center shrink-0 ${
-                                                        isSelected
-                                                            ? 'bg-rose-500 text-white'
-                                                            : 'border border-slate-300 dark:border-slate-600'
-                                                    }`}>
-                                                        {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <p className="font-medium text-xs sm:text-sm leading-snug line-clamp-1">
-                                                            {v.description}
-                                                        </p>
-                                                        <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                                                            {v.bintangAspect} • Kode {v.code}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                                <div className="flex items-center gap-1 shrink-0">
-                                                    <span className={`text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                                                        v.category === 'Ringan'
-                                                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
-                                                            : v.category === 'Sedang'
-                                                            ? 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300'
-                                                            : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
-                                                    }`}>
-                                                        +{v.points} poin
-                                                    </span>
-                                                </div>
-                                            </button>
-                                        );
-                                    })
-                                )}
+                            {renderPickerFilters()}
+                            <div className="max-h-60 overflow-y-auto space-y-1 custom-scrollbar pr-1">
+                                {renderPickerList()}
                             </div>
                         </div>
+                    )}
+
+                    {/* Mobile Full-Height Sheet Picker (survives virtual keyboard on <640px) */}
+                    {isDropdownOpen && isMobilePicker && typeof document !== 'undefined' && createPortal(
+                        <div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label="Pilih Jenis Pelanggaran"
+                            className="fixed inset-0 z-[10005] flex flex-col bg-white dark:bg-slate-900 h-[100dvh]"
+                        >
+                            {/* Sticky Header */}
+                            <div
+                                className="shrink-0 px-4 pb-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-white dark:bg-slate-900"
+                                style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 12px)' }}
+                            >
+                                <div>
+                                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                                        Pilih Jenis Pelanggaran
+                                    </h3>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                                        Menampilkan {filteredViolations.length} dari {violationList.length} butir
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsDropdownOpen(false)}
+                                    aria-label="Tutup daftar pelanggaran"
+                                    className="h-11 w-11 min-h-[44px] min-w-[44px] -mr-1.5 flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 active:scale-95 transition-all"
+                                >
+                                    <X className="w-5 h-5" />
+                                </button>
+                            </div>
+
+                            {/* Sticky Search & Filters */}
+                            <div className="shrink-0 px-4 pt-3 pb-1 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-900">
+                                {renderPickerFilters()}
+                            </div>
+
+                            {/* Full Remaining Height Scrollable List */}
+                            <div
+                                className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-2 space-y-1.5"
+                                style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 20px)' }}
+                            >
+                                {renderPickerList()}
+                            </div>
+                        </div>,
+                        document.body
                     )}
                 </div>
 
@@ -418,9 +531,10 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
                         <button
                             type="button"
                             onClick={handleRemoveEvidence}
-                            className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-full hover:bg-red-600"
+                            aria-label="Hapus bukti foto"
+                            className="absolute top-2 right-2 h-11 w-11 sm:h-8 sm:w-8 flex items-center justify-center bg-red-500 text-white rounded-full hover:bg-red-600 shadow-md"
                         >
-                            ✕
+                            <X className="w-4 h-4" />
                         </button>
                     </div>
                 )}
@@ -435,8 +549,6 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
                     rows={3}
                 />
             </div>
-
-
 
             {/* Actions */}
             <div className="flex justify-end gap-2 pt-4">
