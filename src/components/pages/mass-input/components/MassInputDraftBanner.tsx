@@ -1,13 +1,14 @@
 import React from 'react';
 import { Button } from '../../../ui/Button';
 import { InputMode } from '../types';
+import { violationList } from '../../../../services/violations.data';
 
 interface MassInputDraftBannerProps {
     mode: InputMode | null;
     offlineSaveState?: 'queued' | 'review' | null;
     offlineSaveMessage?: string | null;
     isQueuedSaveCurrent?: boolean;
-    restoredDraft?: { savedAt: string | null; count: number } | null;
+    restoredDraft?: { savedAt: string | null; count: number; mode?: InputMode; label?: string } | null;
     isDirty: boolean;
     assessmentName?: string;
     onDiscardRestoredDraft?: () => void;
@@ -23,6 +24,30 @@ const formatDraftTime = (iso: string | null) => {
         : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
+const describeModeDraft = (
+    mode: InputMode,
+    restoredDraft: { savedAt: string | null; count: number; label?: string },
+): string => {
+    const time = formatDraftTime(restoredDraft.savedAt ?? null);
+    const timeSuffix = time ? ` (terakhir diubah ${time})` : '';
+    const studentLabel = restoredDraft.count > 0 ? `${restoredDraft.count} siswa` : 'isian form';
+
+    if (mode === 'quiz') {
+        const detail = restoredDraft.label ? ` untuk "${restoredDraft.label}"` : '';
+        return `${studentLabel} pada mode Keaktifan/Kuis${detail} dimuat dari perangkat ini${timeSuffix}. Tekan Simpan agar tercatat.`;
+    }
+    if (mode === 'attitude') {
+        const detail = restoredDraft.label ? ` untuk "${restoredDraft.label}"` : '';
+        return `${studentLabel} pada mode Poin Sikap${detail} dimuat dari perangkat ini${timeSuffix}. Tekan Simpan agar tercatat.`;
+    }
+    if (mode === 'violation') {
+        const matched = restoredDraft.label ? violationList.find(v => v.code === restoredDraft.label) : undefined;
+        const detail = matched ? ` (${matched.description})` : '';
+        return `${studentLabel} pada mode Pelanggaran${detail} dimuat dari perangkat ini${timeSuffix}. Tekan Simpan agar tercatat.`;
+    }
+    return '';
+};
+
 export const MassInputDraftBanner: React.FC<MassInputDraftBannerProps> = ({
     mode,
     offlineSaveState,
@@ -33,7 +58,13 @@ export const MassInputDraftBanner: React.FC<MassInputDraftBannerProps> = ({
     assessmentName,
     onDiscardRestoredDraft,
 }) => {
-    if (mode !== 'subject_grade' || (!offlineSaveState && (!restoredDraft || !isDirty))) {
+    const showSubjectGradeBanner = mode === 'subject_grade' && (Boolean(offlineSaveState) || (Boolean(restoredDraft) && isDirty));
+    const showOtherModeBanner =
+        (mode === 'quiz' || mode === 'attitude' || mode === 'violation') &&
+        Boolean(restoredDraft) &&
+        restoredDraft?.mode === mode;
+
+    if (!showSubjectGradeBanner && !showOtherModeBanner) {
         return null;
     }
 
@@ -43,7 +74,12 @@ export const MassInputDraftBanner: React.FC<MassInputDraftBannerProps> = ({
             className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-100"
         >
             <p>
-                {offlineSaveState === 'review' ? (
+                {showOtherModeBanner && mode && restoredDraft ? (
+                    <>
+                        <span className="font-bold">Draf belum disimpan.</span>{' '}
+                        {describeModeDraft(mode, restoredDraft)}
+                    </>
+                ) : offlineSaveState === 'review' ? (
                     <>
                         <span className="font-bold">Nilai belum terkirim.</span>{' '}
                         {offlineSaveMessage

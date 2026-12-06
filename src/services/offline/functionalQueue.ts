@@ -24,6 +24,7 @@ import { supabase } from '../supabase';
 import { storageGetJSON, storageSetJSON, storageRemove } from '../../utils/storage';
 import { logger } from '../logger';
 import { beginSyncBypass, endSyncBypass } from '../syncBypass';
+import type { Database } from '../database.types';
 import type { QueuedMutation, SyncProgress } from './types';
 
 
@@ -431,6 +432,18 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
         switch (operation) {
             case 'insert':
                 result = await supabase.from(table).insert(payload as any);
+                if (table === 'attitude_records' && result.error?.code === '23505') {
+                    const rows = (Array.isArray(payload) ? payload : [payload]) as Database['public']['Tables']['attitude_records']['Insert'][];
+                    let nonConflictError: typeof result.error = null;
+                    for (const row of rows) {
+                        const single = await supabase.from('attitude_records').insert(row);
+                        if (single.error && single.error.code !== '23505') {
+                            nonConflictError = single.error;
+                            break;
+                        }
+                    }
+                    result = { data: null, error: nonConflictError };
+                }
                 break;
             case 'update':
                 if (payload && !Array.isArray(payload) && payload.id) {

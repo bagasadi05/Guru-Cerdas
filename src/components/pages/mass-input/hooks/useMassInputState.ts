@@ -12,6 +12,16 @@ import {
     removeSubjectGradeDraft,
     writeSubjectGradeDraft,
 } from '../../../../utils/subjectGradeDraftStorage';
+import {
+    DraftableMassInputMode,
+    MassInputModeDraft,
+    hasMeaningfulModeDraft,
+    isDraftableMassInputMode,
+    readLatestMassInputModeDraft,
+    readMassInputModeDraft,
+    removeMassInputModeDraft,
+    writeMassInputModeDraft,
+} from '../../../../utils/massInputModeDraftStorage';
 
 export type { SubjectGradeDraft };
 
@@ -19,10 +29,55 @@ export type { SubjectGradeDraft };
 export interface RestoredDraftInfo {
     savedAt: string | null;
     count: number;
+    mode?: InputMode;
+    label?: string;
 }
 
 const countFilledScores = (scores: Record<string, string>) =>
     Object.values(scores).filter(score => score && score.trim() !== '').length;
+
+const buildModeRestoredDraftInfo = (draft: MassInputModeDraft): RestoredDraftInfo => {
+    if (draft.mode === 'quiz') {
+        const label = [draft.quizInfo.name, draft.quizInfo.subject].filter(Boolean).join(' • ');
+        return { savedAt: draft.savedAt ?? null, count: draft.selectedStudentIds.length, mode: 'quiz', label };
+    }
+    if (draft.mode === 'attitude') {
+        return {
+            savedAt: draft.savedAt ?? null,
+            count: draft.selectedStudentIds.length,
+            mode: 'attitude',
+            label: draft.attitudeName || draft.attitudeCategory,
+        };
+    }
+    return {
+        savedAt: draft.savedAt ?? null,
+        count: draft.selectedStudentIds.length,
+        mode: 'violation',
+        label: draft.selectedViolationCode || undefined,
+    };
+};
+
+type InitialDraftResolution =
+    | { kind: 'subject_grade'; draft: SubjectGradeDraft }
+    | { kind: 'mode'; draft: MassInputModeDraft }
+    | null;
+
+const resolveInitialDraft = (userId: string | null): InitialDraftResolution => {
+    const rawGrade = readLatestSubjectGradeDraft(userId);
+    const gradeDraft = rawGrade && countFilledScores(rawGrade.scores) > 0 ? rawGrade : null;
+    const modeDraft = readLatestMassInputModeDraft(userId);
+
+    if (gradeDraft && modeDraft) {
+        const gradeTime = Date.parse(gradeDraft.savedAt || '0') || 0;
+        const modeTime = Date.parse(modeDraft.savedAt || '0') || 0;
+        return modeTime > gradeTime
+            ? { kind: 'mode', draft: modeDraft }
+            : { kind: 'subject_grade', draft: gradeDraft };
+    }
+    if (gradeDraft) return { kind: 'subject_grade', draft: gradeDraft };
+    if (modeDraft) return { kind: 'mode', draft: modeDraft };
+    return null;
+};
 
 export function useMassInputState() {
     const { activeSemester } = useSemester();
@@ -30,10 +85,10 @@ export function useMassInputState() {
     const userId = user?.id ?? null;
     const location = useLocation();
     const navigate = useNavigate();
-    const [initialDraft] = useState<SubjectGradeDraft | null>(() => {
-        const draft = readLatestSubjectGradeDraft(userId);
-        return draft && countFilledScores(draft.scores) > 0 ? draft : null;
-    });
+    const [initialResolution] = useState<InitialDraftResolution>(() => resolveInitialDraft(userId));
+    const initialDraft = initialResolution?.kind === 'subject_grade' ? initialResolution.draft : null;
+    const initialModeDraft = initialResolution?.kind === 'mode' ? initialResolution.draft : null;
+
     const [isScoresDirty, setIsScoresDirtyState] = useState<boolean>(() => Boolean(initialDraft));
     const isScoresDirtyRef = useRef(isScoresDirty);
     // Render-phase context resets only update state; keep the ref in step so
@@ -48,40 +103,54 @@ export function useMassInputState() {
     useEffect(() => {
         scoreBaselineRef.current = scoreBaseline;
     }, [scoreBaseline]);
-    const [restoredDraft, setRestoredDraft] = useState<RestoredDraftInfo | null>(() => initialDraft
-        ? { savedAt: initialDraft.savedAt ?? null, count: countFilledScores(initialDraft.scores) }
-        : null);
+    const [restoredDraft, setRestoredDraft] = useState<RestoredDraftInfo | null>(() => {
+        if (initialDraft) {
+            return { savedAt: initialDraft.savedAt ?? null, count: countFilledScores(initialDraft.scores), mode: 'subject_grade' };
+        }
+        if (initialModeDraft) {
+            return buildModeRestoredDraftInfo(initialModeDraft);
+        }
+        return null;
+    });
 
-    const [step, setStep] = useState<Step>(() => initialDraft ? 2 : 1);
-    const [mode, setMode] = useState<InputMode | null>(() => initialDraft ? 'subject_grade' : null);
-    const [selectedClass, setSelectedClass] = useState(() => initialDraft?.selectedClass || '');
+    const [step, setStep] = useState<Step>(() => (initialDraft || initialModeDraft) ? 2 : 1);
+    const [mode, setMode] = useState<InputMode | null>(() => {
+        if (initialDraft) return 'subject_grade';
+        if (initialModeDraft) return initialModeDraft.mode;
+        return null;
+    });
+    const [selectedClass, setSelectedClass] = useState(() => initialDraft?.selectedClass || initialModeDraft?.selectedClass || '');
     const [prevClass, setPrevClass] = useState(selectedClass);
     const [prevMode, setPrevMode] = useState(mode);
-    const [quizInfo, setQuizInfo] = useState<{ name: string; category?: string; subject: string; date: string; points: number; max_points: number }>({
-        name: 'Aktif bertanya di kelas',
-        category: 'bertanya',
-        subject: '',
-        date: schoolDate(),
-        points: 1,
-        max_points: 1,
-    });
+    const [quizInfo, setQuizInfo] = useState<{ name: string; category?: string; subject: string; date: string; points: number; max_points: number }>(() =>
+        initialModeDraft?.mode === 'quiz'
+            ? initialModeDraft.quizInfo
+            : {
+                name: 'Aktif bertanya di kelas',
+                category: 'bertanya',
+                subject: '',
+                date: schoolDate(),
+                points: 1,
+                max_points: 1,
+            }
+    );
     const [subjectGradeInfo, setSubjectGradeInfo] = useState(() => initialDraft?.subjectGradeInfo || { subject: '', assessment_name: '', notes: '', semester: '' });
     const [prevAssessmentKey, setPrevAssessmentKey] = useState(() =>
         getSubjectGradeContextKey(initialDraft?.selectedClass || '', initialDraft?.subjectGradeInfo || { subject: '', assessment_name: '', notes: '', semester: '' })
     );
     const [kkm, setKkm] = useState(75);
-    const [attitudeDate, setAttitudeDate] = useState(schoolDate());
-    const [attitudeCategory, setAttitudeCategory] = useState('Adab & Akhlak');
-    const [attitudeName, setAttitudeName] = useState('Adab & Kesantunan');
-    const [attitudePoints, setAttitudePoints] = useState(1);
-    const [attitudeNotes, setAttitudeNotes] = useState('');
+    const [attitudeDate, setAttitudeDate] = useState(() => initialModeDraft?.mode === 'attitude' ? initialModeDraft.attitudeDate : schoolDate());
+    const [attitudeCategory, setAttitudeCategory] = useState(() => initialModeDraft?.mode === 'attitude' ? initialModeDraft.attitudeCategory : 'Adab & Akhlak');
+    const [attitudeName, setAttitudeName] = useState(() => initialModeDraft?.mode === 'attitude' ? initialModeDraft.attitudeName : 'Adab & Kesantunan');
+    const [attitudePoints, setAttitudePoints] = useState(() => initialModeDraft?.mode === 'attitude' ? initialModeDraft.attitudePoints : 1);
+    const [attitudeNotes, setAttitudeNotes] = useState(() => initialModeDraft?.mode === 'attitude' ? initialModeDraft.attitudeNotes : '');
     const [attitudePredicates, setAttitudePredicates] = useState<Record<string, { spiritual: string; social: string }>>(() => ({}));
     const [scores, setScores] = useState<Record<string, string>>(() => initialDraft?.scores || {});
     const [pasteData, setPasteData] = useState('');
-    const [selectedViolationCode, setSelectedViolationCode] = useState('');
-    const [violationDate, setViolationDate] = useState(schoolDate());
-    const [violationNotes, setViolationNotes] = useState('');
-    const [selectedStudentIds, setSelectedStudentIds] = useState(() => new Set<string>(initialDraft?.selectedStudentIds || []));
+    const [selectedViolationCode, setSelectedViolationCode] = useState(() => initialModeDraft?.mode === 'violation' ? initialModeDraft.selectedViolationCode : '');
+    const [violationDate, setViolationDate] = useState(() => initialModeDraft?.mode === 'violation' ? initialModeDraft.violationDate : schoolDate());
+    const [violationNotes, setViolationNotes] = useState(() => initialModeDraft?.mode === 'violation' ? initialModeDraft.violationNotes : '');
+    const [selectedStudentIds, setSelectedStudentIds] = useState(() => new Set<string>(initialDraft?.selectedStudentIds || initialModeDraft?.selectedStudentIds || []));
     const [searchTerm, setSearchTerm] = useState('');
     const [studentFilter, setStudentFilter] = useState<StudentFilter>('all');
     const [noteMethod, setNoteMethod] = useState<'ai' | 'template'>('ai');
@@ -92,14 +161,25 @@ export function useMassInputState() {
     const [showImportModal, setShowImportModal] = useState(false);
     const [showChartModal, setShowChartModal] = useState(false);
     const [bypassDuplicateGuard, setBypassDuplicateGuard] = useState(false);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const [pendingImportData, setPendingImportData] = useState<any[] | null>(null);
+
+    const hasUnsavedModeDraft = isDraftableMassInputMode(mode) && (
+        selectedStudentIds.size > 0 ||
+        (mode === 'attitude' && Boolean(selectedClass) && attitudeNotes.trim().length > 0) ||
+        (mode === 'violation' && Boolean(selectedClass) && (violationNotes.trim().length > 0 || selectedViolationCode.trim().length > 0))
+    );
+    const hasUnsavedModeDraftRef = useRef(hasUnsavedModeDraft);
+    useEffect(() => {
+        hasUnsavedModeDraftRef.current = hasUnsavedModeDraft;
+    }, [hasUnsavedModeDraft]);
 
     // Warn before unload if there are unsaved changes
     useEffect(() => {
         const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-            if (isScoresDirtyRef.current) {
+            if (isScoresDirtyRef.current || hasUnsavedModeDraftRef.current) {
                 e.preventDefault();
-                e.returnValue = 'Anda memiliki nilai yang belum disimpan. Apakah Anda yakin ingin keluar?';
+                e.returnValue = 'Anda memiliki data yang belum disimpan. Apakah Anda yakin ingin keluar?';
                 return e.returnValue;
             }
         };
@@ -165,7 +245,7 @@ export function useMassInputState() {
                 setValidationErrors(draft.validationErrors || {});
                 setScoreBaseline(draft.baseline ?? null);
                 setIsScoresDirtyState(true);
-                setRestoredDraft({ savedAt: draft.savedAt ?? null, count: filled });
+                setRestoredDraft({ savedAt: draft.savedAt ?? null, count: filled, mode: 'subject_grade' });
             } else {
                 setScores({});
                 setValidationErrors({});
@@ -190,6 +270,14 @@ export function useMassInputState() {
         setRestoredDraft(null);
     }, [userId, currentAssessmentKey]);
 
+    /** Removes the device-local draft for quiz, attitude, or violation mode. */
+    const clearModeDraft = useCallback((targetMode?: DraftableMassInputMode) => {
+        const resolved = targetMode ?? (isDraftableMassInputMode(mode) ? mode : undefined);
+        if (!resolved) return;
+        removeMassInputModeDraft(userId, resolved);
+        setRestoredDraft(prev => (prev?.mode === resolved ? null : prev));
+    }, [userId, mode]);
+
     const saveSubjectGradeDraft = useCallback((draft: Omit<SubjectGradeDraft, 'baseline' | 'savedAt'>) => {
         writeSubjectGradeDraft(userId, { ...draft, baseline: scoreBaselineRef.current });
     }, [userId]);
@@ -212,7 +300,7 @@ export function useMassInputState() {
         });
     }, [userId, selectedClass, subjectGradeInfo, kkm, scores, scoreBaseline, selectedStudentIds, validationErrors]);
 
-    // Auto-save draft when values change
+    // Auto-save draft when values change in subject_grade mode
     useEffect(() => {
         if (mode !== 'subject_grade' || !isScoresDirty) return;
         // Every typed score was cleared: an old draft must not bring them back.
@@ -232,6 +320,61 @@ export function useMassInputState() {
         });
     }, [userId, mode, isScoresDirty, selectedClass, subjectGradeInfo, kkm, scores, scoreBaseline, selectedStudentIds, validationErrors]);
 
+    // Auto-save draft for quiz, attitude, and violation modes
+    useEffect(() => {
+        if (!isDraftableMassInputMode(mode)) return;
+        const selectedIds = Array.from(selectedStudentIds);
+        let draft: MassInputModeDraft;
+        if (mode === 'quiz') {
+            draft = {
+                mode: 'quiz',
+                selectedClass,
+                quizInfo,
+                selectedStudentIds: selectedIds,
+            };
+        } else if (mode === 'attitude') {
+            draft = {
+                mode: 'attitude',
+                selectedClass,
+                attitudeDate,
+                attitudeCategory,
+                attitudeName,
+                attitudePoints,
+                attitudeNotes,
+                selectedStudentIds: selectedIds,
+            };
+        } else {
+            draft = {
+                mode: 'violation',
+                selectedClass,
+                selectedViolationCode,
+                violationDate,
+                violationNotes,
+                selectedStudentIds: selectedIds,
+            };
+        }
+
+        if (!hasMeaningfulModeDraft(draft)) {
+            removeMassInputModeDraft(userId, mode);
+            return;
+        }
+        writeMassInputModeDraft(userId, draft);
+    }, [
+        userId,
+        mode,
+        selectedClass,
+        selectedStudentIds,
+        quizInfo,
+        attitudeDate,
+        attitudeCategory,
+        attitudeName,
+        attitudePoints,
+        attitudeNotes,
+        selectedViolationCode,
+        violationDate,
+        violationNotes,
+    ]);
+
     const handleModeSelect = useCallback((selectedMode: InputMode) => {
         if (selectedMode === 'subject_grade') {
             const draft = readLatestSubjectGradeDraft(userId);
@@ -245,23 +388,53 @@ export function useMassInputState() {
                 setScores(draft.scores);
                 setScoreBaseline(draft.baseline ?? null);
                 setValidationErrors(draft.validationErrors || {});
-                setRestoredDraft({ savedAt: draft.savedAt ?? null, count: filled });
+                setRestoredDraft({ savedAt: draft.savedAt ?? null, count: filled, mode: 'subject_grade' });
                 setMode('subject_grade');
+                setPrevMode('subject_grade');
                 setStep(2);
                 isScoresDirtyRef.current = true;
                 setIsScoresDirtyState(true);
                 return;
             }
         }
+        if (isDraftableMassInputMode(selectedMode)) {
+            const modeDraft = readMassInputModeDraft(userId, selectedMode);
+            if (modeDraft && hasMeaningfulModeDraft(modeDraft)) {
+                setSelectedClass(modeDraft.selectedClass);
+                setPrevClass(modeDraft.selectedClass);
+                setSelectedStudentIds(new Set(modeDraft.selectedStudentIds));
+                if (modeDraft.mode === 'quiz') {
+                    setQuizInfo(modeDraft.quizInfo);
+                } else if (modeDraft.mode === 'attitude') {
+                    setAttitudeDate(modeDraft.attitudeDate);
+                    setAttitudeCategory(modeDraft.attitudeCategory);
+                    setAttitudeName(modeDraft.attitudeName);
+                    setAttitudePoints(modeDraft.attitudePoints);
+                    setAttitudeNotes(modeDraft.attitudeNotes);
+                } else {
+                    setSelectedViolationCode(modeDraft.selectedViolationCode);
+                    setViolationDate(modeDraft.violationDate);
+                    setViolationNotes(modeDraft.violationNotes);
+                }
+                setRestoredDraft(buildModeRestoredDraftInfo(modeDraft));
+                setMode(selectedMode);
+                setPrevMode(selectedMode);
+                setStep(2);
+                setIsCustomSubject(false);
+                return;
+            }
+        }
+        setRestoredDraft(null);
         setMode(selectedMode);
         setStep(2);
         setIsCustomSubject(false);
     }, [userId]);
 
     const handleBack = useCallback(() => {
-        // Leaving was confirmed, so the typed scores of this context are discarded.
-        // Drafts of other assessments stay available.
+        // Leaving was confirmed, so the typed scores/selections of this context are discarded.
+        // Drafts of other assessments/modes stay available.
         if (mode === 'subject_grade') clearSubjectGradeDraft();
+        if (isDraftableMassInputMode(mode)) clearModeDraft(mode);
         setScoreBaseline(null);
         setRestoredDraft(null);
         setStep(1);
@@ -288,7 +461,7 @@ export function useMassInputState() {
         setBypassDuplicateGuard(false);
         isScoresDirtyRef.current = false;
         setIsScoresDirtyState(false);
-    }, [mode, clearSubjectGradeDraft]);
+    }, [mode, clearSubjectGradeDraft, clearModeDraft]);
 
     const handleScoreChange = useCallback((studentId: string, value: string) => {
         isScoresDirtyRef.current = true;
@@ -418,8 +591,10 @@ export function useMassInputState() {
         showChartModal, setShowChartModal,
         isScoresDirty,
         isScoresDirtyRef,
+        hasUnsavedModeDraft,
         setIsScoresDirty,
         clearSubjectGradeDraft,
+        clearModeDraft,
         saveSubjectGradeDraft,
         bypassDuplicateGuard, setBypassDuplicateGuard,
         pendingImportData, setPendingImportData,

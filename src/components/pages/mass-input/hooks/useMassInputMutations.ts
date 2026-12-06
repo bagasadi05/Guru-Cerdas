@@ -52,6 +52,7 @@ export interface UseMassInputMutationsParams {
     isScoresDirtyRef: React.MutableRefObject<boolean>;
     setIsScoresDirty?: (isDirty: boolean) => void;
     clearSubjectGradeDraft: () => void;
+    clearModeDraft?: () => void;
     saveSubjectGradeDraft?: (draft: any) => void;
     /** Server scores the grade form started from (see executeSubjectGradeMutation). */
     scoreBaseline?: Record<string, string> | null;
@@ -73,7 +74,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
         studentsData, noteMethod, templateNote, pasteData,
         gradedCount, classes,
         setScores, setSelectedStudentIds, bypassDuplicateGuard, isScoresDirtyRef, setIsScoresDirty, clearSubjectGradeDraft,
-        saveSubjectGradeDraft, scoreBaseline, setScoreBaseline, onSubjectGradeOffline,
+        clearModeDraft, saveSubjectGradeDraft, scoreBaseline, setScoreBaseline, onSubjectGradeOffline,
     } = params;
 
     const { user } = useAuth();
@@ -274,6 +275,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
             isScoresDirtyRef.current = false;
             setIsScoresDirty?.(false);
             clearSubjectGradeDraft();
+            clearModeDraft?.();
 
             // Clear student selections after successful submission to prevent accidental duplicate submission
             if (mode === 'quiz' || mode === 'attitude' || mode === 'violation') {

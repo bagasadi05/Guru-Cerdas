@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { executeViolationMutation } from '../../src/components/pages/mass-input/hooks/mutations/useViolationMutation';
 import { executeQuizPointsMutation } from '../../src/components/pages/mass-input/hooks/mutations/useQuizPointsMutation';
+import { executeAttitudeMutation } from '../../src/components/pages/mass-input/hooks/mutations/useAttitudeMutation';
 import { violationList } from '../../src/services/violations.data';
 import type { AppUser } from '../../src/hooks/useAuth';
 
@@ -22,7 +23,7 @@ vi.mock('../../src/services/UndoManager', () => ({
     recordAction: vi.fn().mockResolvedValue(undefined),
 }));
 
-describe('Offline queue support for violations & quiz points', () => {
+describe('Offline queue support for violations, quiz points, and attitude points', () => {
     const originalOnLine = navigator.onLine;
     const mockUser: AppUser = {
         id: 'teacher-1',
@@ -130,5 +131,119 @@ describe('Offline queue support for violations & quiz points', () => {
             }),
         );
         expect(message).toMatch(/Offline: Poin keaktifan/);
+    });
+
+    it('queues both quiz_points and attitude_records when attitude mode submits offline', async () => {
+        setNavigatorOnline(false);
+
+        const message = await executeAttitudeMutation({
+            user: mockUser,
+            selectedStudentIds: new Set(['stu-1', 'stu-2']),
+            attitudeName: 'Shalat Dhuha Tertib',
+            attitudeCategory: 'Ibadah & Doa',
+            attitudeDate: '2026-12-05',
+            attitudeNotes: 'Khusyuk di masjid',
+            subjectGradeInfo: { semester: 'sem-1' },
+            activeSemester: { id: 'sem-1' },
+            attitudeSemester: { id: 'sem-1' },
+            shouldBypassGuard: false,
+            getDuplicateGuardWindowIso: () => '2026-12-05T00:00:00Z',
+        });
+
+        expect(mockFrom).not.toHaveBeenCalled();
+        expect(mockAddToQueue).toHaveBeenCalledTimes(2);
+        expect(mockAddToQueue).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({
+                table: 'quiz_points',
+                operation: 'insert',
+                userId: 'teacher-1',
+                payload: expect.arrayContaining([
+                    expect.objectContaining({
+                        student_id: 'stu-1',
+                        subject: null,
+                        quiz_name: 'Shalat Dhuha Tertib',
+                        category: 'Ibadah & Doa',
+                        points: 1,
+                        max_points: 1,
+                        semester_id: 'sem-1',
+                    }),
+                ]),
+            }),
+        );
+        expect(mockAddToQueue).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({
+                table: 'attitude_records',
+                operation: 'insert',
+                userId: 'teacher-1',
+                payload: expect.arrayContaining([
+                    expect.objectContaining({
+                        student_id: 'stu-1',
+                        subject: 'Sikap & Pembiasaan',
+                        assessment_name: 'Shalat Dhuha Tertib',
+                        spiritual_predicate: 'SB',
+                        notes: 'Khusyuk di masjid',
+                        semester_id: 'sem-1',
+                    }),
+                ]),
+            }),
+        );
+        expect(message).toMatch(/Offline: Poin sikap \(\+1 Shalat Dhuha Tertib\) untuk 2 siswa/);
+    });
+
+    it('queues only attitude_records without duplicating quiz_points when network drops during summary sync', async () => {
+        mockFrom.mockImplementation((table: string) => {
+            if (table === 'quiz_points') {
+                return {
+                    insert: () => ({
+                        select: () => Promise.resolve({
+                            data: [{ id: 'qp-1' }],
+                            error: null,
+                        }),
+                    }),
+                };
+            }
+            if (table === 'attitude_records') {
+                return {
+                    select: () => ({
+                        in: () => ({
+                            eq: () => ({
+                                eq: () => ({
+                                    is: () => ({
+                                        eq: () => Promise.reject(new TypeError('Failed to fetch')),
+                                    }),
+                                }),
+                            }),
+                        }),
+                    }),
+                };
+            }
+            throw new Error(`Unexpected table: ${table}`);
+        });
+
+        const message = await executeAttitudeMutation({
+            user: mockUser,
+            selectedStudentIds: new Set(['stu-1']),
+            attitudeName: 'Membantu Teman',
+            attitudeCategory: 'Adab & Akhlak',
+            attitudeDate: '2026-12-05',
+            attitudeNotes: '',
+            subjectGradeInfo: { semester: 'sem-1' },
+            activeSemester: { id: 'sem-1' },
+            attitudeSemester: { id: 'sem-1' },
+            shouldBypassGuard: true,
+            getDuplicateGuardWindowIso: () => '2026-12-05T00:00:00Z',
+        });
+
+        expect(mockAddToQueue).toHaveBeenCalledTimes(1);
+        expect(mockAddToQueue).toHaveBeenCalledWith(
+            expect.objectContaining({
+                table: 'attitude_records',
+                operation: 'insert',
+                userId: 'teacher-1',
+            }),
+        );
+        expect(message).toMatch(/rekap sikap untuk 1 siswa disimpan ke antrean perangkat/);
     });
 });

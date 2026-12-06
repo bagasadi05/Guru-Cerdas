@@ -3,6 +3,8 @@ import type { AppUser } from '../../../../../hooks/useAuth';
 import { Database } from '../../../../../services/database.types';
 import { recordAction } from '../../../../../services/UndoManager';
 import { schoolDate } from '../../../../../utils/reminderDates';
+import { addToQueue } from '../../../../../services/offline/functionalQueue';
+import { isNetworkError } from '../../../../../services/queuedGradeSync';
 
 /** Mutation outcome that saved the main data but needs the teacher's attention. */
 export interface MutationWarning {
@@ -31,13 +33,85 @@ const UNIQUE_VIOLATION = '23505';
 const inFlightAttitudeKeys = new Set<string>();
 
 type AttitudeRecordInsert = Database['public']['Tables']['attitude_records']['Insert'];
+type QuizPointInsert = Database['public']['Tables']['quiz_points']['Insert'];
+
+const buildAttitudeQuizRecords = (
+    studentIds: string[],
+    userId: string,
+    resolvedName: string,
+    resolvedCategory: string,
+    resolvedDate: string,
+    semesterId: string | null,
+): QuizPointInsert[] =>
+    studentIds.map((student_id) => ({
+        student_id,
+        user_id: userId,
+        subject: null, // Poin sikap BINTANG tidak terikat mapel spesifik
+        quiz_name: resolvedName,
+        quiz_date: resolvedDate,
+        points: 1, // STRICT CONSTRAINT: Poin sikap selalu 1 sesuai kesepakatan kelas
+        max_points: 1,
+        category: resolvedCategory,
+        is_used: false,
+        semester_id: semesterId,
+    }));
+
+const buildAttitudeSummaryRows = (
+    studentIds: string[],
+    userId: string,
+    resolvedName: string,
+    resolvedCategory: string,
+    resolvedDate: string,
+    resolvedNotes: string,
+    semesterId: string | null,
+): AttitudeRecordInsert[] =>
+    studentIds.map((student_id) => ({
+        student_id,
+        subject: ATTITUDE_SUMMARY_SUBJECT,
+        assessment_name: resolvedName,
+        date: resolvedDate,
+        spiritual_predicate: (resolvedCategory.includes('Ibadah') || resolvedCategory.includes('Adab')) ? 'SB' : 'B',
+        social_predicate: (resolvedCategory.includes('Kedisiplinan') || resolvedCategory.includes('Kerapian') || resolvedCategory.includes('Keaktifan')) ? 'SB' : 'B',
+        notes: resolvedNotes || null,
+        semester_id: semesterId,
+        user_id: userId,
+    }));
+
+const queueAttitudeOffline = async (
+    quizRecords: QuizPointInsert[],
+    summaryRows: AttitudeRecordInsert[],
+    resolvedName: string,
+    userId: string,
+    includeQuizPoints: boolean,
+): Promise<string> => {
+    if (includeQuizPoints && quizRecords.length > 0) {
+        await addToQueue({
+            table: 'quiz_points',
+            operation: 'insert',
+            payload: quizRecords as unknown as Record<string, unknown>[],
+            userId,
+        });
+    }
+    if (summaryRows.length > 0) {
+        await addToQueue({
+            table: 'attitude_records',
+            operation: 'insert',
+            payload: summaryRows as unknown as Record<string, unknown>[],
+            userId,
+        });
+    }
+    const count = includeQuizPoints ? quizRecords.length : summaryRows.length;
+    return includeQuizPoints
+        ? `Offline: Poin sikap (+1 ${resolvedName}) untuk ${count} siswa disimpan ke antrean perangkat dan akan otomatis terkirim saat online.`
+        : `Poin sikap (+1 ${resolvedName}) tercatat; rekap sikap untuk ${count} siswa disimpan ke antrean perangkat untuk sinkronisasi otomatis saat online.`;
+};
 
 /**
  * Keeps the per-semester attitude summary (attitude_records) in step with the
  * points just recorded. The table holds one live row per student, activity and
  * semester (uq_attitude_records), so a repeat of the same activity updates the
  * row instead of inserting a second one. Returns how many students could not be
- * synced.
+ * synced. Throws network errors so callers can queue the summary offline.
  */
 async function syncAttitudeSummary(
     rows: AttitudeRecordInsert[],
@@ -56,7 +130,10 @@ async function syncAttitudeSummary(
     existingQuery = semesterId ? existingQuery.eq('semester_id', semesterId) : existingQuery.is('semester_id', null);
 
     const { data: existingRows, error: existingError } = await existingQuery;
-    if (existingError) return rows.length;
+    if (existingError) {
+        if (isNetworkError(existingError)) throw existingError;
+        return rows.length;
+    }
 
     const existingByStudent = new Map((existingRows || []).map(r => [r.student_id, r]));
     let failed = 0;
@@ -74,7 +151,10 @@ async function syncAttitudeSummary(
                 updated_at: new Date().toISOString(),
             })
             .eq('id', existing.id);
-        if (error) failed++;
+        if (error) {
+            if (isNetworkError(error)) throw error;
+            failed++;
+        }
     }
 
     const toInsert = rows.filter(r => !existingByStudent.has(r.student_id));
@@ -82,6 +162,7 @@ async function syncAttitudeSummary(
 
     const { error: insertError } = await supabase.from('attitude_records').insert(toInsert);
     if (!insertError) return failed;
+    if (isNetworkError(insertError)) throw insertError;
     if (insertError.code !== UNIQUE_VIOLATION) return failed + toInsert.length;
 
     // A row another teacher owns is invisible to this teacher (RLS), so the
@@ -89,7 +170,10 @@ async function syncAttitudeSummary(
     // summary already exists and needs nothing from us.
     for (const row of toInsert) {
         const { error } = await supabase.from('attitude_records').insert(row);
-        if (error && error.code !== UNIQUE_VIOLATION) failed++;
+        if (error && error.code !== UNIQUE_VIOLATION) {
+            if (isNetworkError(error)) throw error;
+            failed++;
+        }
     }
     return failed;
 }
@@ -130,84 +214,133 @@ export async function executeAttitudeMutation({
     inFlightAttitudeKeys.add(inFlightKey);
 
     try {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            const offlineQuizRecords = buildAttitudeQuizRecords(
+                targetStudentIds,
+                user.id,
+                resolvedName,
+                resolvedCategory,
+                resolvedDate,
+                semesterId,
+            );
+            const offlineSummaryRows = buildAttitudeSummaryRows(
+                targetStudentIds,
+                user.id,
+                resolvedName,
+                resolvedCategory,
+                resolvedDate,
+                resolvedNotes,
+                semesterId,
+            );
+            return await queueAttitudeOffline(offlineQuizRecords, offlineSummaryRows, resolvedName, user.id, true);
+        }
+
         let duplicateStudentIds = new Set<string>();
-        if (!shouldBypassGuard) {
-            let existingAttitudeQuery = supabase
-                .from('quiz_points')
-                .select('id, student_id')
-                .in('student_id', targetStudentIds)
-                .eq('user_id', user.id)
-                .eq('quiz_name', resolvedName)
-                .eq('category', resolvedCategory)
-                .eq('quiz_date', resolvedDate)
-                .is('deleted_at', null);
+        let quizPointsSaved = false;
 
-            existingAttitudeQuery = semesterId
-                ? existingAttitudeQuery.eq('semester_id', semesterId)
-                : existingAttitudeQuery.is('semester_id', null);
+        try {
+            if (!shouldBypassGuard) {
+                let existingAttitudeQuery = supabase
+                    .from('quiz_points')
+                    .select('id, student_id')
+                    .in('student_id', targetStudentIds)
+                    .eq('user_id', user.id)
+                    .eq('quiz_name', resolvedName)
+                    .eq('category', resolvedCategory)
+                    .eq('quiz_date', resolvedDate)
+                    .is('deleted_at', null);
 
-            const { data: existingRows, error: existingError } = await existingAttitudeQuery;
-            if (existingError) throw existingError;
-            duplicateStudentIds = new Set((existingRows || []).map((row) => row.student_id));
-        }
+                existingAttitudeQuery = semesterId
+                    ? existingAttitudeQuery.eq('semester_id', semesterId)
+                    : existingAttitudeQuery.is('semester_id', null);
 
-        const finalStudentIds = targetStudentIds.filter((student_id) => !duplicateStudentIds.has(student_id));
-
-        if (finalStudentIds.length > 0) {
-            // 1. Simpan ke quiz_points (Poin Keaktifan/Sikap Rapot BINTANG - Tabel C & Offset Aspek)
-            const quizRecords: Database['public']['Tables']['quiz_points']['Insert'][] = finalStudentIds.map(student_id => ({
-                student_id,
-                user_id: user.id,
-                subject: null, // Poin sikap BINTANG tidak terikat mapel spesifik
-                quiz_name: resolvedName,
-                quiz_date: resolvedDate,
-                points: 1, // STRICT CONSTRAINT: Poin sikap selalu 1 sesuai kesepakatan kelas
-                max_points: 1,
-                category: resolvedCategory,
-                is_used: false,
-                semester_id: semesterId,
-            }));
-
-            const { data: qpData, error: qpError } = await supabase
-                .from('quiz_points')
-                .insert(quizRecords)
-                .select();
-
-            if (qpError) throw qpError;
-            if (qpData && qpData.length > 0) {
-                await recordAction(user.id, 'create', 'quiz_points', qpData.map(d => d.id));
+                const { data: existingRows, error: existingError } = await existingAttitudeQuery;
+                if (existingError) throw existingError;
+                duplicateStudentIds = new Set((existingRows || []).map((row) => row.student_id));
             }
+
+            const finalStudentIds = targetStudentIds.filter((student_id) => !duplicateStudentIds.has(student_id));
+
+            if (finalStudentIds.length > 0) {
+                // 1. Simpan ke quiz_points (Poin Keaktifan/Sikap Rapot BINTANG - Tabel C & Offset Aspek)
+                const quizRecords = buildAttitudeQuizRecords(
+                    finalStudentIds,
+                    user.id,
+                    resolvedName,
+                    resolvedCategory,
+                    resolvedDate,
+                    semesterId,
+                );
+
+                const { data: qpData, error: qpError } = await supabase
+                    .from('quiz_points')
+                    .insert(quizRecords)
+                    .select();
+
+                if (qpError) throw qpError;
+                quizPointsSaved = true;
+                if (qpData && qpData.length > 0) {
+                    await recordAction(user.id, 'create', 'quiz_points', qpData.map(d => d.id));
+                }
+            }
+
+            // 2. Sinkronkan rekap sikap (attitude_records). Semua siswa terpilih ikut,
+            // termasuk yang poinnya sudah ada, supaya menyimpan ulang memperbaiki
+            // rekap yang sebelumnya gagal.
+            const summaryRows = buildAttitudeSummaryRows(
+                targetStudentIds,
+                user.id,
+                resolvedName,
+                resolvedCategory,
+                resolvedDate,
+                resolvedNotes,
+                semesterId,
+            );
+            const failedSync = await syncAttitudeSummary(summaryRows, semesterId, resolvedName);
+
+            const pointsMessage = finalStudentIds.length === 0
+                ? 'Tidak ada poin sikap baru. Poin untuk siswa yang dipilih sudah tercatat pada tanggal ini.'
+                : duplicateStudentIds.size > 0
+                    ? `Poin sikap (+1 ${resolvedName}) untuk ${finalStudentIds.length} siswa berhasil dicatat. ${duplicateStudentIds.size} data duplikat dilewati.`
+                    : `Poin sikap (+1 ${resolvedName}) untuk ${finalStudentIds.length} siswa berhasil dicatat. Terhubung ke Rapot BINTANG 🌟`;
+
+            if (failedSync > 0) {
+                return {
+                    tone: 'warning',
+                    message: `${pointsMessage} Rekap sikap untuk ${failedSync} siswa belum diperbarui. Simpan ulang dengan pilihan siswa yang sama untuk mencoba lagi.`,
+                };
+            }
+            return pointsMessage;
+        } catch (error) {
+            if (isNetworkError(error)) {
+                const pendingStudentIds = targetStudentIds.filter((student_id) => !duplicateStudentIds.has(student_id));
+                const offlineQuizRecords = buildAttitudeQuizRecords(
+                    pendingStudentIds,
+                    user.id,
+                    resolvedName,
+                    resolvedCategory,
+                    resolvedDate,
+                    semesterId,
+                );
+                const offlineSummaryRows = buildAttitudeSummaryRows(
+                    targetStudentIds,
+                    user.id,
+                    resolvedName,
+                    resolvedCategory,
+                    resolvedDate,
+                    resolvedNotes,
+                    semesterId,
+                );
+                return await queueAttitudeOffline(
+                    offlineQuizRecords,
+                    offlineSummaryRows,
+                    resolvedName,
+                    user.id,
+                    !quizPointsSaved,
+                );
+            }
+            throw error;
         }
-
-        // 2. Sinkronkan rekap sikap (attitude_records). Semua siswa terpilih ikut,
-        // termasuk yang poinnya sudah ada, supaya menyimpan ulang memperbaiki
-        // rekap yang sebelumnya gagal.
-        const summaryRows: AttitudeRecordInsert[] = targetStudentIds.map(student_id => ({
-            student_id,
-            subject: ATTITUDE_SUMMARY_SUBJECT,
-            assessment_name: resolvedName,
-            date: resolvedDate,
-            spiritual_predicate: (resolvedCategory.includes('Ibadah') || resolvedCategory.includes('Adab')) ? 'SB' : 'B',
-            social_predicate: (resolvedCategory.includes('Kedisiplinan') || resolvedCategory.includes('Kerapian') || resolvedCategory.includes('Keaktifan')) ? 'SB' : 'B',
-            notes: resolvedNotes || null,
-            semester_id: semesterId,
-            user_id: user.id,
-        }));
-        const failedSync = await syncAttitudeSummary(summaryRows, semesterId, resolvedName);
-
-        const pointsMessage = finalStudentIds.length === 0
-            ? 'Tidak ada poin sikap baru. Poin untuk siswa yang dipilih sudah tercatat pada tanggal ini.'
-            : duplicateStudentIds.size > 0
-                ? `Poin sikap (+1 ${resolvedName}) untuk ${finalStudentIds.length} siswa berhasil dicatat. ${duplicateStudentIds.size} data duplikat dilewati.`
-                : `Poin sikap (+1 ${resolvedName}) untuk ${finalStudentIds.length} siswa berhasil dicatat. Terhubung ke Rapot BINTANG 🌟`;
-
-        if (failedSync > 0) {
-            return {
-                tone: 'warning',
-                message: `${pointsMessage} Rekap sikap untuk ${failedSync} siswa belum diperbarui. Simpan ulang dengan pilihan siswa yang sama untuk mencoba lagi.`,
-            };
-        }
-        return pointsMessage;
     } finally {
         inFlightAttitudeKeys.delete(inFlightKey);
     }

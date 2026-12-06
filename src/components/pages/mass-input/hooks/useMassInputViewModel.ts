@@ -312,6 +312,7 @@ export function useMassInputViewModel() {
         isScoresDirtyRef: state.isScoresDirtyRef,
         setIsScoresDirty: state.setIsScoresDirty,
         clearSubjectGradeDraft: state.clearSubjectGradeDraft,
+        clearModeDraft: state.clearModeDraft,
         saveSubjectGradeDraft: state.saveSubjectGradeDraft,
         scoreBaseline: state.scoreBaseline,
         setScoreBaseline: state.setScoreBaseline,
@@ -356,9 +357,12 @@ export function useMassInputViewModel() {
     }, [state.mode, gradedCount, scoreChangeSummary, state.isScoresDirty, state.attitudeCategory, state.selectedStudentIds.size, data.studentsData]);
 
     const submitButtonTooltip = useMemo(() => {
-        // Grades, violations, and quiz points can be saved offline (queued); other modes need the server.
+        // Grades, violations, quiz points, and attitude points can all be saved offline (queued); print/export modes need the server.
         const isOfflineCapableMode =
-            state.mode === 'subject_grade' || state.mode === 'violation' || state.mode === 'quiz';
+            state.mode === 'subject_grade' ||
+            state.mode === 'violation' ||
+            state.mode === 'quiz' ||
+            state.mode === 'attitude';
         if (!mutations.isOnline && !isOfflineCapableMode) return 'Fitur ini memerlukan koneksi internet.';
         if (mutations.isSubmitting || mutations.isCheckingDuplicates || mutations.isExporting || mutations.isDeleting) return 'Sedang memproses...';
         if (!state.selectedClass) return 'Pilih kelas terlebih dahulu.';
@@ -442,8 +446,20 @@ export function useMassInputViewModel() {
         state.setSelectedClass(classId);
     };
 
-    /** Drops the restored draft and shows what the server holds again. */
+    /** Drops the restored draft and resets the active mode's form state. */
     const discardRestoredDraft = () => {
+        if (state.mode === 'quiz' || state.mode === 'attitude' || state.mode === 'violation') {
+            state.clearModeDraft(state.mode);
+            state.setSelectedStudentIds(new Set());
+            if (state.mode === 'attitude') {
+                state.setAttitudeNotes('');
+            } else if (state.mode === 'violation') {
+                state.setSelectedViolationCode('');
+                state.setViolationNotes('');
+            }
+            toast.info('Draf dibuang.');
+            return;
+        }
         state.clearSubjectGradeDraft();
         state.setIsScoresDirty(false);
         state.setValidationErrors({});

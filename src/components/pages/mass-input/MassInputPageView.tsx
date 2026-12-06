@@ -146,7 +146,7 @@ export interface MassInputPageViewProps {
     setIsScoresDirty?: (v: boolean) => void;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     saveSubjectGradeDraft?: (draft: any) => void;
-    restoredDraft?: { savedAt: string | null; count: number } | null;
+    restoredDraft?: { savedAt: string | null; count: number; mode?: InputMode; label?: string } | null;
     discardRestoredDraft?: () => void;
     configResetKey?: number;
     gradeConflicts?: { student_id: string; serverScore: number | null; localScore: number }[] | null;

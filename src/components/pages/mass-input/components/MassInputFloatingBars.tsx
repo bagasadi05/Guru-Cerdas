@@ -149,11 +149,17 @@ export const MassInputFloatingBars: React.FC<MassInputFloatingBarsProps> = ({
                                     <>
                                         <CheckCircle2 size={14} />
                                         {mode === 'violation'
-                                            ? `Simpan Pelanggaran (${selectedStudentCount})`
+                                            ? !isOnline
+                                                ? `Antrekan Pelanggaran (${selectedStudentCount})`
+                                                : `Simpan Pelanggaran (${selectedStudentCount})`
                                             : mode === 'quiz'
-                                            ? `Simpan Kuis (${selectedStudentCount})`
+                                            ? !isOnline
+                                                ? `Antrekan Kuis (${selectedStudentCount})`
+                                                : `Simpan Kuis (${selectedStudentCount})`
                                             : mode === 'attitude'
-                                            ? `Simpan Poin Sikap (${selectedStudentCount})`
+                                            ? !isOnline
+                                                ? `Antrekan Poin Sikap (${selectedStudentCount})`
+                                                : `Simpan Poin Sikap (${selectedStudentCount})`
                                             : mode === 'subject_grade'
                                             ? offlineSaveState === 'queued' && isQueuedSaveCurrent
                                                 ? `Menunggu Koneksi (${gradedCount})`
