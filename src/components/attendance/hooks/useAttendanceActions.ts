@@ -127,7 +127,8 @@ export const useAttendanceActions = ({
         },
         onSettled: () => { 
             queryClient.invalidateQueries({ queryKey: ['attendanceCalendar'] }); 
-            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }); 
+            queryClient.invalidateQueries({ queryKey: [...queryKeys.dashboard.all, 'attendance'] });
+            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.attendanceWidget() });
         },
     });
 

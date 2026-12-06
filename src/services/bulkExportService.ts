@@ -15,12 +15,14 @@ export const exportAllClassReports = async (
     onProgress?: (current: number, total: number) => void,
     semesterId?: string
 ): Promise<Blob> => {
-    // Get all students in the class
+    // Get all active, non-deleted students in the class
     const { data: students, error } = await supabase
         .from('students')
         .select('id, name')
         .eq('class_id', classId)
         .eq('user_id', userId)
+        .eq('status', 'active')
+        .is('deleted_at', null)
         .order('name');
 
     if (error || !students || students.length === 0) {
@@ -47,10 +49,22 @@ export const exportAllClassReports = async (
         const student = students[i];
         onProgress?.(i + 1, totalStudents);
 
-        // Fetch student data — filter by semester if provided
-        let academicQuery = supabase.from('academic_records').select('subject, score, assessment_name').eq('student_id', student.id);
-        let attendanceQuery = supabase.from('attendance').select('status, date').eq('student_id', student.id);
-        let violationsQuery = supabase.from('violations').select('description, points, date').eq('student_id', student.id);
+        // Fetch student data — exclude soft-deleted rows and filter by semester if provided
+        let academicQuery = supabase
+            .from('academic_records')
+            .select('subject, score, assessment_name')
+            .eq('student_id', student.id)
+            .is('deleted_at', null);
+        let attendanceQuery = supabase
+            .from('attendance')
+            .select('status, date')
+            .eq('student_id', student.id)
+            .is('deleted_at', null);
+        let violationsQuery = supabase
+            .from('violations')
+            .select('description, points, date')
+            .eq('student_id', student.id)
+            .is('deleted_at', null);
 
         if (semesterId) {
             academicQuery = academicQuery.eq('semester_id', semesterId);
@@ -132,7 +146,7 @@ export const exportAllClassReports = async (
                 styles: { fontSize: 10, cellPadding: 3 },
             });
 
-            y = (doc as any).lastAutoTable.finalY + 10;
+            y = ((doc as any).lastAutoTable?.finalY ?? y) + 10;
         }
 
         // Attendance Summary
@@ -175,7 +189,7 @@ export const exportAllClassReports = async (
                 styles: { fontSize: 9, cellPadding: 2.5 },
             });
 
-            y = (doc as any).lastAutoTable.finalY + 10;
+            y = ((doc as any).lastAutoTable?.finalY ?? y) + 10;
         }
 
         // Teacher Note

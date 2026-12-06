@@ -53,6 +53,7 @@ vi.mock('../../src/services/supabase', () => {
     const makeChain = (table: string) => {
         const chain: Record<string, unknown> = {
             update: vi.fn(() => chain),
+            is: vi.fn(() => chain),
             eq: vi.fn((column: string, value: string) => {
                 bulkEqCalls.push({ table, column, value });
                 return chain;

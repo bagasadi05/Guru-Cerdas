@@ -81,7 +81,7 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
     isLoading: isLoadingClasses,
     isError: isClassesError,
   } = useQuery({
-    queryKey: ['classes', userId, assignedClassIdsKey, isAdmin, canViewAll],
+    queryKey: ['classes', userId, isAdmin || canViewAll ? 'all' : assignedClassIdsKey, isAdmin, canViewAll],
     queryFn: async () => {
       if (!userId) return EMPTY_CLASSES;
 
@@ -108,9 +108,9 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
       if (error) throw new Error(error.message);
       return (data || EMPTY_CLASSES) as unknown as ClassRow[];
     },
-    // Wait for assignments before asking for classes. Otherwise this runs once
-    // without assignment access and immediately repeats when assignments arrive.
-    enabled: !!userId && !isLoadingAssignments && !isAssignmentsError,
+    // Non-admin/non-leadership teachers wait for assignments so classes aren't fetched
+    // twice; admins and canViewAll users fetch all active classes immediately.
+    enabled: !!userId && (isAdmin || canViewAll || (!isLoadingAssignments && !isAssignmentsError)),
   });
 
   const classes = classesData || EMPTY_CLASSES;
@@ -153,7 +153,7 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
       if (error) throw new Error(error.message);
       return (data || EMPTY_STUDENTS) as unknown as StudentRow[];
     },
-    enabled: !!userId && !!activeClassId && !isClassesError && !isAssignmentsError,
+    enabled: !!userId && !!activeClassId && !isClassesError && (isAdmin || canViewAll || !isAssignmentsError),
   });
 
   const students = studentsData || EMPTY_STUDENTS;

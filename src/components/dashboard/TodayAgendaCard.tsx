@@ -145,11 +145,19 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
           </div>
 
           {/* Interactive Tab Switcher */}
-          <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl shrink-0 self-start sm:self-auto">
+          <div
+            role="tablist"
+            aria-label="Pilih tab agenda"
+            className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl shrink-0 self-start sm:self-auto"
+          >
             <button
               type="button"
+              role="tab"
+              id="tab-agenda-mengajar"
+              aria-selected={activeTab === 'mengajar'}
+              aria-controls="panel-agenda-mengajar"
               onClick={() => setActiveTab('mengajar')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3 py-2 sm:py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                 activeTab === 'mengajar'
                   ? 'bg-white dark:bg-slate-700 text-brand-600 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -169,8 +177,12 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
 
             <button
               type="button"
+              role="tab"
+              id="tab-agenda-ph"
+              aria-selected={activeTab === 'ph'}
+              aria-controls="panel-agenda-ph"
               onClick={() => setActiveTab('ph')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3 py-2 sm:py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                 activeTab === 'ph'
                   ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -196,7 +208,12 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
       {/* Content Area */}
       <div className="flex-1 overflow-y-auto min-h-[260px] custom-scrollbar p-4 flex flex-col">
         {activeTab === 'mengajar' ? (
-          <div className="flex-1 flex flex-col">
+          <div
+            role="tabpanel"
+            id="panel-agenda-mengajar"
+            aria-labelledby="tab-agenda-mengajar"
+            className="flex-1 flex flex-col"
+          >
             {schedule.length > 0 ? (
               <ScheduleTimeline schedule={schedule} currentTime={currentTime} />
             ) : (
@@ -216,7 +233,12 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
             )}
           </div>
         ) : (
-          <div className="flex-1 flex flex-col">
+          <div
+            role="tabpanel"
+            id="panel-agenda-ph"
+            aria-labelledby="tab-agenda-ph"
+            className="flex-1 flex flex-col"
+          >
             {isPhLoading ? (
               <div className="space-y-3 py-4 animate-pulse">
                 <div className="h-16 rounded-xl bg-slate-100 dark:bg-slate-800" />
@@ -238,7 +260,7 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
                 <Button
                   size="sm"
                   onClick={() => navigate('/jadwal?tab=ph&action=add')}
-                  className="rounded-xl text-xs font-bold h-8 px-3 bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs cursor-pointer active:scale-95 duration-150"
+                  className="rounded-xl text-xs font-bold min-h-[44px] sm:min-h-[36px] h-auto px-3.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs cursor-pointer active:scale-95 duration-150"
                 >
                   <Plus className="w-3.5 h-3.5 mr-1" />
                   + Buat Jadwal PH
@@ -268,8 +290,16 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
                         return (
                           <div
                             key={scheduleItem.id}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => navigate('/jadwal?tab=ph')}
-                            className="group p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/60 hover:border-emerald-500 transition-all duration-150 cursor-pointer shadow-xs"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                navigate('/jadwal?tab=ph');
+                              }
+                            }}
+                            className="group p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/60 hover:border-emerald-500 transition-all duration-150 cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div>
@@ -320,8 +350,16 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
                         return (
                           <div
                             key={scheduleItem.id}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => navigate('/jadwal?tab=ph')}
-                            className="group p-3 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60 hover:border-slate-400 transition-all duration-150 cursor-pointer shadow-xs"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                navigate('/jadwal?tab=ph');
+                              }
+                            }}
+                            className="group p-3 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60 hover:border-slate-400 transition-all duration-150 cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div>
@@ -368,7 +406,7 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
           onClick={() =>
             navigate(activeTab === 'mengajar' ? '/jadwal?tab=mengajar' : '/jadwal?tab=ph')
           }
-          className="text-xs font-semibold rounded-xl h-8 px-3 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-brand-600 cursor-pointer active:scale-95 duration-150"
+          className="text-xs font-semibold rounded-xl min-h-[44px] sm:min-h-[36px] h-auto px-3 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-brand-600 cursor-pointer active:scale-95 duration-150"
         >
           <span>{activeTab === 'mengajar' ? 'Buka Jadwal Mengajar' : 'Buka Kalender PH'}</span>
           <ChevronRight className="w-3.5 h-3.5 ml-1 text-slate-400" />
@@ -378,7 +416,7 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
           <Button
             size="sm"
             onClick={() => navigate('/jadwal?tab=ph&action=add')}
-            className="text-xs font-bold rounded-xl h-8 px-3 bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer active:scale-95 duration-150"
+            className="text-xs font-bold rounded-xl min-h-[44px] sm:min-h-[36px] h-auto px-3 bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer active:scale-95 duration-150"
           >
             <Plus className="w-3.5 h-3.5 mr-1" />
             + Tambah PH

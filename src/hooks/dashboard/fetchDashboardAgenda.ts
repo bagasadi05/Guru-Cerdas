@@ -31,6 +31,7 @@ export const fetchDashboardAgenda = async (userId: string): Promise<DashboardAge
             .select('id, user_id, day, subject, start_time, end_time, class_id, created_at')
             .eq('user_id', userId)
             .eq('day', todayDay as Database['public']['Tables']['schedules']['Row']['day'])
+            .is('deleted_at', null)
             .order('start_time'),
         supabase
             .from('tasks')
@@ -42,7 +43,8 @@ export const fetchDashboardAgenda = async (userId: string): Promise<DashboardAge
         supabase
             .from('schedules')
             .select('id', { count: 'exact', head: true })
-            .eq('user_id', userId),
+            .eq('user_id', userId)
+            .is('deleted_at', null),
     ]);
 
     if (tasksRes.error || scheduleRes.error) {

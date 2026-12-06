@@ -12,6 +12,7 @@ import { ProviderRouter } from "../_shared/ai/providerRouter.ts";
 import { z } from "npm:zod";
 
 const TELEGRAM_BASE_URL = "https://api.telegram.org";
+const TELEGRAM_TIMEOUT_MS = 10_000;
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000; // Asia/Jakarta = UTC+7
 
 interface TelegramUpdate {
@@ -95,7 +96,7 @@ async function collectData(supabase: SupabaseClient): Promise<Record<string, unk
     supabase
       .from("user_roles")
       .select("full_name, role")
-      .eq("deleted_at", null)
+      .is("deleted_at", null)
       .eq("is_approved", true)
       .in("role", ["teacher", "admin", "kepala_madrasah", "waka_kesiswaan", "waka_kurikulum"])
       .order("full_name", { ascending: true }),
@@ -175,6 +176,7 @@ async function sendTelegramMessage(
       text,
       parse_mode: "Markdown",
     }),
+    signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
   });
 }
 

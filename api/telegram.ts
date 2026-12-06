@@ -21,6 +21,7 @@ import {
  */
 
 const TELEGRAM_BASE_URL = 'https://api.telegram.org';
+const TELEGRAM_TIMEOUT_MS = 10_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
 const RATE_LIMIT_BURST = 5;
@@ -57,11 +58,35 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
     return;
   }
 
-  // Security 1: Authentication & admin authorization check (matches telegram-proxy Edge Function)
+  // Security 1: Origin allowlist before auth or body serialization
+  if (!isOriginAllowed(req, process.env.TELEGRAM_ALLOWED_ORIGIN)) {
+    res.status(403).json({ error: 'Origin not allowed' });
+    return;
+  }
+
+  // Security 2: Pre-auth IP rate limit
+  const ipRateLimit = await checkRateLimit(req);
+  if (!ipRateLimit.allowed) {
+    res.setHeader('Retry-After', String(Math.ceil(ipRateLimit.retryAfterMs / 1000)));
+    res.status(429).json({ error: 'Rate limit exceeded' });
+    return;
+  }
+
+  // Security 3: Authentication & admin authorization check (matches telegram-proxy Edge Function)
   const auth = await authenticateAdminRequest(req);
   if (!auth.authorized) {
     res.status(auth.statusCode || 401).json({ error: auth.error || 'Unauthorized' });
     return;
+  }
+
+  // Security 4: Per-user rate limit
+  if (auth.userId) {
+    const userRateLimit = await checkRateLimit(req, auth.userId);
+    if (!userRateLimit.allowed) {
+      res.setHeader('Retry-After', String(Math.ceil(userRateLimit.retryAfterMs / 1000)));
+      res.status(429).json({ error: 'Rate limit exceeded' });
+      return;
+    }
   }
 
   const body = req.body || {};
@@ -76,19 +101,6 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
     return;
   }
 
-  if (!isOriginAllowed(req, process.env.TELEGRAM_ALLOWED_ORIGIN)) {
-    res.status(403).json({ error: 'Origin not allowed' });
-    return;
-  }
-
-  const rateLimit = await checkRateLimit(req, auth.userId);
-
-  if (!rateLimit.allowed) {
-    res.setHeader('Retry-After', String(Math.ceil(rateLimit.retryAfterMs / 1000)));
-    res.status(429).json({ error: 'Rate limit exceeded' });
-    return;
-  }
-
   try {
     let upstream = await fetch(`${TELEGRAM_BASE_URL}/bot${token}/sendMessage`, {
       method: 'POST',
@@ -100,6 +112,7 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
         text: body.message,
         parse_mode: 'Markdown',
       }),
+      signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
     });
 
     let text = await upstream.text();
@@ -116,6 +129,7 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
           chat_id: body.chatId,
           text: body.message,
         }),
+        signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
       });
       text = await upstream.text();
     }

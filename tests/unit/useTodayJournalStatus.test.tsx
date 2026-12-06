@@ -22,6 +22,7 @@ vi.mock('../../src/utils/journalBackend', () => ({
 const mockSchedulesData: { data: any[]; error: any } = { data: [], error: null };
 const mockSupabaseQueryChain = {
   eq: vi.fn().mockReturnThis(),
+  is: vi.fn().mockReturnThis(),
   order: vi.fn().mockImplementation(() => Promise.resolve(mockSchedulesData)),
 };
 const mockSupabaseSelect = vi.fn(() => mockSupabaseQueryChain);

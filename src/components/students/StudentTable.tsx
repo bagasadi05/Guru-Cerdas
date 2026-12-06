@@ -281,7 +281,7 @@ export const StudentTable: React.FC<StudentTableProps> = ({
               aria-label="Urutkan siswa"
               value={sortConfig.key}
               onChange={(event) => onSort(event.target.value)}
-              className="h-10 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-800 px-2.5 text-slate-800 dark:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+              className="min-h-[44px] h-11 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-800 px-2.5 text-slate-800 dark:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
             >
               <option value="name">Nama siswa</option>
               <option value="nis">Nomor Induk (NIS)</option>
@@ -295,7 +295,7 @@ export const StudentTable: React.FC<StudentTableProps> = ({
                 sortConfig.direction === 'asc' ? 'Ubah ke urutan menurun' : 'Ubah ke urutan menaik'
               }
               title={sortConfig.direction === 'asc' ? 'Urutan menaik' : 'Urutan menurun'}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 transition-colors cursor-pointer"
+              className="flex min-h-[44px] min-w-[44px] h-11 w-11 items-center justify-center rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 transition-colors cursor-pointer"
             >
               {sortConfig.direction === 'asc' ? (
                 <ChevronUpIcon className="h-4 w-4" />
@@ -353,27 +353,29 @@ export const StudentTable: React.FC<StudentTableProps> = ({
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 font-semibold">
-                    <KeyRoundIcon className="w-3 h-3" />
+                    <KeyRoundIcon className="w-3 h-3" aria-hidden="true" />
                     Butuh Kode
                   </span>
                 )}
-                {student.parent_phone && (
-                  <a
-                    href={createWhatsAppLink(
-                      student.parent_phone,
-                      `Assalamu'alaikum Wr. Wb. Yth. Bapak/Ibu ${student.parent_name || 'wali murid'}, terkait siswa ananda ${student.name}...`
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 hover:underline font-medium"
-                  >
-                    <MessageSquareIcon className="w-3 h-3" />
-                    WA
-                  </a>
-                )}
               </div>
             </Link>
+
+            {student.parent_phone && (
+              <a
+                href={createWhatsAppLink(
+                  student.parent_phone,
+                  `Assalamu'alaikum Wr. Wb. Yth. Bapak/Ibu ${student.parent_name || 'wali murid'}, terkait siswa ananda ${student.name}...`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Hubungi WhatsApp orang tua ${student.name}`}
+                title={`Chat WhatsApp ke ${student.parent_phone}`}
+                className="flex min-h-[44px] min-w-[44px] h-11 px-2.5 shrink-0 items-center justify-center gap-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+              >
+                <MessageSquareIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>WA</span>
+              </a>
+            )}
 
             <button
               type="button"

@@ -31,7 +31,7 @@ export class GeminiAdapter implements AIProviderAdapter {
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${this.apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`;
       
       const payload = {
         system_instruction: {
@@ -53,6 +53,7 @@ export class GeminiAdapter implements AIProviderAdapter {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey,
         },
         body: JSON.stringify(payload),
         signal: controller.signal,

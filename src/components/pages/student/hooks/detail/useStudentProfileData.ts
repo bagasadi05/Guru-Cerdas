@@ -78,7 +78,7 @@ export function useStudentProfileData({ studentId, user }: UseStudentProfileData
             return { student: studentWithClass, assignments, classes: classRows };
         },
         enabled: !!studentId && !!user,
-        staleTime: 0,
+        staleTime: 60 * 1000,
     });
 
     // 2. Stats Query (Attendance & Violations) - Needed for top cards

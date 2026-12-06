@@ -402,21 +402,21 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => navigate('/absensi')}
-                  className="flex-1 sm:flex-initial px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-xs transition-all duration-150 cursor-pointer active:scale-95 flex items-center justify-center"
+                  className="flex-1 sm:flex-initial px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-xs transition-all duration-150 cursor-pointer active:scale-95 flex items-center justify-center"
                 >
                   Cek Absensi
                 </button>
                 <button
                   type="button"
                   onClick={() => navigate('/input-massal')}
-                  className="flex-1 sm:flex-initial px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-xs transition-all duration-150 cursor-pointer active:scale-95 flex items-center justify-center"
+                  className="flex-1 sm:flex-initial px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-xs transition-all duration-150 cursor-pointer active:scale-95 flex items-center justify-center"
                 >
                   Input Nilai
                 </button>
                 <button
                   type="button"
                   onClick={() => navigate('/jadwal?tab=mengajar')}
-                  className="flex-1 sm:flex-initial px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-xl bg-brand-600 hover:bg-brand-700 text-white shadow-xs transition-all duration-150 cursor-pointer active:scale-95 flex items-center justify-center"
+                  className="flex-1 sm:flex-initial px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-xl bg-brand-600 hover:bg-brand-700 text-white shadow-xs transition-all duration-150 cursor-pointer active:scale-95 flex items-center justify-center"
                 >
                   Buka Jadwal
                 </button>
@@ -429,8 +429,16 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
               const accent = getToneAccent(item.tone);
               return (
                 <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => navigate(item.href)}
-                  className={`flex-1 group cursor-pointer rounded-2xl border ${accent.border} ${accent.bannerBg} ${accent.hoverBorder} p-4 sm:p-5 transition-all duration-150 hover:shadow-xs hover:-translate-y-0.5 active:scale-[0.99] flex items-center`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      navigate(item.href);
+                    }
+                  }}
+                  className={`flex-1 group cursor-pointer rounded-2xl border ${accent.border} ${accent.bannerBg} ${accent.hoverBorder} p-4 sm:p-5 transition-all duration-150 hover:shadow-xs hover:-translate-y-0.5 active:scale-[0.99] flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 w-full">
                     <div className="flex items-start sm:items-center gap-3.5 min-w-0">
@@ -473,8 +481,16 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                   return (
                     <div
                       key={item.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => navigate(item.href)}
-                      className={`sm:col-span-2 group cursor-pointer rounded-2xl border ${accent.border} ${accent.bannerBg} ${accent.hoverBorder} p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5`}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          navigate(item.href);
+                        }
+                      }}
+                      className={`sm:col-span-2 group cursor-pointer rounded-2xl border ${accent.border} ${accent.bannerBg} ${accent.hoverBorder} p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
                     >
                       <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                         <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${accent.iconBox}`}>
@@ -508,8 +524,16 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                 return (
                   <div
                     key={item.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => navigate(item.href)}
-                    className={`group cursor-pointer rounded-2xl border ${accent.border} ${accent.cardBg} ${accent.hoverBorder} p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] flex flex-col justify-between`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate(item.href);
+                      }
+                    }}
+                    className={`group cursor-pointer rounded-2xl border ${accent.border} ${accent.cardBg} ${accent.hoverBorder} p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-3">
@@ -553,10 +577,10 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
               <button
                 type="button"
                 onClick={() => navigate('/tugas')}
-                className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-0.5 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[32px] px-2 -mr-2 rounded-lg text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
               >
                 <span>Lihat Semua</span>
-                <ArrowUpRight className="w-3 h-3" />
+                <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
               </button>
             </div>
 
@@ -567,8 +591,16 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                 return (
                   <div
                     key={task.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => navigate('/tugas')}
-                    className="p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/40 hover:bg-white dark:hover:bg-slate-800 transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 group"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate('/tugas');
+                      }
+                    }}
+                    className="p-2.5 min-h-[44px] rounded-xl border border-slate-200/60 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/40 hover:bg-white dark:hover:bg-slate-800 transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       {onCompleteTask ? (
@@ -581,17 +613,26 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                             e.stopPropagation();
                             onCompleteTask(task.id);
                           }}
-                          className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
-                            overdue
-                              ? 'border-rose-400 text-rose-600 hover:bg-rose-500 hover:text-white hover:border-rose-500 dark:border-rose-500/70'
-                              : 'border-slate-300 dark:border-slate-600 text-transparent hover:border-emerald-500 hover:bg-emerald-500 hover:text-white'
-                          }`}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.stopPropagation();
+                            }
+                          }}
+                          className="min-h-[44px] min-w-[44px] -m-2 flex items-center justify-center shrink-0 rounded-full cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 group/check"
                         >
-                          {isCompleting ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600 dark:text-brand-400" />
-                          ) : (
-                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
+                          <span
+                            className={`w-6 h-6 rounded-full border flex items-center justify-center transition-colors ${
+                              overdue
+                                ? 'border-rose-400 text-rose-600 group-hover/check:bg-rose-500 group-hover/check:text-white group-hover/check:border-rose-500 dark:border-rose-500/70'
+                                : 'border-slate-300 dark:border-slate-600 text-transparent group-hover/check:border-emerald-500 group-hover/check:bg-emerald-500 group-hover/check:text-white'
+                            }`}
+                          >
+                            {isCompleting ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600 dark:text-brand-400" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                          </span>
                         </button>
                       ) : (
                         <div
@@ -623,7 +664,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
           variant="outline"
           size="sm"
           onClick={() => navigate('/tugas')}
-          className="text-xs font-semibold rounded-xl h-8 px-3 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-brand-600 cursor-pointer active:scale-95 duration-150"
+          className="text-xs font-semibold rounded-xl min-h-[44px] sm:min-h-[36px] h-auto px-3 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-brand-600 cursor-pointer active:scale-95 duration-150"
         >
           <span>Kelola Daftar Tugas</span>
           <ChevronRight className="w-3.5 h-3.5 ml-1 text-slate-400" />
@@ -632,7 +673,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
         <Button
           size="sm"
           onClick={() => navigate('/absensi')}
-          className="text-xs font-bold rounded-xl h-8 px-3 bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer active:scale-95 duration-150"
+          className="text-xs font-bold rounded-xl min-h-[44px] sm:min-h-[36px] h-auto px-3 bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer active:scale-95 duration-150"
         >
           <ClipboardPenIcon className="w-3.5 h-3.5 mr-1" />
           <span>Isi Absensi</span>

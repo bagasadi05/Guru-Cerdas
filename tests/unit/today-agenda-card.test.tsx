@@ -57,8 +57,8 @@ describe('TodayAgendaCard', () => {
     );
 
     expect(screen.getByText('Agenda Hari Ini')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /Jadwal Mengajar/i })[0]).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Jadwal PH/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Jadwal Mengajar/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Jadwal PH/i })).toBeInTheDocument();
     expect(screen.getByText('Bahasa Indonesia')).toBeInTheDocument();
   });
 
@@ -71,7 +71,7 @@ describe('TodayAgendaCard', () => {
       />
     );
 
-    const phTabBtn = screen.getByRole('button', { name: /Jadwal PH/i });
+    const phTabBtn = screen.getByRole('tab', { name: /Jadwal PH/i });
     fireEvent.click(phTabBtn);
 
     expect(await screen.findByText('Buka Kalender PH')).toBeInTheDocument();

@@ -17,6 +17,7 @@ vi.mock('../services/supabase', () => ({
             delete: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             in: vi.fn().mockReturnThis(),
+            is: vi.fn().mockReturnThis(),
             not: vi.fn().mockReturnThis(),
             lt: vi.fn().mockReturnThis(),
             order: vi.fn().mockReturnThis(),

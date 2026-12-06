@@ -322,6 +322,7 @@ const checkUnreadParentMessages = async (_userId: string): Promise<void> => {
         .select('id, student_id, message, created_at')
         .eq('sender', 'parent')
         .eq('is_read', false)
+        .is('deleted_at', null)
         .order('created_at', { ascending: false })
         .limit(5);
 
@@ -349,6 +350,7 @@ const checkGradeTrendNotifications = async (userId: string): Promise<void> => {
         .from('academic_records')
         .select('student_id, subject, score, created_at')
         .eq('user_id', userId)
+        .is('deleted_at', null)
         .order('created_at', { ascending: false })
         .limit(80);
 
@@ -383,6 +385,7 @@ const checkGradeTrendNotifications = async (userId: string): Promise<void> => {
         .from('students')
         .select('name')
         .eq('id', gradeDrop.studentId)
+        .is('deleted_at', null)
         .maybeSingle();
 
     addNotification({

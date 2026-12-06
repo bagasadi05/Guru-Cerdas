@@ -240,7 +240,8 @@ const searchSchedules = async (
     const { data: schedules } = await supabase
         .from('schedules')
         .select('id, subject, day, start_time, end_time, class_id, classes(name)')
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .is('deleted_at', null);
 
     if (!schedules) return [];
 
@@ -256,8 +257,10 @@ const searchSchedules = async (
 
     return schedules
         .map(schedule => {
-            const classesData = schedule.classes as { name: string }[] | null;
-            const className = classesData?.[0]?.name || '';
+            const rawClasses = schedule.classes as { name: string } | { name: string }[] | null;
+            const className = Array.isArray(rawClasses)
+                ? (rawClasses[0]?.name || '')
+                : (rawClasses?.name || '');
             const searchableText = `${schedule.subject} ${className} ${dayLabels[schedule.day] || schedule.day}`;
             const relevance = calculateRelevance(query, searchableText, options.fuzzy);
 
@@ -265,7 +268,7 @@ const searchSchedules = async (
                 id: schedule.id,
                 type: 'schedules' as SearchEntityType,
                 title: schedule.subject,
-                subtitle: `${dayLabels[schedule.day] || schedule.day} • ${className}`,
+                subtitle: className ? `${dayLabels[schedule.day] || schedule.day} • ${className}` : `${dayLabels[schedule.day] || schedule.day}`,
                 description: `${schedule.start_time} - ${schedule.end_time}`,
                 metadata: { day: schedule.day, classId: schedule.class_id },
                 relevance,
@@ -341,6 +344,8 @@ export const getSearchSuggestions = async (
         .from('students')
         .select('name')
         .eq('user_id', userId)
+        .eq('status', 'active')
+        .is('deleted_at', null)
         .ilike('name', `%${partialQuery}%`)
         .limit(5);
 
@@ -351,6 +356,7 @@ export const getSearchSuggestions = async (
         .from('classes')
         .select('name')
         .eq('user_id', userId)
+        .is('deleted_at', null)
         .ilike('name', `%${partialQuery}%`)
         .limit(3);
 
@@ -361,6 +367,7 @@ export const getSearchSuggestions = async (
         .from('schedules')
         .select('subject')
         .eq('user_id', userId)
+        .is('deleted_at', null)
         .ilike('subject', `%${partialQuery}%`)
         .limit(3);
 

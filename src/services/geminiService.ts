@@ -125,6 +125,26 @@ function parseRetryAfter(header: string | null | undefined): number {
   return 0;
 }
 
+function extractErrorDetail(text: string): string {
+  try {
+    const jsonErr = JSON.parse(text);
+    if (jsonErr && typeof jsonErr === 'object') {
+      if (typeof jsonErr.error === 'string' && jsonErr.error.length > 0) {
+        return jsonErr.error;
+      }
+      if (jsonErr.error && typeof jsonErr.error === 'object' && typeof jsonErr.error.message === 'string') {
+        return jsonErr.error.message;
+      }
+      if (typeof jsonErr.message === 'string' && jsonErr.message.length > 0) {
+        return jsonErr.message;
+      }
+    }
+  } catch {
+    // ignore json parse error
+  }
+  return text;
+}
+
 // ─── Main Entry Point ─────────────────────────────────────────────
 
 /**
@@ -320,15 +340,7 @@ export class GeminiProvider implements AiProvider {
           throw new GeminiRateLimitError(`Rate limit exceeded: Gemini API 429`, retryAfterMs);
         }
 
-        let parsedDetail = text;
-        try {
-          const jsonErr = JSON.parse(text);
-          if (jsonErr && typeof jsonErr === 'object') {
-            parsedDetail = jsonErr.error || jsonErr.message || text;
-          }
-        } catch {
-          // ignore json parse error
-        }
+        const parsedDetail = extractErrorDetail(text);
 
         if (status >= 500) {
           throw new Error(`Gemini server error ${status}: ${parsedDetail}`);
@@ -418,8 +430,9 @@ export async function generateGeminiJson<T>(
     setCachedResponse(prompt, parsed, cacheCategory, `json:${taskType}`);
     return parsed;
   } catch (e: unknown) {
-    logger.error('[AI] JSON Parse Error. Content was:', e instanceof Error ? e : 'GeminiJSON', {
-      ...(taskType === 'modul-ajar' ? { contentLength: content.length } : { contentPreview: content.substring(0, 500) }),
+    logger.error('[AI] JSON Parse Error', e instanceof Error ? e : 'GeminiJSON', {
+      taskType,
+      contentLength: content.length,
     });
     throw new Error('Respon AI tidak valid (JSON corrupt). Silakan coba lagi.');
   }
@@ -438,12 +451,10 @@ export function getAssistantContent(response: GeminiResponse): string {
 
 
 /**
- * Build a simple cache key from messages array.
+ * Build a collision-free cache key from the full messages array.
  */
 function buildCacheKeyForMessages(messages: GeminiMessage[]): string {
-  return messages
-    .map(m => `${m.role}:${(m.content || '').substring(0, 200)}`)
-    .join('||');
+  return JSON.stringify(messages.map((m) => [m.role, m.content || '']));
 }
 
 /**

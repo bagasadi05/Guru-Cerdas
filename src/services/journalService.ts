@@ -8,6 +8,11 @@ import type {
     TeachingJournalRekap,
 } from '../types/teachingJournal';
 
+const hasOfflineQueuedMarker = (payload: unknown): boolean => {
+    if (!payload || typeof payload !== 'object') return false;
+    const rec = payload as Record<string, unknown>;
+    return rec.offline === true && rec.queued === true;
+};
 
 // ---------------------------------------------------------------------------
 // Queries
@@ -95,15 +100,15 @@ const create = async (
         .select('*')
         .single();
 
-    if (wasLastResponseQueued()) {
+    if (error) throw error;
+
+    if (hasOfflineQueuedMarker(data) || (!data && wasLastResponseQueued())) {
         return {
             ...fullPayload,
             id: 'offline-queued-id',
             isOfflineQueued: true
-        } as any;
+        } as unknown as TeachingJournal;
     }
-
-    if (error) throw error;
 
     return data as TeachingJournal;
 };
@@ -128,16 +133,16 @@ const update = async (
         .select('*')
         .single();
 
-    if (wasLastResponseQueued()) {
+    if (error) throw error;
+
+    if (hasOfflineQueuedMarker(data) || (!data && wasLastResponseQueued())) {
         return {
             ...payload,
             id,
             user_id: userData.user.id,
             isOfflineQueued: true
-        } as any;
+        } as unknown as TeachingJournal;
     }
-
-    if (error) throw error;
 
     return data as TeachingJournal;
 };

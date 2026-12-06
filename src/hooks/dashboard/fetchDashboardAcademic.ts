@@ -29,7 +29,8 @@ export const fetchDashboardAcademic = async (
             .is('deleted_at', null),
         supabase
             .from('student_achievements')
-            .select('*'),
+            .select('*')
+            .is('deleted_at', null),
     ]);
 
     const errors = [academicRecordsRes.error, violationsRes.error, achievementsRes.error].filter(Boolean);

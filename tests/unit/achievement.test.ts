@@ -28,6 +28,7 @@ vi.mock('../../src/services/supabase', () => {
     update: vi.fn().mockReturnThis(),
     delete: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     single: vi.fn().mockImplementation(() => Promise.resolve({ data: mockAchievement, error: null }))
   };

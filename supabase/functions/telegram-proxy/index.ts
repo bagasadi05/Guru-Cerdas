@@ -5,6 +5,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const TELEGRAM_BASE_URL = "https://api.telegram.org";
+const TELEGRAM_TIMEOUT_MS = 10_000;
+const MAX_MESSAGE_LENGTH = 4096;
+const CHAT_ID_PATTERN = /^-?\d{1,20}$/;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -99,12 +102,19 @@ Deno.serve(async (req: Request) => {
 
   try {
     if (action === "send") {
-      const chatId = String(body.chatId || "");
-      const message = String(body.message || "");
+      const chatId = typeof body.chatId === "string" ? body.chatId.trim() : "";
+      const message = typeof body.message === "string" ? body.message : "";
 
-      if (!chatId || !message) {
+      if (!chatId || !CHAT_ID_PATTERN.test(chatId)) {
         return new Response(
-          JSON.stringify({ error: "chatId dan message wajib diisi" }),
+          JSON.stringify({ error: "Format chatId tidak valid" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+
+      if (!message || message.length > MAX_MESSAGE_LENGTH) {
+        return new Response(
+          JSON.stringify({ error: `message wajib diisi dan maksimal ${MAX_MESSAGE_LENGTH} karakter` }),
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );
       }
@@ -117,6 +127,7 @@ Deno.serve(async (req: Request) => {
           text: message,
           parse_mode: "Markdown",
         }),
+        signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
       });
 
       const data = await resp.json();
@@ -129,7 +140,9 @@ Deno.serve(async (req: Request) => {
 
     if (action === "getMe") {
       // Verifikasi token bot valid
-      const resp = await fetch(`${TELEGRAM_BASE_URL}/bot${botToken}/getMe`);
+      const resp = await fetch(`${TELEGRAM_BASE_URL}/bot${botToken}/getMe`, {
+        signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
+      });
       const data = await resp.json();
       return new Response(JSON.stringify(data), {
         status: resp.status,
@@ -144,7 +157,7 @@ Deno.serve(async (req: Request) => {
   } catch (err) {
     console.error("telegram-proxy error:", err);
     return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : "Internal server error" }),
+      JSON.stringify({ error: "Failed to reach Telegram" }),
       { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }

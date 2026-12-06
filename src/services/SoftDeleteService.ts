@@ -46,6 +46,7 @@ interface SoftDeleteQuery extends PromiseLike<QueryResult> {
     select(columns: string): SoftDeleteQuery;
     eq(column: string, value: unknown): SoftDeleteQuery;
     in(column: string, values: unknown[]): SoftDeleteQuery;
+    is(column: string, value: unknown): SoftDeleteQuery;
     not(column: string, operator: unknown, value: unknown): SoftDeleteQuery;
     order(column: string, options: { ascending: boolean }): SoftDeleteQuery;
     lt(column: string, value: string): SoftDeleteQuery;
@@ -54,30 +55,43 @@ interface SoftDeleteQuery extends PromiseLike<QueryResult> {
 const tableQuery = (entity: SoftDeleteEntity): SoftDeleteQuery =>
     supabase.from(entity as keyof Database['public']['Tables']) as unknown as SoftDeleteQuery;
 
+const STUDENT_CHILD_ENTITIES: readonly SoftDeleteEntity[] = [
+    'attendance',
+    'academic_records',
+    'violations',
+    'quiz_points',
+    'student_achievements',
+    'reports',
+    'attitude_records',
+];
+
 async function cascadeStudentSoftDelete(studentIds: string[], deletedAt: string): Promise<void> {
     if (studentIds.length === 0) return;
-    await Promise.allSettled([
-        tableQuery('attendance').update({ deleted_at: deletedAt }).in('student_id', studentIds),
-        tableQuery('academic_records').update({ deleted_at: deletedAt }).in('student_id', studentIds),
-        tableQuery('violations').update({ deleted_at: deletedAt }).in('student_id', studentIds),
-        tableQuery('quiz_points').update({ deleted_at: deletedAt }).in('student_id', studentIds),
-        tableQuery('student_achievements').update({ deleted_at: deletedAt }).in('student_id', studentIds),
-        tableQuery('reports').update({ deleted_at: deletedAt }).in('student_id', studentIds),
-        tableQuery('attitude_records').update({ deleted_at: deletedAt }).in('student_id', studentIds),
-    ]);
+    // Only stamp deleted_at on active child rows (deleted_at IS NULL) so previously
+    // soft-deleted child records retain their original deleted_at and won't be
+    // resurrected if the student is later restored.
+    await Promise.allSettled(
+        STUDENT_CHILD_ENTITIES.map((childEntity) =>
+            tableQuery(childEntity)
+                .update({ deleted_at: deletedAt })
+                .in('student_id', studentIds)
+                .is('deleted_at', null)
+        )
+    );
 }
 
-async function cascadeStudentRestore(studentIds: string[]): Promise<void> {
-    if (studentIds.length === 0) return;
-    await Promise.allSettled([
-        tableQuery('attendance').update({ deleted_at: null }).in('student_id', studentIds),
-        tableQuery('academic_records').update({ deleted_at: null }).in('student_id', studentIds),
-        tableQuery('violations').update({ deleted_at: null }).in('student_id', studentIds),
-        tableQuery('quiz_points').update({ deleted_at: null }).in('student_id', studentIds),
-        tableQuery('student_achievements').update({ deleted_at: null }).in('student_id', studentIds),
-        tableQuery('reports').update({ deleted_at: null }).in('student_id', studentIds),
-        tableQuery('attitude_records').update({ deleted_at: null }).in('student_id', studentIds),
-    ]);
+async function cascadeStudentRestore(studentIds: string[], deletedAt: string | null): Promise<void> {
+    if (studentIds.length === 0 || !deletedAt) return;
+    // Only restore child records whose deleted_at matches the student's deleted_at
+    // timestamp so independently deleted child records stay deleted.
+    await Promise.allSettled(
+        STUDENT_CHILD_ENTITIES.map((childEntity) =>
+            tableQuery(childEntity)
+                .update({ deleted_at: null })
+                .in('student_id', studentIds)
+                .eq('deleted_at', deletedAt)
+        )
+    );
 }
 
 /**
@@ -146,6 +160,14 @@ export async function restore(
     id: string
 ): Promise<RestoreResult> {
     try {
+        let studentDeletedAt: string | null = null;
+        if (entity === 'students') {
+            const { data: studentRows } = await tableQuery('students')
+                .select('deleted_at')
+                .eq(ENTITY_KEY_COLUMN.students, id);
+            studentDeletedAt = (studentRows?.[0]?.deleted_at as string | null) ?? null;
+        }
+
         const { error } = await tableQuery(entity)
             .update({ deleted_at: null })
             .eq(ENTITY_KEY_COLUMN[entity], id);
@@ -153,7 +175,7 @@ export async function restore(
         if (error) throw error;
 
         if (entity === 'students') {
-            await cascadeStudentRestore([id]);
+            await cascadeStudentRestore([id], studentDeletedAt);
         }
 
         return { success: true };
@@ -173,14 +195,34 @@ export async function restoreBulk(
     ids: string[]
 ): Promise<RestoreResult> {
     try {
+        const studentDeletedGroups = new Map<string, string[]>();
+        if (entity === 'students' && ids.length > 0) {
+            const { data: studentRows } = await tableQuery('students')
+                .select('id, deleted_at')
+                .in(ENTITY_KEY_COLUMN.students, ids);
+            for (const row of studentRows || []) {
+                const rowId = row.id as string | undefined;
+                const rowDeletedAt = row.deleted_at as string | null | undefined;
+                if (rowId && rowDeletedAt) {
+                    const group = studentDeletedGroups.get(rowDeletedAt) || [];
+                    group.push(rowId);
+                    studentDeletedGroups.set(rowDeletedAt, group);
+                }
+            }
+        }
+
         const { error } = await tableQuery(entity)
             .update({ deleted_at: null })
             .in(ENTITY_KEY_COLUMN[entity], ids);
 
         if (error) throw error;
 
-        if (entity === 'students') {
-            await cascadeStudentRestore(ids);
+        if (entity === 'students' && studentDeletedGroups.size > 0) {
+            await Promise.all(
+                Array.from(studentDeletedGroups.entries()).map(([deletedAt, groupIds]) =>
+                    cascadeStudentRestore(groupIds, deletedAt)
+                )
+            );
         }
 
         return { success: true };

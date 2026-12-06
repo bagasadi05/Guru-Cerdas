@@ -16,6 +16,12 @@ import { logger } from '../services/logger';
  * Maps each synced Supabase table to the TanStack Query key prefixes that depend on it.
  * Combines centralized `queryKeys` factory roots with feature-specific query key prefixes.
  */
+const DASHBOARD_CORE_KEY = [...queryKeys.dashboard.all, 'core'] as const;
+const DASHBOARD_AGENDA_KEY = [...queryKeys.dashboard.all, 'agenda'] as const;
+const DASHBOARD_ATTENDANCE_KEY = [...queryKeys.dashboard.all, 'attendance'] as const;
+const DASHBOARD_ACADEMIC_KEY = [...queryKeys.dashboard.all, 'academic'] as const;
+const DASHBOARD_COMMUNICATIONS_KEY = [...queryKeys.dashboard.all, 'communications'] as const;
+
 const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
     students: [
         queryKeys.students.all,
@@ -26,7 +32,7 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         ['studentStats'],
         ['studentDetails'],
         ['classStudentCounts'],
-        queryKeys.dashboard.all,
+        DASHBOARD_CORE_KEY,
         ['dashboard_data'],
         ['analyticsData'],
     ],
@@ -35,7 +41,7 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         ['classStudentCounts'],
         ['analytics_allowed_classes'],
         ['class_comparison'],
-        queryKeys.dashboard.all,
+        DASHBOARD_CORE_KEY,
         ['dashboard_data'],
         ['analyticsData'],
     ],
@@ -48,7 +54,8 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         ['attendance-stats-yesterday'],
         ['class-analytics-rpc-attendance'],
         ['class-analytics-fallback-attendance'],
-        queryKeys.dashboard.all,
+        DASHBOARD_ATTENDANCE_KEY,
+        queryKeys.dashboard.attendanceWidget(),
         ['dashboardData'],
         ['analyticsData'],
     ],
@@ -57,18 +64,18 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         ['schedule'],
         ['scheduleForICS'],
         ['scheduleWithClasses'],
-        queryKeys.dashboard.all,
+        DASHBOARD_AGENDA_KEY,
     ],
     ph_schedules: [
         ['ph-schedules'],
         ['ph-report-preview'],
         ['dashboard-ph-schedules'],
         ['today-ph-schedules'],
-        queryKeys.dashboard.all,
+        DASHBOARD_AGENDA_KEY,
     ],
     tasks: [
         queryKeys.tasks.all,
-        queryKeys.dashboard.all,
+        DASHBOARD_AGENDA_KEY,
     ],
     academic_records: [
         queryKeys.academicRecords.all,
@@ -79,7 +86,7 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         ['studentDetails'],
         ['studentStats'],
         ['ph-academic-records'],
-        queryKeys.dashboard.all,
+        DASHBOARD_ACADEMIC_KEY,
         ['analyticsData'],
     ],
     violations: [
@@ -87,7 +94,7 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         ['existingViolations'],
         ['studentDetails'],
         ['studentStats'],
-        queryKeys.dashboard.all,
+        DASHBOARD_ACADEMIC_KEY,
         ['analyticsData'],
     ],
     quiz_points: [
@@ -96,13 +103,13 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         ['studentQuizzes'],
         ['studentDetails'],
         ['studentStats'],
-        queryKeys.dashboard.all,
+        DASHBOARD_ACADEMIC_KEY,
     ],
     attitude_records: [
         ['existingAttitudeRecords'],
         ['studentDetails'],
         ['studentStats'],
-        queryKeys.dashboard.all,
+        DASHBOARD_ACADEMIC_KEY,
     ],
     reports: [
         queryKeys.reports.all,
@@ -113,11 +120,11 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         queryKeys.achievements.all,
         ['studentDetails'],
         ['studentStats'],
-        queryKeys.dashboard.all,
+        DASHBOARD_ACADEMIC_KEY,
     ],
     teaching_journals: [
         queryKeys.teachingJournals.all,
-        queryKeys.dashboard.all,
+        DASHBOARD_AGENDA_KEY,
     ],
     communications: [
         queryKeys.communications.all,
@@ -125,7 +132,7 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         ['studentCommsUnreadCount'],
         ['parentMessages'],
         ['portalData'],
-        queryKeys.dashboard.all,
+        DASHBOARD_COMMUNICATIONS_KEY,
     ],
     extracurriculars: [
         ['extracurriculars'],
@@ -169,7 +176,8 @@ const TABLE_INVALIDATION_KEYS: Readonly<Record<string, readonly QueryKey[]>> = {
         ['teacher-assignments-ph'],
         ['attendanceAssignments'],
         queryKeys.classes.all,
-        queryKeys.dashboard.all,
+        DASHBOARD_CORE_KEY,
+        DASHBOARD_AGENDA_KEY,
     ],
     user_settings: [
         queryKeys.user.all,

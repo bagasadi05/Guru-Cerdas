@@ -24,8 +24,8 @@ export const useParentMessageNotifications = () => {
         if ('Notification' in window && Notification.permission === 'granted') {
             const notification = new Notification(title, {
                 body,
-                icon: '/icons/icon-192x192.png',
-                badge: '/icons/icon-72x72.png',
+                icon: '/pwa-192x192.png',
+                badge: '/pwa-192x192.png',
                 tag: 'parent-message',
                 requireInteraction: false,
             });
@@ -113,7 +113,7 @@ export const useParentMessageNotifications = () => {
                         queryClient.invalidateQueries({ queryKey: ['studentDetails'] });
                         queryClient.invalidateQueries({ queryKey: ['studentComms'] });
                         queryClient.invalidateQueries({ queryKey: ['studentCommsUnreadCount'] });
-                        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
+                        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.communications(user.id) });
                         queryClient.invalidateQueries({ queryKey: ['parentMessages', user.id] });
                     }
                 }

@@ -6,7 +6,7 @@
  */
 
 import { supabase } from './supabase';
-import { restore, restoreBulk, SoftDeleteEntity } from './SoftDeleteService';
+import { ENTITY_KEY_COLUMN, restore, restoreBulk, SoftDeleteEntity } from './SoftDeleteService';
 import { logger } from './logger';
 
 export type ActionType = 'create' | 'update' | 'delete' | 'bulk_delete';
@@ -264,6 +264,8 @@ export async function undo(actionId: string, currentUserId?: string): Promise<{ 
 
     // Perform the undo based on action type
     try {
+        const keyColumn = ENTITY_KEY_COLUMN[action.entity] || 'id';
+
         switch (action.actionType) {
             case 'delete':
             case 'bulk_delete':
@@ -288,10 +290,16 @@ export async function undo(actionId: string, currentUserId?: string): Promise<{ 
                         const id = action.entityIds[i];
                         const prevState = action.previousState[i];
                         if (prevState) {
-                            await (supabase
+                            const { error } = await (supabase
                                 .from(action.entity as any) as any)
                                 .update(prevState as never)
-                                .eq('id', id);
+                                .eq(keyColumn, id);
+                            if (error) {
+                                return {
+                                    success: false,
+                                    error: error.message || 'Gagal mengembalikan data sebelumnya',
+                                };
+                            }
                         }
                     }
                 }
@@ -300,23 +308,32 @@ export async function undo(actionId: string, currentUserId?: string): Promise<{ 
             case 'create':
                 // Delete created items (soft delete)
                 for (const id of action.entityIds) {
-                    await (supabase
+                    const { error } = await (supabase
                         .from(action.entity as any) as any)
                         .update({ deleted_at: new Date().toISOString() } as never)
-                        .eq('id', id);
+                        .eq(keyColumn, id);
+                    if (error) {
+                        return {
+                            success: false,
+                            error: error.message || 'Gagal membatalkan pembuatan data',
+                        };
+                    }
                 }
                 break;
         }
 
-        // Mark action as undone
+        // Mark action as undone only after all DB rollback operations succeed
         action.undone = true;
         recentActions.set(actionId, action);
 
         // Update database (can_undo = false means undone)
-        await supabase
+        const { error: historyError } = await supabase
             .from('action_history')
             .update({ can_undo: false })
             .eq('id', actionId);
+        if (historyError) {
+            logger.warn('Failed to update action_history can_undo flag', 'UndoManager', historyError);
+        }
 
         return { success: true };
     } catch (error) {

@@ -256,17 +256,21 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       <UploadProgressIndicator />
 
       {/* Tutorial Picker Modal — lazy, only loaded when user opens it */}
-      <Suspense fallback={null}>
-        <TutorialPicker
-          isOpen={isTutorialOpen}
-          onClose={() => setIsTutorialOpen(false)}
-        />
-      </Suspense>
+      {isTutorialOpen && (
+        <Suspense fallback={null}>
+          <TutorialPicker
+            isOpen={isTutorialOpen}
+            onClose={() => setIsTutorialOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Onboarding Tour Overlay — lazy, only loaded for tour */}
-      <Suspense fallback={null}>
-        <OnboardingTour isOpen={showTour} onComplete={endTour} />
-      </Suspense>
+      {showTour && (
+        <Suspense fallback={null}>
+          <OnboardingTour isOpen={showTour} onComplete={endTour} />
+        </Suspense>
+      )}
     </div>
   );
 };

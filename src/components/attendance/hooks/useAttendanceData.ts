@@ -78,7 +78,7 @@ export const useAttendanceData = ({
             return (data || []) as unknown as StudentRow[];
         },
         enabled: !!selectedClass && !!user,
-        staleTime: 0,
+        staleTime: 60 * 1000,
     });
 
     const { data: existingAttendance, isSuccess: hasLoadedAttendance } = useQuery({

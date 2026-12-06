@@ -76,7 +76,9 @@ function parseRetryAfterSeconds(header: string | null | undefined): number {
 
 function getRequestId(req: ExtendedRequest): string {
   const headerId = req.headers['x-request-id'];
-  if (typeof headerId === 'string' && headerId.length > 0) return headerId;
+  if (typeof headerId === 'string' && /^[a-zA-Z0-9._-]{1,64}$/.test(headerId)) {
+    return headerId;
+  }
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
     return crypto.randomUUID();
   }
@@ -94,9 +96,9 @@ function isBodyValid(body: any): body is {
   budgetProfile?: AiBudgetProfile;
   meetings?: number;
   contents: { parts: unknown[] }[];
-  systemInstruction?: unknown;
+  systemInstruction?: { parts: unknown[] };
   generationConfig?: unknown;
-  safetySettings?: unknown;
+  safetySettings?: unknown[];
 } {
   if (!body || typeof body !== 'object' || !validBudget(body)) return false;
   if (!isModelAllowed(body.model)) return false;
@@ -104,6 +106,25 @@ function isBodyValid(body: any): body is {
   for (const item of body.contents) {
     if (!item || typeof item !== 'object') return false;
     if (!Array.isArray((item as { parts?: unknown }).parts) || ((item as { parts: unknown[] }).parts.length === 0)) return false;
+  }
+  if (body.systemInstruction !== undefined) {
+    if (
+      !body.systemInstruction ||
+      typeof body.systemInstruction !== 'object' ||
+      !Array.isArray(body.systemInstruction.parts) ||
+      body.systemInstruction.parts.length === 0
+    ) {
+      return false;
+    }
+  }
+  if (body.safetySettings !== undefined) {
+    if (
+      !Array.isArray(body.safetySettings) ||
+      body.safetySettings.length > 10 ||
+      body.safetySettings.some((item: unknown) => !item || typeof item !== 'object' || Array.isArray(item))
+    ) {
+      return false;
+    }
   }
   try {
     if (JSON.stringify(body).length > MAX_BODY_BYTES) return false;
@@ -116,18 +137,49 @@ function isBodyValid(body: any): body is {
 export default async function handler(req: ExtendedRequest, res: ExtendedResponse): Promise<void> {
   const requestId = getRequestId(req);
   res.setHeader('X-Request-Id', requestId);
-  res.setHeader('X-AI-Fallback-Available', (process.env.GROQ_API_KEY || process.env.VITE_GROQ_API_KEY) ? 'true' : 'false');
 
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;
   }
 
-  // Security: Authentication check
+  // Security 1: Origin allowlist before auth or body serialization
+  if (!isOriginAllowed(req, process.env.GEMINI_ALLOWED_ORIGIN)) {
+    res.status(403).json({ error: 'Origin not allowed', requestId });
+    return;
+  }
+
+  // Security 2: Pre-auth IP rate limit to protect Supabase Auth from unauthenticated floods
+  const ipRateLimit = await checkRateLimit(req);
+  if (!ipRateLimit.allowed) {
+    const retryAfterSeconds = Math.ceil(ipRateLimit.retryAfterMs / 1000);
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    res.status(429).json({ error: 'Rate limit exceeded', requestId });
+    return;
+  }
+
+  // Security 3: Authentication check
   const auth = await authenticateRequest(req);
   if (!auth.authorized) {
-    res.status(401).json({ error: auth.error || 'Unauthorized', requestId });
+    res.status(auth.statusCode || 401).json({ error: auth.error || 'Unauthorized', requestId });
     return;
+  }
+
+  // Only expose fallback availability to authenticated callers
+  res.setHeader(
+    'X-AI-Fallback-Available',
+    (process.env.GROQ_API_KEY || process.env.VITE_GROQ_API_KEY) ? 'true' : 'false'
+  );
+
+  // Security 4: Per-user rate limit (prevents IP rotation bypass)
+  if (auth.userId) {
+    const userRateLimit = await checkRateLimit(req, auth.userId);
+    if (!userRateLimit.allowed) {
+      const retryAfterSeconds = Math.ceil(userRateLimit.retryAfterMs / 1000);
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      res.status(429).json({ error: 'Rate limit exceeded', requestId });
+      return;
+    }
   }
 
   const body = req.body || {};
@@ -138,20 +190,6 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
 
   if (getKeys().length === 0) {
     res.status(500).json({ error: 'GEMINI_API_KEY is not configured' });
-    return;
-  }
-
-  if (!isOriginAllowed(req, process.env.GEMINI_ALLOWED_ORIGIN)) {
-    res.status(403).json({ error: 'Origin not allowed', requestId });
-    return;
-  }
-
-  const rateLimit = await checkRateLimit(req, auth.userId);
-
-  if (!rateLimit.allowed) {
-    const retryAfterSeconds = Math.ceil(rateLimit.retryAfterMs / 1000);
-    res.setHeader('Retry-After', String(retryAfterSeconds));
-    res.status(429).json({ error: 'Rate limit exceeded', requestId });
     return;
   }
 
@@ -177,10 +215,13 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
   const abort = upstreamAbort(req, res);
   try {
     const upstream = await fetch(
-      `${GEMINI_BASE_URL}/${body.model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `${GEMINI_BASE_URL}/${body.model}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         body: JSON.stringify(payload),
         signal: abort.signal,
       }

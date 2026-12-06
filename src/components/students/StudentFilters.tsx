@@ -38,13 +38,13 @@ export const StudentFilters: React.FC<StudentFiltersProps> = ({
           placeholder="Cari siswa, NIS, atau kode..."
           value={searchTerm}
           onChange={(e) => onSearchChange(e.target.value)}
-          className="pl-10 pr-9 h-10 sm:h-11 text-xs sm:text-sm w-full shadow-2xs border-slate-200/80 dark:border-white/10 focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 text-slate-800 dark:text-white placeholder:text-slate-400 transition-colors sm:transition-all motion-reduce:transition-none"
+          className="pl-10 pr-11 h-11 text-xs sm:text-sm w-full shadow-2xs border-slate-200/80 dark:border-white/10 focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 text-slate-800 dark:text-white placeholder:text-slate-400 transition-colors sm:transition-all motion-reduce:transition-none"
         />
         {searchTerm && (
           <button
             type="button"
             onClick={() => onSearchChange('')}
-            className="absolute inset-y-0 right-0 w-10 sm:w-11 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors"
+            className="absolute inset-y-0 right-0 min-h-[44px] min-w-[44px] w-11 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors"
             title="Hapus pencarian"
             aria-label="Hapus kata kunci pencarian"
           >
@@ -56,12 +56,12 @@ export const StudentFilters: React.FC<StudentFiltersProps> = ({
       {/* Filter Controls Row */}
       <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 md:justify-end">
         {/* View Mode Toggle */}
-        <div className="flex items-center bg-slate-100/90 dark:bg-slate-800/80 rounded-xl p-1 border border-slate-200/80 dark:border-white/10 shrink-0 h-10 sm:h-11">
+        <div className="flex items-center bg-slate-100/90 dark:bg-slate-800/80 rounded-xl p-0.5 sm:p-1 border border-slate-200/80 dark:border-white/10 shrink-0 min-h-[44px]">
           <button
             type="button"
             onClick={() => onViewModeChange('grid')}
             aria-pressed={viewMode === 'grid'}
-            className={`min-h-[32px] sm:min-h-[36px] min-w-[32px] sm:min-w-[36px] px-2 sm:px-2.5 rounded-lg flex items-center justify-center cursor-pointer transition-colors sm:transition-all motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-emerald-600 dark:focus-visible:outline-emerald-400 ${
+            className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] px-2 sm:px-2.5 rounded-lg flex items-center justify-center cursor-pointer transition-colors sm:transition-all motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-emerald-600 dark:focus-visible:outline-emerald-400 ${
               viewMode === 'grid'
                 ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs font-bold'
                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
@@ -75,7 +75,7 @@ export const StudentFilters: React.FC<StudentFiltersProps> = ({
             type="button"
             onClick={() => onViewModeChange('list')}
             aria-pressed={viewMode === 'list'}
-            className={`min-h-[32px] sm:min-h-[36px] min-w-[32px] sm:min-w-[36px] px-2 sm:px-2.5 rounded-lg flex items-center justify-center cursor-pointer transition-colors sm:transition-all motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-emerald-600 dark:focus-visible:outline-emerald-400 ${
+            className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] px-2 sm:px-2.5 rounded-lg flex items-center justify-center cursor-pointer transition-colors sm:transition-all motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-emerald-600 dark:focus-visible:outline-emerald-400 ${
               viewMode === 'list'
                 ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs font-bold'
                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
@@ -128,7 +128,7 @@ export const StudentFilters: React.FC<StudentFiltersProps> = ({
               onGenderFilterChange('all');
               onAccessCodeFilterChange('all');
             }}
-            className="h-10 sm:h-11 px-2.5 sm:px-3 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-100/70 dark:hover:bg-rose-950/40 rounded-xl border border-rose-200/80 dark:border-rose-800/50 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 motion-reduce:transform-none"
+            className="min-h-[44px] min-w-[44px] h-11 px-2.5 sm:px-3 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-100/70 dark:hover:bg-rose-950/40 rounded-xl border border-rose-200/80 dark:border-rose-800/50 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 motion-reduce:transform-none"
             title="Reset semua filter"
             aria-label="Reset semua filter"
           >

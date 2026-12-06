@@ -24,6 +24,7 @@ vi.mock('../../src/services/supabase', () => {
                 return chain;
             }),
             select: vi.fn(() => chain),
+            is: vi.fn(() => chain),
             insert: vi.fn(() => Promise.resolve({ data: null, error: null })),
             not: vi.fn(() => chain),
             order: vi.fn(() => chain),

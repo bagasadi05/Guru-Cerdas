@@ -7,6 +7,8 @@ export interface AuthResult {
   error?: string;
 }
 
+const AUTH_TIMEOUT_MS = 5_000;
+
 /**
  * Verifies Supabase Auth JWT token from Authorization header (Bearer <token>).
  * Communicates with Supabase Auth API /auth/v1/user to validate user identity.
@@ -37,7 +39,7 @@ export async function authenticateRequest(
     if (isDev && allowDevWithoutAuth) {
       return { authorized: true, userId: 'dev-bypass-local' };
     }
-    return { authorized: false, error: 'Unauthorized: Missing Authorization header' };
+    return { authorized: false, statusCode: 401, error: 'Unauthorized: Missing Authorization header' };
   }
 
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
@@ -48,7 +50,11 @@ export async function authenticateRequest(
     if (isDev && allowDevWithoutAuth) {
       return { authorized: true, userId: 'dev-bypass-no-env' };
     }
-    return { authorized: false, error: 'Internal Server Error: Supabase credentials not configured' };
+    return {
+      authorized: false,
+      statusCode: 500,
+      error: 'Internal Server Error: Supabase credentials not configured',
+    };
   }
 
   try {
@@ -57,16 +63,22 @@ export async function authenticateRequest(
         Authorization: `Bearer ${token}`,
         apikey: supabaseAnonKey,
       },
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
     });
 
     if (!res.ok) {
-      return { authorized: false, error: 'Unauthorized: Invalid or expired session token' };
+      return { authorized: false, statusCode: 401, error: 'Unauthorized: Invalid or expired session token' };
     }
 
     const user = (await res.json()) as { id?: string };
     return { authorized: true, userId: user.id };
-  } catch (err: any) {
-    return { authorized: false, error: `Authentication service error: ${err?.message || 'network error'}` };
+  } catch (err: unknown) {
+    console.error('Authentication service error:', err);
+    return {
+      authorized: false,
+      statusCode: 503,
+      error: 'Authentication service unavailable',
+    };
   }
 }
 
@@ -77,7 +89,7 @@ export async function authenticateRequest(
 export async function authenticateAdminRequest(req: IncomingMessage): Promise<AuthResult> {
   const auth = await authenticateRequest(req, { allowDevWithoutAuth: false });
   if (!auth.authorized) {
-    return { ...auth, statusCode: 401 };
+    return { ...auth, statusCode: auth.statusCode ?? 401 };
   }
 
   if (!auth.userId) {
@@ -102,6 +114,7 @@ export async function authenticateAdminRequest(req: IncomingMessage): Promise<Au
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ p_user_id: auth.userId }),
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -115,11 +128,11 @@ export async function authenticateAdminRequest(req: IncomingMessage): Promise<Au
 
     return { authorized: true, userId: auth.userId };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'network error';
+    console.error('Authorization service error:', err);
     return {
       authorized: false,
-      statusCode: 500,
-      error: `Authorization service error: ${message}`,
+      statusCode: 503,
+      error: 'Authorization service unavailable',
     };
   }
 }

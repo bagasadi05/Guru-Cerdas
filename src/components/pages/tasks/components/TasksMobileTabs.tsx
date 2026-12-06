@@ -26,16 +26,24 @@ export const TasksMobileTabs: React.FC<TasksMobileTabsProps> = ({
 }) => {
     return (
         <div className="lg:hidden">
-            <div className="flex rounded-xl bg-slate-200/50 dark:bg-slate-800/50 p-1 mb-4">
+            <div
+                role="tablist"
+                aria-label="Status tugas"
+                className="flex rounded-xl bg-slate-200/50 dark:bg-slate-800/50 p-1 mb-4"
+            >
                 {statusOrder.map((statusKey) => {
                     const config = statusConfig[statusKey];
                     const count = tasksByStatus[statusKey].length;
                     return (
                         <button
                             type="button"
+                            role="tab"
+                            id={`mobile-task-tab-${statusKey}`}
+                            aria-selected={mobileActiveTab === statusKey}
+                            aria-controls={`mobile-task-panel-${statusKey}`}
                             key={statusKey}
                             onClick={() => onSelectTab(statusKey)}
-                            className={`flex-1 flex flex-col items-center gap-1 py-2 px-1 rounded-lg text-sm font-medium transition-all cursor-pointer active:scale-95 duration-150 ${
+                            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-lg text-sm font-medium transition-all cursor-pointer active:scale-95 duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                                 mobileActiveTab === statusKey
                                     ? `${config.bgColor} ${config.color} shadow-sm border ${
                                           statusKey === 'todo'
@@ -62,7 +70,12 @@ export const TasksMobileTabs: React.FC<TasksMobileTabsProps> = ({
             </div>
 
             {/* Mobile Task List */}
-            <div className="space-y-3">
+            <div
+                role="tabpanel"
+                id={`mobile-task-panel-${mobileActiveTab}`}
+                aria-labelledby={`mobile-task-tab-${mobileActiveTab}`}
+                className="space-y-3"
+            >
                 {tasksByStatus[mobileActiveTab].length === 0 ? (
                     <div className="text-center py-12 bg-slate-100/50 dark:bg-slate-800/30 rounded-2xl border border-dashed border-slate-300/50 dark:border-slate-700/50">
                         <div className={`w-12 h-12 mx-auto rounded-xl ${statusConfig[mobileActiveTab].bgColor} flex items-center justify-center ${statusConfig[mobileActiveTab].color} mb-3`}>
@@ -72,7 +85,7 @@ export const TasksMobileTabs: React.FC<TasksMobileTabsProps> = ({
                         <button
                             type="button"
                             onClick={() => onAddTask(mobileActiveTab)}
-                            className="text-sm text-brand-600 dark:text-brand-400 hover:text-brand-500 dark:hover:text-brand-300 font-medium cursor-pointer active:scale-95 duration-150"
+                            className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-xl text-sm text-brand-600 dark:text-brand-400 hover:text-brand-500 dark:hover:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-950/30 font-medium cursor-pointer active:scale-95 duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                         >
                             + Tambah tugas
                         </button>

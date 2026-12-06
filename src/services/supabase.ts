@@ -22,8 +22,21 @@ export const isOfflineQueuedResponse = (response: unknown): boolean => {
   if (response instanceof Response) {
     return response.headers.get(OFFLINE_QUEUED_HEADER) === 'true';
   }
+  if (Array.isArray(response)) {
+    return (
+      response.length > 0 &&
+      response.every(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>).offline === true &&
+          (item as Record<string, unknown>).queued === true
+      )
+    );
+  }
   if (typeof response === 'object') {
-    return (response as any).offline === true && (response as any).queued === true;
+    const rec = response as Record<string, unknown>;
+    return rec.offline === true && rec.queued === true;
   }
   return false;
 };
@@ -229,6 +242,11 @@ const resilientSupabaseFetch = async (input: RequestInfo | URL, init?: RequestIn
     if (url.includes('/auth/v1/token') && url.includes('grant_type=refresh_token') && response.status === 400) {
       clearStaleAuthTokens();
     }
+    // Clear stale global offline-queued marker whenever a real network response arrives
+    // so subsequent mutations/errors cannot be misclassified as offline-queued.
+    if (typeof window !== 'undefined' && !isOfflineQueuedResponse(response)) {
+      delete (window as any).__last_supabase_offline_queued;
+    }
     logger.debug(`[SupabaseFetch] Request succeeded: ${url} (${response.status})`);
     return response;
   } catch (error) {
@@ -296,8 +314,10 @@ const resilientSupabaseFetch = async (input: RequestInfo | URL, init?: RequestIn
         } else {
           mockBodyText = '[]';
         }
-      } else if (parsedBody) {
-        mockBodyText = JSON.stringify(parsedBody);
+      } else if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
+        mockBodyText = JSON.stringify({ ...parsedBody, offline: true, queued: true });
+      } else if (Array.isArray(parsedBody)) {
+        mockBodyText = JSON.stringify(parsedBody.map(item => typeof item === 'object' && item !== null ? { ...item, offline: true, queued: true } : item));
       } else {
         mockBodyText = JSON.stringify({ offline: true, queued: true });
       }

@@ -232,7 +232,8 @@ export const useAttendance = () => {
             toast.success(`Berhasil mengisi ${res.total_inserted} data kehadiran sebagai Hadir!`);
             await queryClient.invalidateQueries({ queryKey: ['attendanceData'] });
             await queryClient.invalidateQueries({ queryKey: ['attendanceCalendar'] });
-            await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
+            await queryClient.invalidateQueries({ queryKey: [...queryKeys.dashboard.all, 'attendance'] });
+            await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.attendanceWidget() });
             await checkMissingWeekdays();
         } catch (err: any) {
             console.error('Auto-fill failed:', err);

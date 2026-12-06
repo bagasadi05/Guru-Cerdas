@@ -35,25 +35,31 @@ export const useInternalNotifications = () => {
     const fetchNotifications = useCallback(async () => {
         if (!user) return;
         setLoading(true);
-        const { data, error } = await supabase
-            .from('internal_notifications' as any)
-            .select('*')
-            .eq('user_id', user.id)
-            .order('created_at', { ascending: false })
-            .limit(50);
+        try {
+            const { data, error } = await supabase
+                .from('internal_notifications' as any)
+                .select('*')
+                .eq('user_id', user.id)
+                .order('created_at', { ascending: false })
+                .limit(50);
 
-        if (error) {
-            logger.error('Gagal memuat notifikasi', error, { userId: user.id }, 'Notifications');
-            toast.error(buildErrorMessage('Gagal memuat notifikasi', error.message), { duration: 6000 });
+            if (error) {
+                logger.error('Gagal memuat notifikasi', error, { userId: user.id }, 'Notifications');
+                toast.error(buildErrorMessage('Gagal memuat notifikasi', error.message), { duration: 6000 });
+                return;
+            }
+            if (data) {
+                const typedData = data as unknown as InternalNotification[];
+                setNotifications(typedData);
+                setUnreadCount(typedData.filter(n => !n.is_read).length);
+            }
+        } catch (err) {
+            const message = err instanceof Error ? err.message : undefined;
+            logger.error('Gagal memuat notifikasi', err instanceof Error ? err : 'Notifications', { userId: user.id }, 'Notifications');
+            toast.error(buildErrorMessage('Gagal memuat notifikasi', message), { duration: 6000 });
+        } finally {
             setLoading(false);
-            return;
         }
-        if (data) {
-            const typedData = data as unknown as InternalNotification[];
-            setNotifications(typedData);
-            setUnreadCount(typedData.filter(n => !n.is_read).length);
-        }
-        setLoading(false);
     }, [user, toast]);
 
     useEffect(() => {
@@ -66,7 +72,7 @@ export const useInternalNotifications = () => {
             return () => clearTimeout(timer);
         }
 
-        setTimeout(() => {
+        const timer = setTimeout(() => {
             void fetchNotifications();
         }, 0);
 
@@ -82,50 +88,69 @@ export const useInternalNotifications = () => {
                     filter: `user_id=eq.${user.id}`,
                 },
                 (_payload) => {
-                    fetchNotifications(); // Refresh on any change
+                    void fetchNotifications(); // Refresh on any change
                 }
             )
             .subscribe();
 
         return () => {
+            clearTimeout(timer);
             supabase.removeChannel(subscription);
         };
     }, [user, fetchNotifications]);
 
     const markAsRead = async (id: string) => {
+        const target = notifications.find(n => n.id === id);
+        const wasUnread = target ? !target.is_read : true;
+
         // Optimistic update
         setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
-        setUnreadCount(prev => Math.max(0, prev - 1));
+        if (wasUnread) {
+            setUnreadCount(prev => Math.max(0, prev - 1));
+        }
 
-        const { error } = await supabase
-            .from('internal_notifications' as any)
-            .update({ is_read: true })
-            .eq('id', id);
+        try {
+            const { error } = await supabase
+                .from('internal_notifications' as any)
+                .update({ is_read: true })
+                .eq('id', id);
 
-        if (error) {
+            if (error) {
+                throw error;
+            }
+        } catch (err) {
+            const message = err instanceof Error ? err.message : (err as { message?: string })?.message;
             // Roll back the optimistic update so the UI reflects server truth.
-            logger.error('Gagal menandai notifikasi dibaca', error, { id }, 'Notifications');
-            toast.error(buildErrorMessage('Gagal menandai notifikasi dibaca', error.message), { duration: 6000 });
+            logger.error('Gagal menandai notifikasi dibaca', err instanceof Error ? err : 'Notifications', { id }, 'Notifications');
+            toast.error(buildErrorMessage('Gagal menandai notifikasi dibaca', message), { duration: 6000 });
             setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: false } : n));
-            setUnreadCount(prev => prev + 1);
+            if (wasUnread) {
+                setUnreadCount(prev => prev + 1);
+            }
         }
     };
 
     const markAllAsRead = async () => {
+        if (!user) return;
         const previouslyUnread = notifications.filter(n => !n.is_read);
 
         setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
         setUnreadCount(0);
 
-        const { error } = await supabase
-            .from('internal_notifications' as any)
-            .update({ is_read: true })
-            .eq('user_id', user!.id)
-            .eq('is_read', false);
+        try {
+            const { error } = await supabase
+                .from('internal_notifications' as any)
+                .update({ is_read: true })
+                .eq('user_id', user.id)
+                .eq('is_read', false);
 
-        if (error) {
-            logger.error('Gagal menandai semua notifikasi dibaca', error, { userId: user?.id }, 'Notifications');
-            toast.error(buildErrorMessage('Gagal menandai semua notifikasi dibaca', error.message), { duration: 6000 });
+            if (error) {
+                throw error;
+            }
+        } catch (err) {
+            const message = err instanceof Error ? err.message : (err as { message?: string })?.message;
+            logger.error('Gagal menandai semua notifikasi dibaca', err instanceof Error ? err : 'Notifications', { userId: user.id }, 'Notifications');
+            toast.error(buildErrorMessage('Gagal menandai semua notifikasi dibaca', message), { duration: 6000 });
             // Roll back to the previous unread state.
             const unreadIds = new Set(previouslyUnread.map(n => n.id));
             setNotifications(prev => prev.map(n => unreadIds.has(n.id) ? { ...n, is_read: false } : n));
@@ -136,41 +161,59 @@ export const useInternalNotifications = () => {
     const deleteNotification = async (id: string) => {
         // Optimistic removal
         const removed = notifications.find(n => n.id === id);
+        const wasUnread = Boolean(removed && !removed.is_read);
         setNotifications(prev => prev.filter(n => n.id !== id));
+        if (wasUnread) {
+            setUnreadCount(prev => Math.max(0, prev - 1));
+        }
 
-        const { error } = await supabase
-            .from('internal_notifications' as any)
-            .delete()
-            .eq('id', id);
+        try {
+            const { error } = await supabase
+                .from('internal_notifications' as any)
+                .delete()
+                .eq('id', id);
 
-        if (error) {
-            logger.error('Gagal menghapus notifikasi', error, { id }, 'Notifications');
-            toast.error(buildErrorMessage('Gagal menghapus notifikasi', error.message), { duration: 6000 });
-            // Restore the notification if the delete failed.
+            if (error) {
+                throw error;
+            }
+        } catch (err) {
+            const message = err instanceof Error ? err.message : (err as { message?: string })?.message;
+            logger.error('Gagal menghapus notifikasi', err instanceof Error ? err : 'Notifications', { id }, 'Notifications');
+            toast.error(buildErrorMessage('Gagal menghapus notifikasi', message), { duration: 6000 });
+            // Restore the notification and unread count if the delete failed.
             if (removed) {
                 setNotifications(prev => {
                     if (prev.some(n => n.id === id)) return prev;
                     return [removed, ...prev];
                 });
+                if (wasUnread) {
+                    setUnreadCount(prev => prev + 1);
+                }
             }
         }
     };
 
     const clearAllNotifications = async () => {
+        if (!user) return;
         const previous = notifications;
         const previousUnread = previous.filter(n => !n.is_read).length;
 
         setNotifications([]);
         setUnreadCount(0);
 
-        const { error } = await supabase
-            .from('internal_notifications' as any)
-            .delete()
-            .eq('user_id', user!.id);
+        try {
+            const { error } = await supabase
+                .from('internal_notifications' as any)
+                .delete()
+                .eq('user_id', user.id);
 
-        if (error) {
-            logger.error('Gagal menghapus semua notifikasi', error, { userId: user?.id }, 'Notifications');
-            toast.error(buildErrorMessage('Gagal menghapus semua notifikasi', error.message), { duration: 6000 });
+            if (error) {
+                throw error;
+            }
+        } catch (err) {
+            const message = err instanceof Error ? err.message : (err as { message?: string })?.message;
+            logger.error('Gagal menghapus semua notifikasi', err instanceof Error ? err : 'Notifications', { userId: user.id }, 'Notifications');
+            toast.error(buildErrorMessage('Gagal menghapus semua notifikasi', message), { duration: 6000 });
             // Restore the previous list.
             setNotifications(previous);
             setUnreadCount(previousUnread);

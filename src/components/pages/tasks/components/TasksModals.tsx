@@ -70,10 +70,14 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
             >
                 <form onSubmit={onSubmitForm} className="space-y-4">
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                        <label
+                            htmlFor="task-title-input"
+                            className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                        >
                             Judul Tugas
                         </label>
                         <Input
+                            id="task-title-input"
                             value={title}
                             onChange={(e) => onTitleChange(e.target.value)}
                             placeholder="Masukkan judul tugas..."
@@ -82,10 +86,14 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                        <label
+                            htmlFor="task-description-input"
+                            className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                        >
                             Deskripsi (opsional)
                         </label>
                         <textarea
+                            id="task-description-input"
                             value={description}
                             onChange={(e) => onDescriptionChange(e.target.value)}
                             placeholder="Tambahkan deskripsi..."
@@ -94,12 +102,16 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                         />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                            <label
+                                htmlFor="task-due-date-input"
+                                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                            >
                                 Tenggat Waktu
                             </label>
                             <Input
+                                id="task-due-date-input"
                                 type="date"
                                 value={dueDate}
                                 onChange={(e) => onDueDateChange(e.target.value)}
@@ -112,10 +124,15 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                             )}
                         </div>
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                            <label
+                                htmlFor="task-status-select"
+                                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                            >
                                 Status
                             </label>
                             <CustomDropdown
+                                id="task-status-select"
+                                aria-label="Status tugas"
                                 value={status}
                                 onChange={(val) => onStatusChange(val as TaskStatus)}
                                 options={[

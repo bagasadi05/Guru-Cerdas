@@ -53,6 +53,26 @@ function usesDirectEndpoint(): boolean {
   return getEndpoint() === GROQ_ENDPOINT;
 }
 
+function extractErrorDetail(text: string): string {
+  try {
+    const jsonErr = JSON.parse(text);
+    if (jsonErr && typeof jsonErr === 'object') {
+      if (typeof jsonErr.error === 'string' && jsonErr.error.length > 0) {
+        return jsonErr.error;
+      }
+      if (jsonErr.error && typeof jsonErr.error === 'object' && typeof jsonErr.error.message === 'string') {
+        return jsonErr.error.message;
+      }
+      if (typeof jsonErr.message === 'string' && jsonErr.message.length > 0) {
+        return jsonErr.message;
+      }
+    }
+  } catch {
+    // ignore json parse error
+  }
+  return text;
+}
+
 // =============================================================================
 // GROQ ADAPTER
 // =============================================================================
@@ -198,15 +218,7 @@ export class GroqProvider implements AiProvider {
           throw new GroqRateLimitError(`Groq rate limit: 429`, retryAfterMs);
         }
 
-        let parsedDetail = text;
-        try {
-          const jsonErr = JSON.parse(text);
-          if (jsonErr && typeof jsonErr === 'object') {
-            parsedDetail = jsonErr.error || jsonErr.message || text;
-          }
-        } catch {
-          // ignore json parse error
-        }
+        const parsedDetail = extractErrorDetail(text);
 
         if (status >= 500) {
           throw new Error(`Groq server error ${status}: ${parsedDetail}`);
@@ -294,9 +306,19 @@ export async function generateGroqJson<T>(
       };
     } else {
       url = endpoint;
+      let token: string | undefined;
+      try {
+        const session = (await supabase.auth.getSession()).data.session;
+        token = session?.access_token;
+      } catch {
+        // ignore if session fetch fails (e.g. offline/mock)
+      }
       init = {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify(body),
         signal: controller.signal,
       };
@@ -306,7 +328,7 @@ export async function generateGroqJson<T>(
 
     if (!response.ok) {
       const text = await response.text();
-      throw new Error(`Groq JSON ${response.status}: ${text}`);
+      throw new Error(`Groq JSON ${response.status}: ${extractErrorDetail(text)}`);
     }
 
     const data = await response.json();

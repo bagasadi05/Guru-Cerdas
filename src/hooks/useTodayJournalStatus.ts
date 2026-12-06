@@ -46,7 +46,7 @@ export const useTodayJournalStatus = (today: string) => {
 
   const dayName = getDayName(today);
 
-  // Fetch today's schedule slots for this user
+  // Fetch today's active (non-deleted) schedule slots for this user
   const { data: schedules = [] } = useQuery({
     queryKey: ['schedules', 'today', userId, dayName],
     queryFn: async () => {
@@ -56,6 +56,7 @@ export const useTodayJournalStatus = (today: string) => {
         .select('*')
         .eq('user_id', userId)
         .eq('day', dayName as 'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat' | 'Sabtu' | 'Minggu')
+        .is('deleted_at', null)
         .order('start_time');
 
       if (error) throw error;

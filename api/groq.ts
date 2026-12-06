@@ -26,6 +26,8 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 30;
 const RATE_LIMIT_BURST = 10;
 const MAX_BODY_BYTES = 500_000;
+const MAX_MESSAGES = 50;
+const ALLOWED_ROLES = new Set(['system', 'user', 'assistant']);
 
 const checkRateLimit = createRateLimiter({
   prefix: 'rl:groq',
@@ -79,14 +81,35 @@ function isBodyValid(body: any): body is {
   model: string;
   budgetProfile?: AiBudgetProfile;
   meetings?: number;
-  messages: { role: string; content: string }[];
+  messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
   temperature?: number;
   max_tokens?: number;
-  response_format?: unknown;
+  response_format?: { type: 'json_object' | 'text' };
 } {
   if (!body || typeof body !== 'object' || !validBudget(body)) return false;
   if (!isModelAllowed(body.model)) return false;
-  if (!Array.isArray(body.messages) || body.messages.length === 0) return false;
+  if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > MAX_MESSAGES) return false;
+  for (const item of body.messages) {
+    if (!item || typeof item !== 'object') return false;
+    if (typeof item.role !== 'string' || !ALLOWED_ROLES.has(item.role)) return false;
+    if (typeof item.content !== 'string') return false;
+  }
+  if (
+    body.temperature !== undefined &&
+    (typeof body.temperature !== 'number' || !Number.isFinite(body.temperature) || body.temperature < 0 || body.temperature > 2)
+  ) {
+    return false;
+  }
+  if (body.response_format !== undefined) {
+    if (
+      !body.response_format ||
+      typeof body.response_format !== 'object' ||
+      Array.isArray(body.response_format) ||
+      (body.response_format.type !== 'json_object' && body.response_format.type !== 'text')
+    ) {
+      return false;
+    }
+  }
   try {
     if (JSON.stringify(body).length > MAX_BODY_BYTES) return false;
   } catch {
@@ -101,11 +124,35 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
     return;
   }
 
-  // Security: Authentication check
+  // Security 1: Origin allowlist before auth or body serialization
+  if (!isOriginAllowed(req, process.env.GROQ_ALLOWED_ORIGIN)) {
+    res.status(403).json({ error: 'Origin not allowed' });
+    return;
+  }
+
+  // Security 2: Pre-auth IP rate limit
+  const ipRateLimit = await checkRateLimit(req);
+  if (!ipRateLimit.allowed) {
+    res.setHeader('Retry-After', String(Math.ceil(ipRateLimit.retryAfterMs / 1000)));
+    res.status(429).json({ error: 'Rate limit exceeded' });
+    return;
+  }
+
+  // Security 3: Authentication check
   const auth = await authenticateRequest(req);
   if (!auth.authorized) {
-    res.status(401).json({ error: auth.error || 'Unauthorized' });
+    res.status(auth.statusCode || 401).json({ error: auth.error || 'Unauthorized' });
     return;
+  }
+
+  // Security 4: Per-user rate limit
+  if (auth.userId) {
+    const userRateLimit = await checkRateLimit(req, auth.userId);
+    if (!userRateLimit.allowed) {
+      res.setHeader('Retry-After', String(Math.ceil(userRateLimit.retryAfterMs / 1000)));
+      res.status(429).json({ error: 'Rate limit exceeded' });
+      return;
+    }
   }
 
   const body = req.body || {};
@@ -116,19 +163,6 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
 
   if (getKeys().length === 0) {
     res.status(500).json({ error: 'GROQ_API_KEY is not configured' });
-    return;
-  }
-
-  if (!isOriginAllowed(req, process.env.GROQ_ALLOWED_ORIGIN)) {
-    res.status(403).json({ error: 'Origin not allowed' });
-    return;
-  }
-
-  const rateLimit = await checkRateLimit(req, auth.userId);
-
-  if (!rateLimit.allowed) {
-    res.setHeader('Retry-After', String(Math.ceil(rateLimit.retryAfterMs / 1000)));
-    res.status(429).json({ error: 'Rate limit exceeded' });
     return;
   }
 
@@ -151,8 +185,8 @@ export default async function handler(req: ExtendedRequest, res: ExtendedRespons
       signal: abort.signal,
       body: JSON.stringify({
         model: body.model,
-        messages: body.messages,
-        temperature: body.temperature ?? 0.7,
+        messages: body.messages.map((m) => ({ role: m.role, content: m.content })),
+        temperature: typeof body.temperature === 'number' ? Math.min(2, Math.max(0, body.temperature)) : 0.7,
         ...groqConfig(body),
       }),
     });

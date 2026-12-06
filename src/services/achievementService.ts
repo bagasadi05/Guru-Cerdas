@@ -10,13 +10,14 @@ import {
 
 
 /**
- * Fetch achievements for a specific student.
+ * Fetch active (non-deleted) achievements for a specific student.
  */
 export const getByStudent = async (studentId: string): Promise<StudentAchievement[]> => {
-    const { data, error } = await (supabase
-        .from('student_achievements' as any) as any)
+    const { data, error } = await supabase
+        .from('student_achievements')
         .select('*')
         .eq('student_id', studentId)
+        .is('deleted_at', null)
         .order('date', { ascending: false });
 
     if (error) {
@@ -63,8 +64,8 @@ export const create = async (
         user_id: userData.user.id,
     };
 
-    const { data, error } = await (supabase
-        .from('student_achievements' as any) as any)
+    const { data, error } = await supabase
+        .from('student_achievements')
         .insert(fullPayload)
         .select('*')
         .single();
@@ -88,8 +89,8 @@ export const update = async (
         throw new Error('User session not found.');
     }
 
-    const { data, error } = await (supabase
-        .from('student_achievements' as any) as any)
+    const { data, error } = await supabase
+        .from('student_achievements')
         .update(payload)
         .eq('id', id)
         .eq('user_id', userData.user.id)
@@ -104,7 +105,9 @@ export const update = async (
 };
 
 /**
- * Delete a student achievement. Automatically deletes the certificate file if associated.
+ * Soft delete a student achievement.
+ * Certificate files in R2 are preserved during soft-delete so the record can be
+ * restored intact from Trash; callers can delete files explicitly on permanent delete.
  */
 export const remove = async (id: string): Promise<void> => {
     const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -112,28 +115,20 @@ export const remove = async (id: string): Promise<void> => {
         throw new Error('User session not found.');
     }
 
-    // 1. Fetch details to see if a certificate needs to be deleted
-    const { data: achievement, error: fetchError } = await (supabase
-        .from('student_achievements' as any) as any)
-        .select('certificate_url')
+    // 1. Verify ownership and active record before soft-deleting
+    const { error: fetchError } = await supabase
+        .from('student_achievements')
+        .select('id, certificate_url')
         .eq('id', id)
         .eq('user_id', userData.user.id)
+        .is('deleted_at', null)
         .single();
 
     if (fetchError) {
         throw fetchError;
     }
 
-    // 2. Remove certificate if it exists
-    if (achievement?.certificate_url) {
-        try {
-            await removeCertificate(achievement.certificate_url);
-        } catch (storageError) {
-            console.error('Failed to delete certificate file from storage:', storageError);
-        }
-    }
-
-    // 3. Soft delete database record
+    // 2. Soft delete database record (retain R2 certificate file so restore remains intact)
     const result = await softDelete('student_achievements', id);
     if (!result.success) {
         throw new Error(result.error || 'Gagal menghapus pencapaian siswa');

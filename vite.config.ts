@@ -39,6 +39,8 @@ const VENDOR_CHUNKS: Record<string, string> = {
   'jspdf-autotable': 'vendor-pdf',
   html2canvas: 'vendor-canvas',
   exceljs: 'vendor-excel',
+  docx: 'vendor-docx',
+  jszip: 'vendor-jszip',
   recharts: 'vendor-charts',
   zod: 'vendor-utils',
   'date-fns': 'vendor-utils',
@@ -256,7 +258,7 @@ export default defineConfig(({ mode }) => {
       // from the login page, verified in docs/BUNDLE_PERFORMANCE_REPORT.md.
       modulePreload: {
         resolveDependencies: (_filename, deps) => {
-          const excludeChunks = ['vendor-pdf', 'vendor-excel', 'vendor-canvas', 'vendor-charts'];
+          const excludeChunks = ['vendor-pdf', 'vendor-excel', 'vendor-canvas', 'vendor-charts', 'vendor-framer', 'vendor-docx', 'vendor-jszip'];
           return deps.filter(dep =>
             !excludeChunks.some(chunk => dep.includes(chunk))
           );

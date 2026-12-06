@@ -160,9 +160,9 @@ const FloatingActionButton: React.FC<FloatingActionButtonProps> = ({
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
                 onTouchCancel={handleTouchEnd}
-                {...props}
-                aria-label={label || 'Floating Action Button'}
+                aria-label={label || 'Tombol aksi cepat'}
                 aria-expanded={isExpanded}
+                {...props}
             >
                 {isExpanded ? (
                     <XIcon className="w-6 h-6 transition-transform" />

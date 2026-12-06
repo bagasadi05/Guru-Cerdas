@@ -9,12 +9,11 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'rea
 import { AsyncErrorBoundary } from './components/ErrorBoundary';
 import { useAuth } from './hooks/useAuth';
 import { useClickSound } from './hooks/useClickSound';
-import Layout from './components/Layout';
 import PwaPrompt from './components/PwaPrompt';
 import { queryClient } from './services/queryClient';
 import { AppProviders } from './components/AppProviders';
 import { SWUpdateBanner } from './components/StatusIndicators';
-import { GlobalSearchProvider } from './components/GlobalSearchContext';
+import { GlobalSearchProvider, useGlobalSearch } from './components/GlobalSearchContext';
 import { TourProvider } from './components/onboarding/TourContext';
 import { useKeyboardShortcuts } from './components/advanced-features/useKeyboardShortcuts';
 import { SkipToMainContent } from './utils/pageAccessibility';
@@ -26,7 +25,8 @@ import { useNavigate } from 'react-router-dom';
 import DashboardPageSkeleton from '@/components/skeletons/DashboardPageSkeleton';
 
 
-// Lazy load pages for code splitting using path aliases
+// Lazy load shell and pages for code splitting using path aliases
+const Layout = lazy(() => import('./components/Layout'));
 const RoleSelectionPage = lazy(() => import('@/components/pages/RoleSelectionPage'));
 const LoginPage = lazy(() => import('@/components/pages/LoginPage'));
 const DashboardPage = lazy(() => import('@/components/pages/DashboardPage'));
@@ -55,6 +55,16 @@ const PerangkatAjarPage = lazy(() => import('@/components/pages/perangkat-ajar/P
 const SimpleHelpCenter = lazy(() => import('./components/SimpleHelpCenter').then(m => ({ default: m.SimpleHelpCenter })));
 const GlobalSearchModal = lazy(() => import('./components/SearchSystem').then(m => ({ default: m.GlobalSearchModal })));
 const KeyboardShortcutsPanel = lazy(() => import('./components/advanced-features/KeyboardShortcutsPanel').then(m => ({ default: m.KeyboardShortcutsPanel })));
+
+const LazyGlobalSearchModal: React.FC<{ onSelect: (result: { id: string; type: string }) => void }> = ({ onSelect }) => {
+  const { isOpen } = useGlobalSearch();
+  if (!isOpen) return null;
+  return (
+    <Suspense fallback={null}>
+      <GlobalSearchModal onSelect={onSelect} />
+    </Suspense>
+  );
+};
 
 // Re-export preloadRoute from dedicated utility for backward compatibility
 export { preloadRoute } from './utils/routePreloader';
@@ -261,14 +271,20 @@ function AppContent() {
 
           <PwaPrompt />
           <SWUpdateBanner />
-          <Suspense fallback={null}>
-            <GlobalSearchModal onSelect={handleSearchResult} />
-            <SimpleHelpCenter
-              isOpen={showHelp}
-              onClose={() => setShowHelp(false)}
-            />
-            <KeyboardShortcutsPanel isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
-          </Suspense>
+          <LazyGlobalSearchModal onSelect={handleSearchResult} />
+          {showHelp && (
+            <Suspense fallback={null}>
+              <SimpleHelpCenter
+                isOpen={showHelp}
+                onClose={() => setShowHelp(false)}
+              />
+            </Suspense>
+          )}
+          {showShortcuts && (
+            <Suspense fallback={null}>
+              <KeyboardShortcutsPanel isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
+            </Suspense>
+          )}
         </TourProvider>
       </GlobalSearchProvider>
     </>

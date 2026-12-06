@@ -56,6 +56,12 @@ export interface AuditLog {
     new_data: Record<string, unknown> | null;
 }
 
+const hasOfflineQueuedMarker = (payload: unknown): boolean => {
+    if (!payload || typeof payload !== 'object') return false;
+    const rec = payload as Record<string, unknown>;
+    return rec.offline === true && rec.queued === true;
+};
+
 /**
  * Validate a single grade input server-side
  * Note: Requires 'validate_grade_input' function in Supabase
@@ -100,16 +106,8 @@ export const bulkInsertGrades = async (
         p_teacher_id: teacherId,
     });
 
-    if (wasLastResponseQueued()) {
-        return {
-            success: true,
-            inserted: grades.length,
-            failed: 0,
-            errors: [],
-            code: 'OFFLINE_QUEUED',
-        };
-    }
-
+    // Always inspect database/HTTP errors first so 4xx/5xx failures are never
+    // swallowed by a stale offline-queued signal from another concurrent request.
     if (error) {
         console.error('Bulk insert RPC error:', error);
 
@@ -131,6 +129,16 @@ export const bulkInsertGrades = async (
             failed: grades.length,
             errors: [],
             error: error.message,
+        };
+    }
+
+    if (hasOfflineQueuedMarker(data) || wasLastResponseQueued()) {
+        return {
+            success: true,
+            inserted: grades.length,
+            failed: 0,
+            errors: [],
+            code: 'OFFLINE_QUEUED',
         };
     }
 
@@ -258,4 +266,3 @@ export default {
     getAuditLogs,
     getUserActivityLogs,
 };
-

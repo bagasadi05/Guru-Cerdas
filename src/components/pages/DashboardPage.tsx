@@ -465,8 +465,9 @@ const DashboardPage: React.FC = () => {
                 navigate('/input-massal', { state: { prefill: { mode: 'violation' } } });
               }}
               role="menuitem"
+              tabIndex={isFabOpen ? 0 : -1}
               aria-label="Catat Pelanggaran"
-              className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150"
+              className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             >
               <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl shadow-lg text-sm font-bold border border-slate-100 dark:border-slate-700">
                 Catat Pelanggaran
@@ -482,8 +483,9 @@ const DashboardPage: React.FC = () => {
               to="/siswa"
               onClick={() => setIsFabOpen(false)}
               role="menuitem"
+              tabIndex={isFabOpen ? 0 : -1}
               aria-label="Buka Data Siswa"
-              className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150"
+              className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             >
               <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl shadow-lg text-sm font-bold border border-slate-100 dark:border-slate-700">
                 Data Siswa
@@ -498,8 +500,9 @@ const DashboardPage: React.FC = () => {
             to="/bintang"
             onClick={() => setIsFabOpen(false)}
             role="menuitem"
+            tabIndex={isFabOpen ? 0 : -1}
             aria-label="Buka Program Bintang"
-            className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150"
+            className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
           >
             <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl shadow-lg text-sm font-bold border border-slate-100 dark:border-slate-700">
               Program Bintang
@@ -516,8 +519,9 @@ const DashboardPage: React.FC = () => {
               document.dispatchEvent(new CustomEvent('open-ai-chat'));
             }}
             role="menuitem"
+            tabIndex={isFabOpen ? 0 : -1}
             aria-label="Buka AI Chat"
-            className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150"
+            className="flex items-center gap-3 pr-1 group cursor-pointer active:scale-95 duration-150 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
           >
             <span className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl shadow-lg text-sm font-bold border border-slate-100 dark:border-slate-700">
               AI Chat
