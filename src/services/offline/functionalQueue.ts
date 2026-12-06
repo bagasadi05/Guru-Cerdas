@@ -320,6 +320,35 @@ const getBackoffDelay = (retryCount: number): number => {
     return Math.min(1000 * Math.pow(2, retryCount), 8000); // Max 8 seconds
 };
 
+interface CodedError extends Error {
+    code?: string;
+    status?: number;
+}
+
+const createCodedError = (message: string, code?: string, status?: number): CodedError => {
+    const err: CodedError = new Error(message);
+    if (code !== undefined) err.code = code;
+    if (status !== undefined) err.status = status;
+    return err;
+};
+
+type DynamicSupabaseTable = {
+    insert: (values: Record<string, unknown> | Record<string, unknown>[]) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+    update: (values: Record<string, unknown>) => {
+        match: (query: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+    };
+    upsert: (
+        values: Record<string, unknown> | Record<string, unknown>[],
+        options?: { onConflict?: string },
+    ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+    delete: () => {
+        match: (query: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+    };
+};
+
+const getDynamicTable = (table: Exclude<QueuedMutation['table'], 'rpc'>): DynamicSupabaseTable =>
+    supabase.from(table) as unknown as DynamicSupabaseTable;
+
 /**
  * Process a single mutation
  */
@@ -333,9 +362,7 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
         
         if (!sessionData.session) {
             logger.info('Session is null during replay, keeping item pending', 'OfflineQueue', { id: mutation.id });
-            const sessionError = new Error('SESSION_NULL');
-            (sessionError as any).code = 'SESSION_NULL';
-            throw sessionError;
+            throw createCodedError('SESSION_NULL', 'SESSION_NULL');
         }
 
         // Identity Guard
@@ -345,9 +372,7 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
             const otherUserIds = new Set(queue.map(m => m.userId).filter((uid): uid is string => !!uid));
             if (otherUserIds.size > 0 && !otherUserIds.has(currentUserId!)) {
                 logger.warn('Ambiguous owners for legacy mutation, keeping pending', 'OfflineQueue', { id: mutation.id });
-                const authError = new Error('USER_AMBIGUOUS');
-                (authError as any).code = 'USER_AMBIGUOUS';
-                throw authError;
+                throw createCodedError('USER_AMBIGUOUS', 'USER_AMBIGUOUS');
             }
         } else if (mutation.userId !== currentUserId) {
             logger.info('Replay user mismatch, keeping item pending', 'OfflineQueue', { 
@@ -355,9 +380,7 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                 mutationUserId: mutation.userId, 
                 currentUserId 
             });
-            const authError = new Error('USER_MISMATCH');
-            (authError as any).code = 'USER_MISMATCH';
-            throw authError;
+            throw createCodedError('USER_MISMATCH', 'USER_MISMATCH');
         }
 
         let result;
@@ -386,9 +409,7 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                 const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession();
                 if (refreshError || !refreshData.session) {
                     logger.warn('Session refresh failed during replay, keeping item pending', 'OfflineQueue', refreshError);
-                    const sessionError = new Error('SESSION_EXPIRED');
-                    (sessionError as any).code = 'SESSION_EXPIRED';
-                    throw sessionError;
+                    throw createCodedError('SESSION_EXPIRED', 'SESSION_EXPIRED');
                 }
                 
                 token = refreshData.session.access_token;
@@ -396,9 +417,7 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                 
                 if (response.status === 401) {
                     logger.error('Received 401 even after session refresh, keeping item pending', 'OfflineQueue');
-                    const sessionError = new Error('SESSION_EXPIRED');
-                    (sessionError as any).code = 'SESSION_EXPIRED';
-                    throw sessionError;
+                    throw createCodedError('SESSION_EXPIRED', 'SESSION_EXPIRED');
                 }
             }
 
@@ -406,19 +425,16 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                 const errText = await response.text();
                 // Check if it is an RLS error code in the body or 403 status
                 if (response.status === 403 || errText.includes('42501') || errText.includes('permission denied')) {
-                    const rlsError = new Error(`RLS_FORBIDDEN: ${errText || 'Access Denied'}`);
-                    (rlsError as any).code = '42501';
-                    throw rlsError;
+                    throw createCodedError(`RLS_FORBIDDEN: ${errText || 'Access Denied'}`, '42501');
                 }
-                const httpError = new Error(`HTTP ${response.status}: ${errText || response.statusText}`);
-                (httpError as any).status = response.status;
+                let parsedCode: string | undefined;
                 try {
-                    const parsed = JSON.parse(errText);
-                    if (parsed?.code) (httpError as any).code = parsed.code;
+                    const parsed = JSON.parse(errText) as { code?: string };
+                    if (parsed?.code) parsedCode = parsed.code;
                 } catch {
                     // Non-JSON response body
                 }
-                throw httpError;
+                throw createCodedError(`HTTP ${response.status}: ${errText || response.statusText}`, parsedCode, response.status);
             }
 
             return true;
@@ -429,9 +445,11 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
             return true;
         }
 
+        const dynamicTable = getDynamicTable(table);
+
         switch (operation) {
             case 'insert':
-                result = await supabase.from(table).insert(payload as any);
+                result = await dynamicTable.insert(payload);
                 if (table === 'attitude_records' && result.error?.code === '23505') {
                     const rows = (Array.isArray(payload) ? payload : [payload]) as Database['public']['Tables']['attitude_records']['Insert'][];
                     let nonConflictError: typeof result.error = null;
@@ -447,7 +465,7 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                 break;
             case 'update':
                 if (payload && !Array.isArray(payload) && payload.id) {
-                    result = await supabase.from(table).update(payload as any).match({ id: payload.id });
+                    result = await dynamicTable.update(payload).match({ id: payload.id });
                 } else {
                     const err = new Error('Legacy update mutation lacks valid payload.id');
                     logger.error(err.message, 'OfflineQueue', { mutationId: mutation.id });
@@ -456,14 +474,14 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                 break;
             case 'upsert':
                 if (onConflict) {
-                    result = await supabase.from(table).upsert(payload as any, { onConflict });
+                    result = await dynamicTable.upsert(payload, { onConflict });
                 } else {
-                    result = await supabase.from(table).upsert(payload as any);
+                    result = await dynamicTable.upsert(payload);
                 }
                 break;
             case 'delete':
                 if (payload && !Array.isArray(payload) && payload.id) {
-                    result = await supabase.from(table).delete().match({ id: payload.id });
+                    result = await dynamicTable.delete().match({ id: payload.id });
                 } else {
                     const err = new Error('Legacy delete mutation lacks valid payload.id');
                     logger.error(err.message, 'OfflineQueue', { mutationId: mutation.id });
@@ -589,7 +607,9 @@ export const processQueue = async (): Promise<SyncProgress> => {
             await removeMutation(mutation.id);
             progress.succeeded++;
         } catch (error: unknown) {
-            const errCode = (error as any)?.code;
+            const errCode = typeof error === 'object' && error !== null && 'code' in error
+                ? String((error as { code?: unknown }).code ?? '')
+                : undefined;
             const errorMessage = error instanceof Error ? error.message : String(error);
             const isSessionIssue = errCode === 'SESSION_NULL' || errCode === 'SESSION_EXPIRED' || errCode === 'USER_MISMATCH' || errCode === 'USER_AMBIGUOUS';
 

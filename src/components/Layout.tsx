@@ -20,20 +20,17 @@ import { useQueuedGradeSync } from '../hooks/useQueuedGradeSync';
 
 // Enhanced Mobile Navigation Components
 import { useOrientation } from '../hooks/useOrientation';
-import {
-  EnhancedMobileBottomNav,
-  MoreMenuBottomSheet,
-  LandscapeSideRail,
-  getMobileNavItems,
-} from './mobile';
+import EnhancedMobileBottomNav from './mobile/EnhancedMobileBottomNav';
+import LandscapeSideRail from './mobile/LandscapeSideRail';
+import { getMobileNavItems } from './mobile/mobileNavConfig';
 import DashboardSidebar from './navigation/DashboardSidebar';
 import { getDashboardMoreMenuItems, getPageTitleForPath } from './navigation/dashboardMenuConfig';
 import { ShellHeaderActions } from './layout/ShellHeaderActions';
 
 // ── Lazy-loaded UI overlays ──
-// These are only needed post-interaction (tour, tutorial, pull gesture,
-// upload feedback). Lazy-loading keeps them out of the app-shell parse
-// cost. Each is wrapped in its own <Suspense fallback={null}> below.
+// These are only needed post-interaction (tour, tutorial, more menu sheet).
+// Lazy-loading keeps them out of the app-shell parse cost.
+const MoreMenuBottomSheet = React.lazy(() => import('./mobile/MoreMenuBottomSheet'));
 const OnboardingTour = React.lazy(() =>
   import('./ui/OnboardingTour').then((m) => ({ default: m.OnboardingTour })),
 );
@@ -90,6 +87,12 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return false;
   });
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const [hasOpenedMoreMenu, setHasOpenedMoreMenu] = useState(false);
+
+  const toggleMoreMenu = useCallback(() => {
+    setHasOpenedMoreMenu(true);
+    setIsMoreMenuOpen((prev) => !prev);
+  }, []);
 
   // Track screen size for mobile navbar visibility using matchMedia (perfect sync with CSS)
   useEffect(() => {
@@ -214,18 +217,22 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         {/* Enhanced Mobile Navigation — rendered via portal to escape overflow/transform stacking contexts */}
         {isMobile && createPortal(
           <>
-            <MoreMenuBottomSheet
-              isOpen={isMoreMenuOpen}
-              onClose={() => setIsMoreMenuOpen(false)}
-              items={dynamicMoreMenuItems}
-            />
+            {hasOpenedMoreMenu && (
+              <Suspense fallback={null}>
+                <MoreMenuBottomSheet
+                  isOpen={isMoreMenuOpen}
+                  onClose={() => setIsMoreMenuOpen(false)}
+                  items={dynamicMoreMenuItems}
+                />
+              </Suspense>
+            )}
 
             {!isLandscape && (
               <EnhancedMobileBottomNav
                 moreMenuItems={dynamicMoreMenuItems}
                 navItems={dynamicMobileNavItems}
                 isMoreMenuOpen={isMoreMenuOpen}
-                onMoreMenuToggle={() => setIsMoreMenuOpen(!isMoreMenuOpen)}
+                onMoreMenuToggle={toggleMoreMenu}
               />
             )}
 
@@ -234,7 +241,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
                 navItems={dynamicMobileNavItems}
                 moreMenuItems={dynamicMoreMenuItems}
                 isMoreMenuOpen={isMoreMenuOpen}
-                onMoreMenuToggle={() => setIsMoreMenuOpen(!isMoreMenuOpen)}
+                onMoreMenuToggle={toggleMoreMenu}
               />
             )}
           </>,

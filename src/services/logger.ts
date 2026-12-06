@@ -41,8 +41,8 @@ interface LoggerConfig {
 const LOG_STORAGE_KEY = 'portal_guru_logs';
 const SESSION_ID = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-const safeStringify = (obj: any): string => {
-    let cache: any[] | null = [];
+const safeStringify = (obj: unknown): string => {
+    let cache: unknown[] | null = [];
     const retVal = JSON.stringify(obj, (key, value) => {
         if (typeof value === "object" && value !== null) {
             if (cache?.includes(value)) return "[Circular]";
@@ -155,9 +155,11 @@ export class Logger {
 
             switch (level) {
                 case LogLevel.DEBUG:
+                    // eslint-disable-next-line no-console
                     console.debug(formattedMessage, consoleData || '');
                     break;
                 case LogLevel.INFO:
+                    // eslint-disable-next-line no-console
                     console.info(formattedMessage, consoleData || '');
                     break;
                 case LogLevel.WARN:

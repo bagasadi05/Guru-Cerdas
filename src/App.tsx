@@ -15,34 +15,15 @@ import { queryClient } from './services/queryClient';
 import { AppProviders } from './components/AppProviders';
 import { SWUpdateBanner } from './components/StatusIndicators';
 import { GlobalSearchProvider } from './components/GlobalSearchContext';
-import { TourProvider } from './components/OnboardingHelp';
+import { TourProvider } from './components/onboarding/TourContext';
 import { useKeyboardShortcuts } from './components/advanced-features/useKeyboardShortcuts';
-import { startCleanupScheduler, stopCleanupScheduler } from './services/CleanupService';
-import { cleanupExpiredBackups } from './utils/dataBackup';
 import { SkipToMainContent } from './utils/pageAccessibility';
 import { useAppSearch } from './hooks/useAppSearch';
 import { useNavigate } from 'react-router-dom';
 
-// Page skeletons for route-aware Suspense fallback — replaces the generic
-// spinner with a layout-specific skeleton that mirrors the real page structure.
-import {
-  DashboardPageSkeleton,
-  StudentsPageSkeleton,
-  AttendancePageSkeleton,
-  SchedulePageSkeleton,
-  TasksPageSkeleton,
-  SettingsPageSkeleton,
-  StudentDetailPageSkeleton,
-  MassInputPageSkeleton,
-  ReportPageSkeleton,
-  ParentPortalPageSkeleton,
-  AdminPageSkeleton,
-  BrankasPageSkeleton,
-  PemulihanPageSkeleton,
-  BintangDashboardPageSkeleton,
-  ModulAjarCreatorPageSkeleton,
-  ExtracurricularPageSkeleton,
-} from '@/components/skeletons';
+// Keep only the primary landing route skeleton eager; other routes use a
+// compact generic layout placeholder so 15 secondary skeletons stay out of app-*.js.
+import DashboardPageSkeleton from '@/components/skeletons/DashboardPageSkeleton';
 
 
 // Lazy load pages for code splitting using path aliases
@@ -89,6 +70,24 @@ const AppLoadingScreen = () => (
   </div>
 );
 
+const GenericPageSkeleton: React.FC = () => (
+  <div className="w-full max-w-7xl mx-auto p-4 md:p-6 space-y-5 animate-pulse" aria-busy="true" aria-label="Memuat halaman">
+    <div className="flex items-center justify-between gap-4">
+      <div className="space-y-2">
+        <div className="h-7 w-48 rounded-xl bg-slate-200 dark:bg-slate-800" />
+        <div className="h-4 w-72 max-w-full rounded-lg bg-slate-200/70 dark:bg-slate-800/70" />
+      </div>
+      <div className="h-10 w-28 rounded-xl bg-slate-200 dark:bg-slate-800 hidden sm:block" />
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {[0, 1, 2, 3].map((idx) => (
+        <div key={idx} className="h-24 rounded-2xl bg-slate-200/80 dark:bg-slate-800/80" />
+      ))}
+    </div>
+    <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70" />
+  </div>
+);
+
 const PrivateRoutes = () => {
   const { session, loading } = useAuth();
 
@@ -126,44 +125,15 @@ const AdminRoutes = () => {
   return isAdmin ? <Outlet /> : <Navigate to="/dashboard" replace />;
 };
 
-// ── Route-aware Suspense fallback ──
-// Maps URL path prefixes to matching page skeletons so users see a
-// layout-specific placeholder instead of a generic spinner while the
-// lazy-loaded page chunk downloads.
-const routeSkeletonMap: Record<string, React.ComponentType> = {
-  '/dashboard': DashboardPageSkeleton,
-  '/siswa/': StudentDetailPageSkeleton,
-  '/siswa': StudentsPageSkeleton,
-  '/absensi': AttendancePageSkeleton,
-  '/jadwal': SchedulePageSkeleton,
-  '/jadwal-ph': SchedulePageSkeleton,
-  '/tugas': TasksPageSkeleton,
-  '/pengaturan': SettingsPageSkeleton,
-  '/cetak-rapot': ReportPageSkeleton,
-  '/input-massal': MassInputPageSkeleton,
-  '/portal': ParentPortalPageSkeleton,
-  '/admin': AdminPageSkeleton,
-  '/brankas': BrankasPageSkeleton,
-  '/pemulihan': PemulihanPageSkeleton,
-  '/bintang': BintangDashboardPageSkeleton,
-  '/modul-ajar': ModulAjarCreatorPageSkeleton,
-  '/perangkat-ajar': ModulAjarCreatorPageSkeleton,
-  '/ekstrakurikuler': ExtracurricularPageSkeleton,
-};
-
 const RouteAwareFallback: React.FC = () => {
   const location = useLocation();
-
-  const SkeletonComponent = React.useMemo(() => {
-    for (const [prefix, Comp] of Object.entries(routeSkeletonMap)) {
-      if (location.pathname.startsWith(prefix)) {
-        return Comp;
-      }
-    }
-    return null;
-  }, [location.pathname]);
-
-  return SkeletonComponent ? <SkeletonComponent /> : <AppLoadingScreen />;
+  if (location.pathname.startsWith('/dashboard')) {
+    return <DashboardPageSkeleton />;
+  }
+  if (location.pathname === '/' || location.pathname.startsWith('/guru-login') || location.pathname.startsWith('/portal-login')) {
+    return <AppLoadingScreen />;
+  }
+  return <GenericPageSkeleton />;
 };
 
 function App() {
@@ -219,10 +189,23 @@ function AppContent() {
   }, []);
 
   React.useEffect(() => {
-    startCleanupScheduler();
-    void cleanupExpiredBackups();
+    let cancelled = false;
+    let stopScheduler: (() => void) | null = null;
+    const timer = window.setTimeout(() => {
+      void Promise.all([
+        import('./services/CleanupService'),
+        import('./utils/dataBackup'),
+      ]).then(([cleanupMod, backupMod]) => {
+        if (cancelled) return;
+        cleanupMod.startCleanupScheduler();
+        stopScheduler = cleanupMod.stopCleanupScheduler;
+        void backupMod.cleanupExpiredBackups();
+      }).catch(() => undefined);
+    }, 2000);
     return () => {
-      stopCleanupScheduler();
+      cancelled = true;
+      window.clearTimeout(timer);
+      stopScheduler?.();
     };
   }, []);
 

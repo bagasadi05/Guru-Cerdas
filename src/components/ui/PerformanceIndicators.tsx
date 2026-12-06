@@ -825,15 +825,3 @@ export const PerformanceDashboard: React.FC<PerformanceDashboardProps> = ({
         </div>
     );
 };
-
-export default {
-    useNetworkStatus,
-    NetworkQualityIndicator,
-    useSyncStatus,
-    SyncProvider,
-    EnhancedSyncStatus,
-    useUploadProgress,
-    UploadProgressProvider,
-    UploadProgressIndicator,
-    PerformanceDashboard,
-};

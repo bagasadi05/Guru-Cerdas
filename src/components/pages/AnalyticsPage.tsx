@@ -1,7 +1,7 @@
 import React, { useState, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { MotionDiv } from '../ui/MotionComponents';
-import { useTour } from '../OnboardingHelp';
+import { useTour } from '../onboarding/useTour';
 import AnalyticsPageSkeleton from '../skeletons/AnalyticsPageSkeleton';
 import AnalyticsExportModal, { ExportOptions } from './analytics/AnalyticsExportModal';
 import { generateAnalyticsPdf } from '../../utils/analyticsPdfGenerator';
