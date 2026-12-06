@@ -22,6 +22,17 @@ const MAX_CACHED_ACHIEVEMENTS = 200;
 
 const cacheKey = (userId: string, userRole: string) => `${CACHE_PREFIX}:${userId}:${userRole || 'default'}`;
 
+const isQuotaExceededError = (error: unknown): boolean => {
+    if (!error || typeof error !== 'object') return false;
+    const err = error as { name?: string; code?: number };
+    return (
+        err.name === 'QuotaExceededError' ||
+        err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        err.code === 22 ||
+        err.code === 1014
+    );
+};
+
 const compactDashboardData = (data: DashboardQueryData): DashboardQueryData => ({
     ...data,
     academicRecords: data.academicRecords.slice(0, MAX_CACHED_ACADEMIC_RECORDS),
@@ -34,16 +45,19 @@ export function readDashboardOfflineCache(
     userRole: string | null | undefined,
 ): DashboardOfflineSnapshot | null {
     if (!userId) return null;
+    const key = cacheKey(userId, userRole ?? '');
     try {
-        const raw = localStorage.getItem(cacheKey(userId, userRole ?? ''));
+        const raw = localStorage.getItem(key);
         if (!raw) return null;
         const parsed = JSON.parse(raw) as Partial<DashboardOfflineSnapshot>;
-        if (!parsed || typeof parsed !== 'object' || !parsed.data || !parsed.savedAt) {
+        if (!parsed || typeof parsed !== 'object' || !parsed.data || typeof parsed.savedAt !== 'string') {
+            localStorage.removeItem(key);
             return null;
         }
-        const age = Date.now() - Date.parse(parsed.savedAt);
-        if (!Number.isNaN(age) && age >= CACHE_MAX_AGE_MS) {
-            localStorage.removeItem(cacheKey(userId, userRole ?? ''));
+        const savedAtMs = Date.parse(parsed.savedAt);
+        const age = Date.now() - savedAtMs;
+        if (Number.isNaN(savedAtMs) || Number.isNaN(age) || age >= CACHE_MAX_AGE_MS) {
+            localStorage.removeItem(key);
             return null;
         }
         return {
@@ -51,6 +65,11 @@ export function readDashboardOfflineCache(
             savedAt: parsed.savedAt,
         };
     } catch {
+        try {
+            localStorage.removeItem(key);
+        } catch {
+            // Storage unavailable
+        }
         return null;
     }
 }
@@ -61,14 +80,52 @@ export function writeDashboardOfflineCache(
     data: DashboardQueryData,
 ): void {
     if (!userId) return;
+    const key = cacheKey(userId, userRole ?? '');
+    let serialized: string;
     try {
         const snapshot: DashboardOfflineSnapshot = {
             data: compactDashboardData(data),
             savedAt: new Date().toISOString(),
         };
-        localStorage.setItem(cacheKey(userId, userRole ?? ''), JSON.stringify(snapshot));
+        serialized = JSON.stringify(snapshot);
     } catch {
-        // Ignore quota errors or private browsing restrictions; live queries remain unaffected.
+        return;
+    }
+
+    try {
+        localStorage.setItem(key, serialized);
+    } catch (error) {
+        if (isQuotaExceededError(error)) {
+            clearAllDashboardOfflineCache();
+            try {
+                localStorage.setItem(key, serialized);
+            } catch {
+                // Still exceeds quota; fail safely without affecting live queries.
+            }
+        }
+        // Ignore private browsing or storage restrictions; live queries remain unaffected.
+    }
+}
+
+/**
+ * Invalidates cached dashboard snapshots for a specific user (across all roles),
+ * or all cached dashboard snapshots when `userId` is omitted.
+ */
+export function invalidateDashboardOfflineCache(userId?: string | null): void {
+    if (!userId) {
+        clearAllDashboardOfflineCache();
+        return;
+    }
+    try {
+        const prefix = `${CACHE_PREFIX}:${userId}:`;
+        const keys: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key?.startsWith(prefix)) keys.push(key);
+        }
+        keys.forEach((key) => localStorage.removeItem(key));
+    } catch {
+        // Storage unavailable
     }
 }
 

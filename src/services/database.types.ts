@@ -3017,7 +3017,7 @@ export type Database = {
           access_code: string | null
           avatar_url: string | null
           birth_date: string | null
-          class_id: string
+          class_id: string | null
           created_at: string
           deleted_at: string | null
           gender: Database["public"]["Enums"]["gender_enum"]
@@ -3037,7 +3037,7 @@ export type Database = {
           access_code?: string | null
           avatar_url?: string | null
           birth_date?: string | null
-          class_id: string
+          class_id?: string | null
           created_at?: string
           deleted_at?: string | null
           gender?: Database["public"]["Enums"]["gender_enum"]
@@ -3056,7 +3056,7 @@ export type Database = {
           access_code?: string | null
           avatar_url?: string | null
           birth_date?: string | null
-          class_id?: string
+          class_id?: string | null
           created_at?: string
           deleted_at?: string | null
           gender?: Database["public"]["Enums"]["gender_enum"]
@@ -3812,11 +3812,11 @@ export type Database = {
         Args: {
           p_copy_teacher_assignments?: boolean
           p_from_academic_year_id: string
-          p_from_semester_id: string
-          p_graduation_year: string
+          p_from_semester_id: string | null
+          p_graduation_year: string | null
           p_moves: Json
           p_to_academic_year_id: string
-          p_to_semester_id: string
+          p_to_semester_id: string | null
         }
         Returns: Json
       }
@@ -4117,10 +4117,10 @@ export type Database = {
         Args: {
           p_copy_teacher_assignments?: boolean
           p_draft_allocations: Json
-          p_from_academic_year_id: string
-          p_from_semester_id: string
-          p_to_academic_year_id: string
-          p_to_semester_id: string
+          p_from_academic_year_id: string | null
+          p_from_semester_id: string | null
+          p_to_academic_year_id: string | null
+          p_to_semester_id: string | null
         }
         Returns: string
       }

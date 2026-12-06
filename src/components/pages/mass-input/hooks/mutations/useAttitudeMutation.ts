@@ -3,7 +3,7 @@ import type { AppUser } from '../../../../../hooks/useAuth';
 import { Database } from '../../../../../services/database.types';
 import { recordAction } from '../../../../../services/UndoManager';
 import { schoolDate } from '../../../../../utils/reminderDates';
-import { addToQueue } from '../../../../../services/offline/functionalQueue';
+import * as functionalQueue from '../../../../../services/offline/functionalQueue';
 import { isNetworkError } from '../../../../../services/queuedGradeSync';
 
 /** Mutation outcome that saved the main data but needs the teacher's attention. */
@@ -77,30 +77,113 @@ const buildAttitudeSummaryRows = (
         user_id: userId,
     }));
 
+const getAlreadyQueuedAttitudeQuizStudentIds = async (
+    userId: string,
+    resolvedName: string,
+    resolvedCategory: string,
+    resolvedDate: string,
+    semesterId: string | null,
+): Promise<Set<string>> => {
+    const queuedIds = new Set<string>();
+    if (typeof functionalQueue.getQueue !== 'function') {
+        return queuedIds;
+    }
+
+    try {
+        const existingQueue = await functionalQueue.getQueue();
+        for (const item of existingQueue) {
+            if (
+                item.table !== 'quiz_points' ||
+                item.operation !== 'insert' ||
+                item.status === 'success' ||
+                (item.userId && item.userId !== userId)
+            ) {
+                continue;
+            }
+            const rows = Array.isArray(item.payload) ? item.payload : [item.payload];
+            for (const row of rows) {
+                if (!row || typeof row !== 'object') continue;
+                const rec = row as Partial<QuizPointInsert>;
+                const sameSemester = (rec.semester_id ?? null) === (semesterId ?? null);
+                if (
+                    typeof rec.student_id === 'string' &&
+                    rec.quiz_name === resolvedName &&
+                    rec.category === resolvedCategory &&
+                    rec.quiz_date === resolvedDate &&
+                    sameSemester
+                ) {
+                    queuedIds.add(rec.student_id);
+                }
+            }
+        }
+    } catch {
+        // If queue inspection fails, proceed without blocking offline queueing.
+    }
+
+    return queuedIds;
+};
+
 const queueAttitudeOffline = async (
     quizRecords: QuizPointInsert[],
     summaryRows: AttitudeRecordInsert[],
     resolvedName: string,
+    resolvedCategory: string,
+    resolvedDate: string,
+    semesterId: string | null,
     userId: string,
     includeQuizPoints: boolean,
+    shouldBypassGuard: boolean,
 ): Promise<string> => {
-    if (includeQuizPoints && quizRecords.length > 0) {
-        await addToQueue({
-            table: 'quiz_points',
-            operation: 'insert',
-            payload: quizRecords as unknown as Record<string, unknown>[],
+    let recordsToQueue = quizRecords;
+    let skippedDuplicateCount = 0;
+
+    if (includeQuizPoints && quizRecords.length > 0 && !shouldBypassGuard) {
+        const alreadyQueued = await getAlreadyQueuedAttitudeQuizStudentIds(
             userId,
-        });
+            resolvedName,
+            resolvedCategory,
+            resolvedDate,
+            semesterId,
+        );
+        if (alreadyQueued.size > 0) {
+            recordsToQueue = quizRecords.filter((rec) => !alreadyQueued.has(rec.student_id));
+            skippedDuplicateCount = quizRecords.length - recordsToQueue.length;
+        }
     }
+
+    if (includeQuizPoints && recordsToQueue.length > 0) {
+        await functionalQueue.addToQueue(
+            {
+                table: 'quiz_points',
+                operation: 'insert',
+                payload: recordsToQueue as unknown as Record<string, unknown>[],
+                userId,
+            },
+            { requirePersistence: true },
+        );
+    }
+
     if (summaryRows.length > 0) {
-        await addToQueue({
-            table: 'attitude_records',
-            operation: 'insert',
-            payload: summaryRows as unknown as Record<string, unknown>[],
-            userId,
-        });
+        await functionalQueue.addToQueue(
+            {
+                table: 'attitude_records',
+                operation: 'insert',
+                payload: summaryRows as unknown as Record<string, unknown>[],
+                userId,
+            },
+            { requirePersistence: true },
+        );
     }
-    const count = includeQuizPoints ? quizRecords.length : summaryRows.length;
+
+    if (includeQuizPoints && recordsToQueue.length === 0 && skippedDuplicateCount > 0) {
+        return `Offline: Poin sikap (+1 ${resolvedName}) untuk ${skippedDuplicateCount} siswa sudah ada di antrean perangkat; rekap sikap diperbarui dan akan otomatis terkirim saat online.`;
+    }
+
+    const count = includeQuizPoints ? recordsToQueue.length : summaryRows.length;
+    if (includeQuizPoints && skippedDuplicateCount > 0) {
+        return `Offline: Poin sikap (+1 ${resolvedName}) untuk ${count} siswa disimpan ke antrean perangkat (${skippedDuplicateCount} siswa sudah ada di antrean) dan akan otomatis terkirim saat online.`;
+    }
+
     return includeQuizPoints
         ? `Offline: Poin sikap (+1 ${resolvedName}) untuk ${count} siswa disimpan ke antrean perangkat dan akan otomatis terkirim saat online.`
         : `Poin sikap (+1 ${resolvedName}) tercatat; rekap sikap untuk ${count} siswa disimpan ke antrean perangkat untuk sinkronisasi otomatis saat online.`;
@@ -232,7 +315,17 @@ export async function executeAttitudeMutation({
                 resolvedNotes,
                 semesterId,
             );
-            return await queueAttitudeOffline(offlineQuizRecords, offlineSummaryRows, resolvedName, user.id, true);
+            return await queueAttitudeOffline(
+                offlineQuizRecords,
+                offlineSummaryRows,
+                resolvedName,
+                resolvedCategory,
+                resolvedDate,
+                semesterId,
+                user.id,
+                true,
+                shouldBypassGuard,
+            );
         }
 
         let duplicateStudentIds = new Set<string>();
@@ -335,8 +428,12 @@ export async function executeAttitudeMutation({
                     offlineQuizRecords,
                     offlineSummaryRows,
                     resolvedName,
+                    resolvedCategory,
+                    resolvedDate,
+                    semesterId,
                     user.id,
                     !quizPointsSaved,
+                    shouldBypassGuard,
                 );
             }
             throw error;

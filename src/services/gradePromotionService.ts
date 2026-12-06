@@ -572,9 +572,10 @@ export async function resolveHistoricalClassName(
 
     try {
         const { data, error } = await supabase.from('student_class_histories')
-            .select('from_class_name')
+            .select('from_class_name, grade_promotion_batches!inner(status)')
             .eq('student_id', studentId)
             .eq('academic_year_id', academicYearId)
+            .eq('grade_promotion_batches.status', 'applied')
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle();

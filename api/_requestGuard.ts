@@ -26,18 +26,28 @@ export interface RateLimitResult {
 
 type RateLimitEntry = { count: number; resetAt: number; burstUsed: number };
 
-const DEFAULT_ORIGIN_PATTERNS = [
+const PRODUCTION_ORIGIN_PATTERNS = [
   'https://guru-cerdas.my.id',
   'https://*.guru-cerdas.my.id',
+];
+
+const DEV_ORIGIN_PATTERNS = [
   'http://localhost:*',
   'http://127.0.0.1:*',
 ];
 
+const REDIS_TIMEOUT_MS = 1_500;
+
 /**
- * Beyond this size the in-memory store is pruned of expired entries before a
- * new one is written, so a flood of unique IPs cannot grow it without bound.
+ * Beyond this size the in-memory store is pruned of expired entries (and oldest
+ * entries if still full) before a new one is written, so a flood of unique IPs
+ * cannot grow it without bound.
  */
 const MAX_RATE_LIMIT_ENTRIES = 5_000;
+
+function isProductionEnv(): boolean {
+  return process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+}
 
 function extractExplicitOrigin(req: ExtendedRequest): string | undefined {
   const origin = req.headers.origin;
@@ -53,27 +63,32 @@ function extractExplicitOrigin(req: ExtendedRequest): string | undefined {
   return undefined;
 }
 
+function buildWildcardRegex(pattern: string): RegExp {
+  const escaped = pattern.replace(/[-/\\^$+?.()|[\]{}]/g, '\\$&');
+  const regexBody = escaped
+    .replace(/:\*$/, ':\\d+')
+    .replace(/\*/g, '[a-z0-9-]+');
+  return new RegExp(`^${regexBody}$`, 'i');
+}
+
 function matchesAllowlist(origin: string, allowedOriginEnv: string | undefined): boolean {
   const configuredPatterns = allowedOriginEnv
     ? allowedOriginEnv.split(',').map((item) => item.trim()).filter(Boolean)
     : [];
-  const allPatterns = [...configuredPatterns, ...DEFAULT_ORIGIN_PATTERNS];
+  const defaultPatterns = isProductionEnv()
+    ? PRODUCTION_ORIGIN_PATTERNS
+    : [...PRODUCTION_ORIGIN_PATTERNS, ...DEV_ORIGIN_PATTERNS];
+  const allPatterns = [...configuredPatterns, ...defaultPatterns];
 
   return allPatterns.some((pattern) => {
     if (pattern === origin) return true;
     if (pattern.includes('*')) {
-      const regexStr =
-        '^' +
-        pattern
-          .replace(/[-/\\^$+?.()|[\]{}]/g, '\\$&')
-          .replace(/\*/g, '[a-zA-Z0-9-.:]+') +
-        '$';
-      return new RegExp(regexStr).test(origin);
+      return buildWildcardRegex(pattern).test(origin);
     }
     try {
       const patternUrl = new URL(pattern);
       const originUrl = new URL(origin);
-      if (patternUrl.protocol === originUrl.protocol) {
+      if (patternUrl.protocol === originUrl.protocol && patternUrl.port === originUrl.port) {
         const pHost = patternUrl.hostname.toLowerCase();
         const oHost = originUrl.hostname.toLowerCase();
         return oHost === pHost || oHost.endsWith('.' + pHost);
@@ -92,39 +107,27 @@ function matchesAllowlist(origin: string, allowedOriginEnv: string | undefined):
  */
 export function isOriginAllowed(req: ExtendedRequest, allowedOriginEnv: string | undefined): boolean {
   const explicitOrigin = extractExplicitOrigin(req);
-  const reqHost = ((req.headers['x-forwarded-host'] || req.headers.host) as string | undefined)?.toLowerCase();
-
   if (explicitOrigin) {
-    if (reqHost) {
-      try {
-        const parsed = new URL(explicitOrigin);
-        const originHost = parsed.host.toLowerCase();
-        const originHostname = parsed.hostname.toLowerCase();
-        const reqHostname = reqHost.split(':')[0];
-        if (originHost === reqHost || originHostname === reqHostname) {
-          return true;
-        }
-      } catch {
-        /* ignore malformed URL */
-      }
-    }
     return matchesAllowlist(explicitOrigin, allowedOriginEnv);
   }
 
+  const reqHost = ((req.headers['x-forwarded-host'] || req.headers.host) as string | undefined)?.toLowerCase();
   if (!reqHost) return false;
   const proto = ((req.headers['x-forwarded-proto'] || 'https') as string).toLowerCase();
   return matchesAllowlist(`${proto}://${reqHost}`, allowedOriginEnv);
 }
 
+function firstForwardedIp(header: string | string[] | undefined): string | undefined {
+  if (typeof header !== 'string') return undefined;
+  const ip = header.split(',')[0]?.trim();
+  return ip || undefined;
+}
+
 export function getClientKey(req: ExtendedRequest): string {
-  const xRealIp = req.headers['x-real-ip'];
-  const xForwardedFor = req.headers['x-forwarded-for'];
-  const remoteAddress =
-    typeof xRealIp === 'string'
-      ? xRealIp
-      : typeof xForwardedFor === 'string'
-        ? xForwardedFor.split(',')[0].trim()
-        : req.socket?.remoteAddress;
+  const vercelForwardedFor = firstForwardedIp(req.headers['x-vercel-forwarded-for']);
+  const xRealIp = typeof req.headers['x-real-ip'] === 'string' ? req.headers['x-real-ip'].trim() || undefined : undefined;
+  const xForwardedFor = firstForwardedIp(req.headers['x-forwarded-for']);
+  const remoteAddress = vercelForwardedFor ?? xRealIp ?? xForwardedFor ?? req.socket?.remoteAddress;
   // Deliberately IP-only: a User-Agent in the key lets one caller mint unlimited
   // buckets by rotating the header.
   return remoteAddress || 'unknown';
@@ -139,11 +142,21 @@ export function createRateLimiter(config: RateLimitConfig) {
     }
   }
 
+  function evictIfFull(now: number): void {
+    if (store.size < MAX_RATE_LIMIT_ENTRIES) return;
+    pruneExpired(now);
+    while (store.size >= MAX_RATE_LIMIT_ENTRIES) {
+      const oldestKey = store.keys().next().value;
+      if (oldestKey === undefined) break;
+      store.delete(oldestKey);
+    }
+  }
+
   function allowInMemory(key: string): RateLimitResult {
     const now = Date.now();
-    if (store.size >= MAX_RATE_LIMIT_ENTRIES) pruneExpired(now);
     const existing = store.get(key);
     if (!existing || existing.resetAt <= now) {
+      if (!existing) evictIfFull(now);
       store.set(key, { count: 1, resetAt: now + config.windowMs, burstUsed: 0 });
       return { allowed: true, retryAfterMs: 0 };
     }
@@ -160,12 +173,14 @@ export function createRateLimiter(config: RateLimitConfig) {
 
   async function allowRedis(key: string, redisUrl: string, redisToken: string): Promise<RateLimitResult> {
     try {
+      const baseUrl = redisUrl.replace(/\/+$/, '');
       const windowSeconds = Math.ceil(config.windowMs / 1000);
       const limit = config.max + config.burst;
-      const response = await fetch(`${redisUrl}/pipeline`, {
+      const response = await fetch(`${baseUrl}/pipeline`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify([['INCR', key], ['TTL', key]]),
+        signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
       });
       if (!response.ok) {
         throw new Error(`Upstash Redis HTTP error: ${response.status}`);
@@ -174,8 +189,11 @@ export function createRateLimiter(config: RateLimitConfig) {
       const count = Number(results[0]?.result);
       const ttl = Number(results[1]?.result);
       if (ttl === -1) {
-        await fetch(`${redisUrl}/expire/${key}/${windowSeconds}`, {
-          headers: { Authorization: `Bearer ${redisToken}` },
+        await fetch(baseUrl, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(['EXPIRE', key, windowSeconds]),
+          signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
         });
       }
       if (count > limit) {

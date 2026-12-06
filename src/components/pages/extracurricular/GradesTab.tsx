@@ -159,7 +159,8 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                             type="button"
                             disabled={isSavingBulk}
                             onClick={onAutoFillDescriptions}
-                            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] py-2 bg-amber-50 dark:bg-amber-900/20 hover:bg-amber-100 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
+                            aria-label={`Isi deskripsi otomatis untuk ${summaryStats.missingDescWithGrade} siswa`}
+                            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 bg-amber-50 dark:bg-amber-900/20 hover:bg-amber-100 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
                             title="Isi deskripsi otomatis sesuai predikat untuk siswa yang belum memiliki deskripsi"
                         >
                             <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
@@ -174,7 +175,8 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                         type="button"
                         onClick={onExportPDF}
                         disabled={enrollments.length === 0}
-                        className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[42px] py-2 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/30 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/50 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
+                        aria-label="Export rekap nilai ke PDF"
+                        className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[44px] py-2 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/30 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/50 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
                     >
                         <FileText className="w-4 h-4 shrink-0" />
                         Export PDF
@@ -183,7 +185,8 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                         type="button"
                         onClick={onExportExcel}
                         disabled={enrollments.length === 0}
-                        className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[42px] py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:hover:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
+                        aria-label="Export rekap nilai ke Excel"
+                        className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[44px] py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:hover:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
                     >
                         <FileSpreadsheet className="w-4 h-4 shrink-0" />
                         Export Excel
@@ -252,13 +255,14 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                             placeholder="Cari nama siswa atau kelas..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full min-h-[44px] pl-9 pr-9 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500"
+                            className="w-full min-h-[44px] pl-9 pr-11 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500"
                         />
                         {searchTerm && (
                             <button
                                 type="button"
                                 onClick={() => setSearchTerm('')}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600"
+                                aria-label="Hapus pencarian"
+                                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                             >
                                 <X className="w-4 h-4" />
                             </button>
@@ -316,20 +320,20 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50 block lg:table-row-group">
                             {enrollments.length === 0 ? (
-                                <tr>
+                                <tr className="block lg:table-row">
                                     <td
                                         colSpan={4}
-                                        className="px-6 py-16 text-center text-slate-500 dark:text-slate-400"
+                                        className="block lg:table-cell px-6 py-16 text-center text-slate-500 dark:text-slate-400"
                                     >
                                         <GraduationCap className="w-12 h-12 mx-auto mb-3 opacity-20 text-slate-400" />
                                         Belum ada siswa yang terdaftar di ekstrakurikuler ini.
                                     </td>
                                 </tr>
                             ) : filteredEnrollments.length === 0 ? (
-                                <tr>
+                                <tr className="block lg:table-row">
                                     <td
                                         colSpan={4}
-                                        className="px-6 py-12 text-center text-slate-500 dark:text-slate-400"
+                                        className="block lg:table-cell px-6 py-12 text-center text-slate-500 dark:text-slate-400"
                                     >
                                         Tidak ada siswa yang cocok dengan filter pencarian.
                                     </td>
@@ -399,7 +403,8 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                                 type="button"
                                                                 disabled={isScoreInvalid}
                                                                 onClick={() => onSaveGrade(enrollment)}
-                                                                className="inline-flex items-center gap-1 px-3 min-h-[36px] py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors disabled:opacity-50"
+                                                                aria-label={`Simpan nilai untuk ${enrollment.name}`}
+                                                                className="inline-flex items-center gap-1 px-3 min-h-[44px] lg:min-h-[36px] py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors disabled:opacity-50"
                                                             >
                                                                 <Save className="w-3.5 h-3.5" />
                                                                 Simpan
@@ -427,6 +432,8 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                                 type="button"
                                                                 disabled={!canEdit}
                                                                 title={`Predikat ${grade} (${GRADE_LABELS[grade]})`}
+                                                                aria-label={`Pilih predikat ${grade} (${GRADE_LABELS[grade]}) untuk ${enrollment.name}`}
+                                                                aria-pressed={isSelected}
                                                                 onClick={() => {
                                                                     onUpdateDraft(key, { grade });
                                                                     onSaveGrade(enrollment, { grade });
@@ -489,7 +496,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                         onUpdateDraft(key, { score: nextScore });
                                                     }}
                                                     onBlur={() => {
-                                                        if (!isScoreInvalid) {
+                                                        if (isDirty && !isScoreInvalid) {
                                                             onSaveGrade(enrollment);
                                                         }
                                                     }}
@@ -523,7 +530,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                         })
                                                     }
                                                     onBlur={() => {
-                                                        if (!isScoreInvalid) {
+                                                        if (isDirty && !isScoreInvalid) {
                                                             onSaveGrade(enrollment);
                                                         }
                                                     }}
@@ -533,6 +540,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                 {canEdit && currentGrade && !currentDescription.trim() && (
                                                     <button
                                                         type="button"
+                                                        aria-label={`Gunakan template deskripsi predikat ${currentGrade} untuk ${enrollment.name}`}
                                                         onClick={() => {
                                                             const template =
                                                                 DEFAULT_GRADE_DESCRIPTIONS[currentGrade] ||
@@ -546,7 +554,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                                 });
                                                             }
                                                         }}
-                                                        className="mt-1.5 inline-flex items-center gap-1 py-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline"
+                                                        className="mt-1.5 inline-flex items-center gap-1 min-h-[44px] lg:min-h-0 py-2 lg:py-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline"
                                                     >
                                                         <Sparkles className="w-3.5 h-3.5 shrink-0" />
                                                         Gunakan template deskripsi Predikat {currentGrade}

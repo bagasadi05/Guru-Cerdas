@@ -27,19 +27,24 @@ import { beginSyncBypass, endSyncBypass } from '../syncBypass';
 import type { Database } from '../database.types';
 import type { QueuedMutation, SyncProgress } from './types';
 
+export type ProcessQueueResult = SyncProgress & {
+    syncedTables: Set<QueuedMutation['table']>;
+    firstError?: string;
+};
 
 const QUEUE_KEY = 'supabase-offline-queue';
 const DB_NAME = 'PortalGuruOfflineDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'offlineQueue';
-
-// ============================================
+const SYNC_LOCK_NAME = 'guru-cerdas-offline-queue-sync';
+const STALE_LEASE_MS = 60_000;
 
 // ============================================
 // ORIGINAL FUNCTIONAL INDEXEDDB SETUP
 // ============================================
 
 let db: IDBDatabase | null = null;
+let inFlightProcessQueue: Promise<ProcessQueueResult> | null = null;
 let syncProgressListeners: ((progress: SyncProgress) => void)[] = [];
 let currentSyncProgress: SyncProgress = {
     total: 0,
@@ -47,6 +52,15 @@ let currentSyncProgress: SyncProgress = {
     succeeded: 0,
     failed: 0,
     status: 'idle'
+};
+
+const isPurgeableTable = (table: string | undefined): boolean => {
+    return !table || table === 'rpc' || table === 'audit_logs';
+};
+
+const matchesUserScope = (mutation: QueuedMutation, userId?: string | null): boolean => {
+    if (!userId) return true;
+    return !mutation.userId || mutation.userId === userId;
 };
 
 /**
@@ -72,8 +86,20 @@ export const initDB = (): Promise<IDBDatabase> => {
         };
 
         request.onsuccess = () => {
-            db = request.result;
-            resolve(db);
+            const database = request.result;
+            database.onclose = () => {
+                if (db === database) {
+                    db = null;
+                }
+            };
+            database.onversionchange = () => {
+                database.close?.();
+                if (db === database) {
+                    db = null;
+                }
+            };
+            db = database;
+            resolve(database);
         };
 
         request.onupgradeneeded = (event) => {
@@ -276,19 +302,24 @@ export const clearQueue = async (): Promise<void> => {
 };
 
 /**
- * Get pending mutations count
+ * Get pending mutations count (optionally scoped to a specific userId)
  */
-export const getPendingCount = async (): Promise<number> => {
+export const getPendingCount = async (userId?: string | null): Promise<number> => {
     const queue = await getQueue();
-    return queue.filter(m => (m.status === 'pending' || m.status === 'failed') && m.table !== 'rpc' && !!m.table).length;
+    return queue.filter(
+        m =>
+            (m.status === 'pending' || m.status === 'failed') &&
+            !isPurgeableTable(m.table) &&
+            matchesUserScope(m, userId)
+    ).length;
 };
 
 /**
- * Get failed mutations
+ * Get failed mutations (optionally scoped to a specific userId)
  */
-export const getFailedMutations = async (): Promise<QueuedMutation[]> => {
+export const getFailedMutations = async (userId?: string | null): Promise<QueuedMutation[]> => {
     const queue = await getQueue();
-    return queue.filter(m => m.status === 'failed');
+    return queue.filter(m => m.status === 'failed' && matchesUserScope(m, userId));
 };
 
 /**
@@ -359,7 +390,7 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
     try {
         const { data: sessionData } = await supabase.auth.getSession();
         const currentUserId = sessionData.session?.user?.id;
-        
+
         if (!sessionData.session) {
             logger.info('Session is null during replay, keeping item pending', 'OfflineQueue', { id: mutation.id });
             throw createCodedError('SESSION_NULL', 'SESSION_NULL');
@@ -375,10 +406,10 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                 throw createCodedError('USER_AMBIGUOUS', 'USER_AMBIGUOUS');
             }
         } else if (mutation.userId !== currentUserId) {
-            logger.info('Replay user mismatch, keeping item pending', 'OfflineQueue', { 
-                id: mutation.id, 
-                mutationUserId: mutation.userId, 
-                currentUserId 
+            logger.info('Replay user mismatch, keeping item pending', 'OfflineQueue', {
+                id: mutation.id,
+                mutationUserId: mutation.userId,
+                currentUserId
             });
             throw createCodedError('USER_MISMATCH', 'USER_MISMATCH');
         }
@@ -394,7 +425,7 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                     'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY || '',
                     'Authorization': `Bearer ${accessToken}`
                 };
-                
+
                 return await fetch(request.url, {
                     method: request.method,
                     headers,
@@ -411,10 +442,10 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                     logger.warn('Session refresh failed during replay, keeping item pending', 'OfflineQueue', refreshError);
                     throw createCodedError('SESSION_EXPIRED', 'SESSION_EXPIRED');
                 }
-                
+
                 token = refreshData.session.access_token;
                 response = await executeFetch(token!);
-                
+
                 if (response.status === 401) {
                     logger.error('Received 401 even after session refresh, keeping item pending', 'OfflineQueue');
                     throw createCodedError('SESSION_EXPIRED', 'SESSION_EXPIRED');
@@ -455,7 +486,42 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                     let nonConflictError: typeof result.error = null;
                     for (const row of rows) {
                         const single = await supabase.from('attitude_records').insert(row);
-                        if (single.error && single.error.code !== '23505') {
+                        if (single.error && single.error.code === '23505') {
+                            let lookupQuery = supabase
+                                .from('attitude_records')
+                                .select('id, notes')
+                                .eq('student_id', row.student_id)
+                                .eq('subject', row.subject ?? 'Umum')
+                                .eq('assessment_name', row.assessment_name ?? '')
+                                .is('deleted_at', null);
+                            lookupQuery = row.semester_id
+                                ? lookupQuery.eq('semester_id', row.semester_id)
+                                : lookupQuery.is('semester_id', null);
+
+                            const { data: existingRows, error: lookupError } = await lookupQuery.limit(1);
+                            if (lookupError) {
+                                nonConflictError = lookupError;
+                                break;
+                            }
+
+                            const existing = existingRows?.[0];
+                            if (existing) {
+                                const { error: updateError } = await supabase
+                                    .from('attitude_records')
+                                    .update({
+                                        date: row.date,
+                                        spiritual_predicate: row.spiritual_predicate,
+                                        social_predicate: row.social_predicate,
+                                        notes: row.notes || existing.notes,
+                                        updated_at: new Date().toISOString(),
+                                    })
+                                    .eq('id', existing.id);
+                                if (updateError) {
+                                    nonConflictError = updateError;
+                                    break;
+                                }
+                            }
+                        } else if (single.error) {
                             nonConflictError = single.error;
                             break;
                         }
@@ -536,13 +602,10 @@ export const retryMutation = async (id: string): Promise<boolean> => {
     }
 };
 
-/**
- * Process all pending mutations with exponential backoff
- *
- * @returns {Promise<SyncProgress>} Final sync progress after processing the queue.
- */
-export const processQueue = async (): Promise<SyncProgress> => {
-    if (!navigator.onLine) {
+const executeProcessQueue = async (): Promise<ProcessQueueResult> => {
+    const syncedTables = new Set<QueuedMutation['table']>();
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
         const progress: SyncProgress = {
             total: 0,
             processed: 0,
@@ -551,17 +614,37 @@ export const processQueue = async (): Promise<SyncProgress> => {
             status: 'idle'
         };
         notifySyncProgress(progress);
-        return progress;
+        return { ...progress, syncedTables };
     }
 
     const queue = await getQueue();
     // Auto-purge corrupted legacy RPC entries and non-sync tables (audit_logs)
-    const corrupted = queue.filter(m => m.table === 'rpc' || !m.table || m.table === 'audit_logs');
+    const corrupted = queue.filter(m => isPurgeableTable(m.table));
     for (const item of corrupted) {
         await removeMutation(item.id).catch(() => {});
     }
-    const cleanQueue = queue.filter(m => m.table !== 'rpc' && !!m.table && m.table !== 'audit_logs');
-    const pendingMutations = cleanQueue.filter(m => m.status === 'pending' || m.status === 'failed');
+    const cleanQueue = queue.filter(m => !isPurgeableTable(m.table));
+
+    // Stale-lease recovery: reset items stuck in 'processing' for > 60s back to 'pending'
+    const now = Date.now();
+    const recoveredQueue: QueuedMutation[] = [];
+    for (const item of cleanQueue) {
+        if (item.status === 'processing') {
+            const leaseStart = item.lastAttempt ?? item.createdAt ?? 0;
+            if (now - leaseStart > STALE_LEASE_MS) {
+                logger.warn(`Recovering stale processing mutation ${item.id} (${item.table})`, 'OfflineQueue');
+                await updateMutation(item.id, { status: 'pending' });
+                recoveredQueue.push({ ...item, status: 'pending' });
+                continue;
+            }
+        }
+        recoveredQueue.push(item);
+    }
+
+    // FIFO ordering by createdAt ASC
+    const pendingMutations = recoveredQueue
+        .filter(m => m.status === 'pending' || m.status === 'failed')
+        .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
 
     if (pendingMutations.length === 0) {
         const progress: SyncProgress = {
@@ -572,7 +655,7 @@ export const processQueue = async (): Promise<SyncProgress> => {
             status: 'completed'
         };
         notifySyncProgress(progress);
-        return progress;
+        return { ...progress, syncedTables };
     }
 
     const progress: SyncProgress = {
@@ -582,6 +665,7 @@ export const processQueue = async (): Promise<SyncProgress> => {
         failed: 0,
         status: 'syncing'
     };
+    let firstError: string | undefined;
     notifySyncProgress(progress);
 
     for (const mutation of pendingMutations) {
@@ -590,6 +674,7 @@ export const processQueue = async (): Promise<SyncProgress> => {
             await updateMutation(mutation.id, { status: 'failed', error: 'Max retries exceeded' });
             progress.processed++;
             progress.failed++;
+            if (!firstError) firstError = 'Max retries exceeded';
             notifySyncProgress({ ...progress });
             continue;
         }
@@ -605,20 +690,35 @@ export const processQueue = async (): Promise<SyncProgress> => {
         try {
             await processMutation(mutation);
             await removeMutation(mutation.id);
+            syncedTables.add(mutation.table);
             progress.succeeded++;
         } catch (error: unknown) {
             const errCode = typeof error === 'object' && error !== null && 'code' in error
                 ? String((error as { code?: unknown }).code ?? '')
                 : undefined;
             const errorMessage = error instanceof Error ? error.message : String(error);
-            const isSessionIssue = errCode === 'SESSION_NULL' || errCode === 'SESSION_EXPIRED' || errCode === 'USER_MISMATCH' || errCode === 'USER_AMBIGUOUS';
+            const isSessionIssue = errCode === 'SESSION_NULL' || errCode === 'SESSION_EXPIRED';
+            const isUserOwnershipIssue = errCode === 'USER_MISMATCH' || errCode === 'USER_AMBIGUOUS';
 
             if (isSessionIssue) {
-                logger.warn('Sync halted due to auth session/user issue', 'OfflineQueue', error);
+                logger.warn('Sync halted due to auth session issue', 'OfflineQueue', error);
                 await updateMutation(mutation.id, { status: 'pending', error: errorMessage });
                 progress.failed++;
+                progress.processed++;
+                if (!firstError) firstError = errorMessage;
                 notifySyncProgress({ ...progress });
                 break;
+            }
+
+            if (isUserOwnershipIssue) {
+                logger.warn('Skipping mutation for different/ambiguous user to avoid head-of-line blocking', 'OfflineQueue', {
+                    id: mutation.id,
+                    code: errCode
+                });
+                await updateMutation(mutation.id, { status: 'pending', error: errorMessage });
+                progress.processed++;
+                notifySyncProgress({ ...progress });
+                continue;
             }
 
             const isPermanent = isPermanentMutationError(error);
@@ -628,13 +728,16 @@ export const processQueue = async (): Promise<SyncProgress> => {
                 logger.error(`Permanent client error for ${mutation.table} (${mutation.id}), discarding: ${errorMessage}`, 'OfflineQueue', error);
                 await removeMutation(mutation.id).catch(() => {});
                 progress.failed++;
+                if (!firstError) firstError = errorMessage;
             } else if (isRLSError) {
                 logger.error('RLS Access Denied during replay, marking as failed', 'OfflineQueue', error);
+                const rlsMessage = `Akses ditolak: ${errorMessage}`;
                 await updateMutation(mutation.id, {
                     status: 'failed',
-                    error: `Akses ditolak: ${errorMessage}`
+                    error: rlsMessage
                 });
                 progress.failed++;
+                if (!firstError) firstError = rlsMessage;
             } else {
                 await updateMutation(mutation.id, {
                     status: 'failed',
@@ -642,6 +745,7 @@ export const processQueue = async (): Promise<SyncProgress> => {
                     retryCount: mutation.retryCount + 1
                 });
                 progress.failed++;
+                if (!firstError) firstError = errorMessage;
             }
         }
 
@@ -652,7 +756,41 @@ export const processQueue = async (): Promise<SyncProgress> => {
     progress.status = progress.failed > 0 ? 'error' : 'completed';
     notifySyncProgress(progress);
 
-    return progress;
+    return {
+        ...progress,
+        syncedTables,
+        ...(firstError ? { firstError } : {}),
+    };
+};
+
+/**
+ * Process all pending mutations with exponential backoff.
+ * Uses an in-flight singleton promise and Web Locks API (when available) to prevent concurrent sync loops.
+ *
+ * @returns {Promise<ProcessQueueResult>} Final sync progress and synced tables after processing the queue.
+ */
+export const processQueue = async (): Promise<ProcessQueueResult> => {
+    if (inFlightProcessQueue) {
+        return inFlightProcessQueue;
+    }
+
+    const runWithLock = async (): Promise<ProcessQueueResult> => {
+        if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+            return await navigator.locks.request(SYNC_LOCK_NAME, async () => {
+                return await executeProcessQueue();
+            });
+        }
+        return await executeProcessQueue();
+    };
+
+    const currentRun = runWithLock().finally(() => {
+        if (inFlightProcessQueue === currentRun) {
+            inFlightProcessQueue = null;
+        }
+    });
+
+    inFlightProcessQueue = currentRun;
+    return currentRun;
 };
 
 /**
@@ -666,12 +804,13 @@ export const discardMutation = async (id: string): Promise<void> => {
 };
 
 /**
- * Discard all failed mutations
+ * Discard all failed mutations (optionally scoped to a specific userId)
  *
- * @returns {Promise<void>} Resolves after every failed mutation is removed.
+ * @param {string | null} [userId] - Optional user ID to scope deletion.
+ * @returns {Promise<void>} Resolves after every matching failed mutation is removed.
  */
-export const discardAllFailed = async (): Promise<void> => {
+export const discardAllFailed = async (userId?: string | null): Promise<void> => {
     const queue = await getQueue();
-    const failedMutations = queue.filter(m => m.status === 'failed');
+    const failedMutations = queue.filter(m => m.status === 'failed' && matchesUserScope(m, userId));
     await Promise.all(failedMutations.map(m => removeMutation(m.id)));
 };

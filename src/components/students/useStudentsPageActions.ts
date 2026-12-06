@@ -447,7 +447,7 @@ export const useStudentsPageActions = ({
       isOpen: true,
       title: 'Buat Kode Akses',
       message: `Buat kode akses untuk "${student.name}"?`,
-      onConfirm: () => generateBulkCodes({ classId: student.class_id, studentIds: [student.id] }),
+      onConfirm: () => generateBulkCodes({ classId: student.class_id ?? activeClassId, studentIds: [student.id] }),
       confirmVariant: 'default',
       confirmText: 'Buat Kode',
     });

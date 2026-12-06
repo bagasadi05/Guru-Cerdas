@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import chromium from '@sparticuz/chromium';
-import puppeteer, { type Browser, type LaunchOptions } from 'puppeteer-core';
+import puppeteer, { type Browser, type LaunchOptions, type Page } from 'puppeteer-core';
 import { ExportHttpError } from './_documentExport.js';
 import {
   PAGE_MARGIN_MM,
@@ -10,7 +10,10 @@ import {
   type LessonPlanExportData,
 } from '../src/lib/modulAjarExport';
 
-const RENDER_TIMEOUT_MS = 25_000;
+const TOTAL_RENDER_BUDGET_MS = 45_000;
+const GOTENBERG_TIMEOUT_MS = 15_000;
+const MIN_FALLBACK_BUDGET_MS = 15_000;
+const MAX_PDF_BYTES = 15 * 1024 * 1024;
 const MAX_CONCURRENT_RENDERS = 2;
 const FONT_DIR = path.join(process.cwd(), 'node_modules', '@fontsource', 'tinos', 'files');
 
@@ -20,8 +23,24 @@ const LATIN_EXT_RANGE =
   'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF';
 
 let activeRenders = 0;
-let browserPromise: Promise<Browser> | null = null;
+let browserInstance: Browser | null = null;
+let browserLaunchPromise: Promise<Browser> | null = null;
 let fontCssPromise: Promise<string> | null = null;
+
+class GotenbergError extends Error {
+  constructor(
+    message: string,
+    public readonly status?: number,
+    public readonly nonRetryable = false,
+  ) {
+    super(message);
+    this.name = 'GotenbergError';
+  }
+}
+
+function isProductionEnv(): boolean {
+  return process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+}
 
 /**
  * Serverless Chromium ships without Times New Roman. Tinos is metric-compatible,
@@ -76,31 +95,43 @@ async function launchOptions(): Promise<LaunchOptions> {
   };
 }
 
+/**
+ * Single-flight Chromium launcher: concurrent callers share the in-flight launch
+ * promise so a disconnect never spawns duplicate Chromium processes.
+ */
 async function getBrowser(): Promise<Browser> {
-  if (browserPromise) {
-    const existing = await browserPromise.catch(() => null);
-    if (existing?.connected) return existing;
-    browserPromise = null;
+  if (browserInstance?.connected) {
+    return browserInstance;
   }
-  browserPromise = launchOptions().then((options) => puppeteer.launch(options));
-  try {
-    return await browserPromise;
-  } catch (error) {
-    browserPromise = null;
-    if (error instanceof ExportHttpError) throw error;
-    console.error('[document-export:pdf] Chromium failed to launch', error);
-    throw new ExportHttpError(503, 'RENDERER_UNAVAILABLE', 'Mesin PDF gagal dijalankan. Coba lagi sebentar.');
+  if (!browserLaunchPromise) {
+    browserLaunchPromise = (async () => {
+      try {
+        const options = await launchOptions();
+        const browser = await puppeteer.launch(options);
+        browserInstance = browser;
+        return browser;
+      } catch (error) {
+        if (error instanceof ExportHttpError) throw error;
+        console.error('[document-export:pdf] Chromium failed to launch', error);
+        throw new ExportHttpError(503, 'RENDERER_UNAVAILABLE', 'Mesin PDF gagal dijalankan. Coba lagi sebentar.');
+      } finally {
+        browserLaunchPromise = null;
+      }
+    })();
   }
+  return browserLaunchPromise;
 }
 
 async function resetBrowser(): Promise<void> {
-  const current = browserPromise;
-  browserPromise = null;
-  const browser = await current?.catch(() => null);
+  const current = browserInstance;
+  const pending = browserLaunchPromise;
+  browserInstance = null;
+  browserLaunchPromise = null;
+  const browser = current ?? (await pending?.catch(() => null));
   await browser?.close().catch(() => undefined);
 }
 
-function withTimeout<T>(work: Promise<T>, onTimeout: () => void): Promise<T> {
+function withTimeout<T>(work: Promise<T>, timeoutMs: number, onTimeout: () => void): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -108,8 +139,9 @@ function withTimeout<T>(work: Promise<T>, onTimeout: () => void): Promise<T> {
       reject(
         new ExportHttpError(504, 'TIMEOUT', 'Pembuatan PDF melebihi batas waktu. Coba lagi atau gunakan cetak browser.'),
       );
-    }, RENDER_TIMEOUT_MS);
+    }, timeoutMs);
   });
+  work.catch(() => undefined);
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
@@ -130,8 +162,8 @@ export interface GotenbergRenderParams {
 
 /**
  * Renders HTML to PDF via a companion Gotenberg 8 instance (e.g. self-hosted on VPS).
- * Throws on invalid URL, HTTP errors, timeouts, or non-PDF payloads so callers can
- * transparently fall back to local Chromium.
+ * Throws on invalid URL, HTTP errors, timeouts, oversized payloads, or non-PDF payloads
+ * so callers can transparently fall back to local Chromium when appropriate.
  */
 export async function renderViaGotenberg({
   html,
@@ -139,12 +171,25 @@ export async function renderViaGotenberg({
   footerTemplate,
   baseUrl,
   apiKey,
-  timeoutMs = RENDER_TIMEOUT_MS,
+  timeoutMs = GOTENBERG_TIMEOUT_MS,
 }: GotenbergRenderParams): Promise<Buffer> {
-  const parsed = new URL(baseUrl);
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`Unsupported Gotenberg protocol: ${parsed.protocol}`);
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new GotenbergError('Invalid Gotenberg URL', undefined, true);
   }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new GotenbergError(`Unsupported Gotenberg protocol: ${parsed.protocol}`, undefined, true);
+  }
+
+  const isLocalhost =
+    parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '::1';
+  if (isProductionEnv() && parsed.protocol !== 'https:' && !isLocalhost) {
+    throw new GotenbergError('Gotenberg URL must use https: in production', undefined, true);
+  }
+
   const endpoint = `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}/forms/chromium/convert/html`;
 
   const marginInches = (PAGE_MARGIN_MM / 25.4).toFixed(4);
@@ -182,14 +227,23 @@ export async function renderViaGotenberg({
       method: 'POST',
       headers,
       body: form,
+      redirect: 'error',
       signal: controller.signal,
     });
     if (!response.ok) {
-      throw new Error(`Gotenberg returned HTTP ${response.status}`);
+      const isAuthFailure = response.status === 401 || response.status === 403;
+      throw new GotenbergError(`Gotenberg returned HTTP ${response.status}`, response.status, isAuthFailure);
+    }
+    const contentLength = Number(response.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > MAX_PDF_BYTES) {
+      throw new GotenbergError(`Gotenberg PDF exceeds maximum size of ${MAX_PDF_BYTES} bytes`);
     }
     const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > MAX_PDF_BYTES) {
+      throw new GotenbergError(`Gotenberg PDF exceeds maximum size of ${MAX_PDF_BYTES} bytes`);
+    }
     if (buffer.length < PDF_MAGIC_HEADER.length || buffer.subarray(0, 5).toString('ascii') !== PDF_MAGIC_HEADER) {
-      throw new Error('Gotenberg response is not a valid PDF');
+      throw new GotenbergError('Gotenberg response is not a valid PDF');
     }
     return buffer;
   } finally {
@@ -202,7 +256,9 @@ export async function renderLessonPlanPdf(data: LessonPlanExportData): Promise<B
     throw new ExportHttpError(503, 'RENDERER_BUSY', 'Layanan PDF sedang sibuk. Coba lagi beberapa detik lagi.', 5);
   }
   activeRenders += 1;
+  const deadline = Date.now() + TOTAL_RENDER_BUDGET_MS;
   let timedOut = false;
+  const activePageRef: { current: Page | null } = { current: null };
 
   try {
     fontCssPromise ??= loadFontFaceCss();
@@ -212,6 +268,7 @@ export async function renderLessonPlanPdf(data: LessonPlanExportData): Promise<B
 
     const gotenbergUrl = process.env.GOTENBERG_URL?.trim();
     if (gotenbergUrl) {
+      const gotenbergBudgetMs = Math.min(GOTENBERG_TIMEOUT_MS, Math.max(1, deadline - Date.now()));
       try {
         return await renderViaGotenberg({
           html,
@@ -219,15 +276,43 @@ export async function renderLessonPlanPdf(data: LessonPlanExportData): Promise<B
           footerTemplate,
           baseUrl: gotenbergUrl,
           apiKey: process.env.GOTENBERG_API_KEY,
+          timeoutMs: gotenbergBudgetMs,
         });
       } catch (error) {
+        if (error instanceof GotenbergError && error.nonRetryable) {
+          console.error('[document-export:pdf] Gotenberg configuration/auth error', error);
+          throw new ExportHttpError(
+            503,
+            'RENDERER_UNAVAILABLE',
+            'Layanan PDF mengalami kesalahan konfigurasi. Gunakan cetak browser.',
+          );
+        }
+        const remainingAfterGotenberg = deadline - Date.now();
+        if (remainingAfterGotenberg < MIN_FALLBACK_BUDGET_MS) {
+          console.warn('[document-export:pdf] Gotenberg failed with insufficient budget for Chromium fallback', error);
+          throw new ExportHttpError(
+            504,
+            'TIMEOUT',
+            'Pembuatan PDF melebihi batas waktu. Coba lagi atau gunakan cetak browser.',
+          );
+        }
         console.warn('[document-export:pdf] Gotenberg failed, falling back to local Chromium', error);
       }
     }
 
-    const browser = await getBrowser();
-    const page = await browser.newPage();
+    const fallbackBudgetMs = deadline - Date.now();
+    if (fallbackBudgetMs <= 0) {
+      throw new ExportHttpError(
+        504,
+        'TIMEOUT',
+        'Pembuatan PDF melebihi batas waktu. Coba lagi atau gunakan cetak browser.',
+      );
+    }
+
     const render = (async () => {
+      const browser = await getBrowser();
+      const page = await browser.newPage();
+      activePageRef.current = page;
       try {
         await page.setRequestInterception(true);
         page.on('request', (request) => {
@@ -235,7 +320,7 @@ export async function renderLessonPlanPdf(data: LessonPlanExportData): Promise<B
           if (url.startsWith('data:') || url === 'about:blank') void request.continue();
           else void request.abort('blockedbyclient');
         });
-        await page.setContent(html, { waitUntil: 'load', timeout: RENDER_TIMEOUT_MS });
+        await page.setContent(html, { waitUntil: 'load', timeout: Math.max(1, deadline - Date.now()) });
         await page.evaluate('document.fonts.ready.then(() => true)');
         await page.emulateMediaType('print');
         const margin = `${PAGE_MARGIN_MM}mm`;
@@ -246,19 +331,30 @@ export async function renderLessonPlanPdf(data: LessonPlanExportData): Promise<B
           headerTemplate,
           footerTemplate,
           margin: { top: margin, right: margin, bottom: margin, left: margin },
-          timeout: RENDER_TIMEOUT_MS,
+          timeout: Math.max(1, deadline - Date.now()),
         });
-        return Buffer.from(pdf);
+        const buffer = Buffer.from(pdf);
+        if (buffer.length > MAX_PDF_BYTES) {
+          throw new ExportHttpError(413, 'DOCUMENT_TOO_LARGE', 'Ukuran PDF melebihi batas maksimum.');
+        }
+        return buffer;
       } finally {
+        activePageRef.current = null;
         await page.close().catch(() => undefined);
       }
     })();
 
-    return await withTimeout(render, () => {
+    return await withTimeout(render, fallbackBudgetMs, () => {
       timedOut = true;
+      void activePageRef.current?.close().catch(() => undefined);
     });
   } catch (error) {
-    if (timedOut) await resetBrowser();
+    if (timedOut) {
+      await activePageRef.current?.close().catch(() => undefined);
+      if (activeRenders <= 1) {
+        await resetBrowser();
+      }
+    }
     if (error instanceof ExportHttpError) throw error;
     console.error('[document-export:pdf] render failed', error);
     throw new ExportHttpError(500, 'RENDER_FAILED', 'PDF gagal dibuat. Coba lagi atau gunakan cetak browser.');

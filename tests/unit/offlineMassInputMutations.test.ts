@@ -6,10 +6,12 @@ import { violationList } from '../../src/services/violations.data';
 import type { AppUser } from '../../src/hooks/useAuth';
 
 const mockAddToQueue = vi.fn().mockResolvedValue(undefined);
+const mockGetQueue = vi.fn().mockResolvedValue([]);
 const mockFrom = vi.fn();
 
 vi.mock('../../src/services/offline/functionalQueue', () => ({
     addToQueue: (...args: unknown[]) => mockAddToQueue(...args),
+    getQueue: (...args: unknown[]) => mockGetQueue(...args),
 }));
 
 vi.mock('../../src/services/supabase', () => ({
@@ -41,6 +43,7 @@ describe('Offline queue support for violations, quiz points, and attitude points
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mockGetQueue.mockResolvedValue([]);
         setNavigatorOnline(true);
     });
 
@@ -170,6 +173,7 @@ describe('Offline queue support for violations, quiz points, and attitude points
                     }),
                 ]),
             }),
+            { requirePersistence: true },
         );
         expect(mockAddToQueue).toHaveBeenNthCalledWith(
             2,
@@ -188,6 +192,7 @@ describe('Offline queue support for violations, quiz points, and attitude points
                     }),
                 ]),
             }),
+            { requirePersistence: true },
         );
         expect(message).toMatch(/Offline: Poin sikap \(\+1 Shalat Dhuha Tertib\) untuk 2 siswa/);
     });
@@ -243,6 +248,7 @@ describe('Offline queue support for violations, quiz points, and attitude points
                 operation: 'insert',
                 userId: 'teacher-1',
             }),
+            { requirePersistence: true },
         );
         expect(message).toMatch(/rekap sikap untuk 1 siswa disimpan ke antrean perangkat/);
     });

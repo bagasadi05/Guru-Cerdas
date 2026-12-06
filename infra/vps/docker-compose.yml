@@ -12,16 +12,17 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      UPTIME_DOMAIN: ${UPTIME_DOMAIN}
-      UMAMI_DOMAIN: ${UMAMI_DOMAIN}
-      PDF_DOMAIN: ${PDF_DOMAIN}
-      GOTENBERG_API_KEY: ${GOTENBERG_API_KEY}
+      UPTIME_DOMAIN: ${UPTIME_DOMAIN:?UPTIME_DOMAIN is required}
+      UMAMI_DOMAIN: ${UMAMI_DOMAIN:?UMAMI_DOMAIN is required}
+      PDF_DOMAIN: ${PDF_DOMAIN:?PDF_DOMAIN is required}
+      GOTENBERG_API_KEY: ${GOTENBERG_API_KEY:?GOTENBERG_API_KEY is required}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     networks:
       - pg-net
+      - pdf-internal
     mem_limit: 128m
 
   uptime-kuma:
@@ -46,7 +47,7 @@ services:
     environment:
       POSTGRES_DB: umami
       POSTGRES_USER: umami
-      POSTGRES_PASSWORD: ${UMAMI_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${UMAMI_DB_PASSWORD:?UMAMI_DB_PASSWORD is required}
     command:
       - "postgres"
       - "-c"
@@ -72,9 +73,9 @@ services:
       umami-db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD}@umami-db:5432/umami
+      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD:?UMAMI_DB_PASSWORD is required}@umami-db:5432/umami
       DATABASE_TYPE: postgresql
-      APP_SECRET: ${UMAMI_APP_SECRET}
+      APP_SECRET: ${UMAMI_APP_SECRET:?UMAMI_APP_SECRET is required}
     networks:
       - pg-net
     mem_limit: 256m
@@ -85,19 +86,25 @@ services:
       retries: 3
 
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:8.32
     container_name: pg-gotenberg
     restart: unless-stopped
     command:
       - "gotenberg"
-      - "--api-timeout=25s"
+      - "--api-timeout=15s"
       - "--chromium-max-queue-size=10"
-      - "--chromium-allow-list=^file:///tmp/.*"
-      - "--chromium-deny-list=.*"
+      - "--chromium-allow-list=^(file:///tmp/|data:)"
       - "--chromium-disable-web-security=false"
+      - "--libreoffice-disable-routes=true"
     networks:
-      - pg-net
+      - pdf-internal
     mem_limit: 640m
+    shm_size: 256m
+    pids_limit: 256
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health || exit 1"]
       interval: 30s
@@ -107,6 +114,9 @@ services:
 networks:
   pg-net:
     driver: bridge
+  pdf-internal:
+    driver: bridge
+    internal: true
 
 volumes:
   caddy_data:

@@ -2,23 +2,15 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { useOfflineStatus } from './useOfflineStatus';
 import {
-    getQueue,
-    removeMutation,
-    updateMutation,
-    processMutation,
-    isPermanentMutationError,
+    getPendingCount,
+    processQueue as processOfflineQueue,
     type QueuedMutation,
 } from '../services/offlineQueue';
+import { supabase } from '../services/supabase';
+import { invalidateDashboardOfflineCache } from '../utils/dashboardOfflineCache';
 import { queryKeys } from '../lib/queryKeys';
 import { useToast } from './useToast';
 import { logger } from '../services/logger';
-
-/**
- * Helper to identify invalid/legacy tables that should never be replayed in offline queue
- */
-const isPurgeableTable = (table: string | undefined): boolean => {
-    return !table || table === 'rpc' || table === 'audit_logs';
-};
 
 /**
  * Maps each synced Supabase table to the TanStack Query key prefixes that depend on it.
@@ -234,17 +226,9 @@ const invalidateSyncedTables = async (
 
 /**
  * Custom hook for managing offline data synchronization queue
- * 
- * Manages a queue of database mutations that were made while offline and automatically
- * synchronizes them with the server when the connection is restored.
- * 
- * Features:
- * - Automatically purges corrupted/legacy entries (e.g. table === 'rpc' or 'audit_logs')
- * - Tracks the number of valid pending mutations
- * - Discards permanent 4xx / syntax errors to prevent infinite retry loops
- * - Replays mutations using robust processMutation with session renewal & request replay
- * - Invalidates scoped TanStack Query cache entries after successful sync
- * - Uses refs to prevent cyclic effect triggers
+ *
+ * Delegates synchronization exclusively to `functionalQueue.processQueue()` so
+ * there is a single concurrency-safe, auth-guarded execution path across the app.
  */
 export const useSyncQueue = () => {
     const queryClient = useQueryClient();
@@ -255,25 +239,24 @@ export const useSyncQueue = () => {
     const isSyncingRef = useRef(false);
     const prevOnlineRef = useRef(isOnline);
 
+    const getCurrentUserId = useCallback(async (): Promise<string | undefined> => {
+        try {
+            const { data } = await supabase.auth.getSession();
+            return data?.session?.user?.id;
+        } catch {
+            return undefined;
+        }
+    }, []);
+
     const updatePendingCount = useCallback(async () => {
         try {
-            const queue = await getQueue();
-            // Automatically purge corrupted or non-sync entries
-            const corrupted = queue.filter(m => isPurgeableTable(m.table));
-            if (corrupted.length > 0) {
-                for (const item of corrupted) {
-                    await removeMutation(item.id).catch(() => {});
-                }
-            }
-
-            const validCount = queue.filter(
-                m => !isPurgeableTable(m.table) && (m.status === 'pending' || m.status === 'failed')
-            ).length;
+            const userId = await getCurrentUserId();
+            const validCount = await getPendingCount(userId);
             setPendingCount(validCount);
         } catch (err) {
             logger.warn('Failed to update pending sync count', 'SyncQueue', err);
         }
-    }, []);
+    }, [getCurrentUserId]);
 
     // Initialize pending count on mount
     useEffect(() => {
@@ -295,73 +278,36 @@ export const useSyncQueue = () => {
         setIsSyncing(true);
 
         try {
-            const rawQueue = await getQueue();
-            // Purge corrupted legacy or non-sync items
-            const corrupted = rawQueue.filter(m => isPurgeableTable(m.table));
-            for (const item of corrupted) {
-                await removeMutation(item.id).catch(() => {});
+            const userId = await getCurrentUserId();
+            const initialPending = await getPendingCount(userId);
+
+            if (initialPending > 0) {
+                toast.info(`Menyinkronkan ${initialPending} perubahan offline...`);
             }
 
-            const validQueue = rawQueue.filter(
-                m => !isPurgeableTable(m.table) && (m.status === 'pending' || m.status === 'failed')
-            );
+            const result = await processOfflineQueue();
 
-            if (validQueue.length === 0) {
-                setPendingCount(0);
-                return;
-            }
-
-            toast.info(`Menyinkronkan ${validQueue.length} perubahan offline...`);
-
-            let succeededCount = 0;
-            const syncedTables = new Set<QueuedMutation['table']>();
-            const failedErrors: string[] = [];
-
-            for (const mutation of validQueue) {
-                try {
-                    await processMutation(mutation);
-                    await removeMutation(mutation.id);
-                    syncedTables.add(mutation.table);
-                    succeededCount++;
-                } catch (error: unknown) {
-                    const message = error instanceof Error ? error.message : String(error);
-                    logger.error(`Sync mutation failed for ${mutation.table}`, undefined, error, 'SyncQueue');
-
-                    // Check if error is permanent (e.g. 400 Bad Request, syntax error, UUID mismatch)
-                    if (isPermanentMutationError(error)) {
-                        logger.warn(`Discarding non-recoverable mutation ${mutation.id} for ${mutation.table}`, 'SyncQueue');
-                        await removeMutation(mutation.id).catch(() => {});
-                    } else {
-                        const newRetryCount = (mutation.retryCount || 0) + 1;
-                        if (newRetryCount >= (mutation.maxRetries || 3)) {
-                            logger.warn(`Max retries reached for mutation ${mutation.id}, discarding`, 'SyncQueue');
-                            await removeMutation(mutation.id).catch(() => {});
-                        } else {
-                            await updateMutation(mutation.id, {
-                                status: 'failed',
-                                retryCount: newRetryCount,
-                                error: message,
-                            }).catch(() => {});
-                        }
-                    }
-                    failedErrors.push(message);
+            if (result.succeeded > 0) {
+                toast.success(`${result.succeeded} data offline berhasil disinkronkan!`);
+                if (result.syncedTables.size > 0) {
+                    await invalidateSyncedTables(queryClient, result.syncedTables);
                 }
+                invalidateDashboardOfflineCache(userId);
             }
 
-            if (succeededCount > 0) {
-                toast.success(`${succeededCount} data offline berhasil disinkronkan!`);
-                await invalidateSyncedTables(queryClient, syncedTables);
+            if (result.failed > 0 && result.succeeded === 0 && result.firstError) {
+                toast.error(`Gagal sinkronisasi: ${result.firstError}`);
             }
-
-            if (failedErrors.length > 0 && succeededCount === 0) {
-                toast.error(`Gagal sinkronisasi: ${failedErrors[0]}`);
-            }
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            logger.error('Offline queue synchronization failed', undefined, err, 'SyncQueue');
+            toast.error(`Gagal sinkronisasi: ${message}`);
         } finally {
             setIsSyncing(false);
             isSyncingRef.current = false;
             await updatePendingCount();
         }
-    }, [isOnline, queryClient, toast, updatePendingCount]);
+    }, [getCurrentUserId, isOnline, queryClient, toast, updatePendingCount]);
 
     useEffect(() => {
         const wasOffline = !prevOnlineRef.current;

@@ -4,30 +4,63 @@
 
 {$UPTIME_DOMAIN} {
 	encode gzip zstd
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
 	reverse_proxy uptime-kuma:3001
 }
 
 {$UMAMI_DOMAIN} {
 	encode gzip zstd
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
 	reverse_proxy umami:3000
 }
 
 {$PDF_DOMAIN} {
+	request_body {
+		max_size 10MB
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
 	# Protect Gotenberg with a shared Bearer token (required by Portal Guru api/_pdfRenderer.ts)
 	@unauthorized {
 		not header Authorization "Bearer {$GOTENBERG_API_KEY}"
 	}
 	respond @unauthorized "Unauthorized" 401
 
-	# Allow only the Chromium HTML-to-PDF and health routes
+	# Allow only POST on HTML-to-PDF conversion and GET on health check
+	@wrong_convert_method {
+		path /forms/chromium/convert/html
+		not method POST
+	}
+	respond @wrong_convert_method "Method Not Allowed" 405
+
+	@wrong_health_method {
+		path /health
+		not method GET HEAD
+	}
+	respond @wrong_health_method "Method Not Allowed" 405
+
 	@blocked {
 		not path /forms/chromium/convert/html /health
 	}
 	respond @blocked "Not Found" 404
 
 	reverse_proxy gotenberg:3000 {
+		header_up -Authorization
 		transport http {
-			response_header_timeout 30s
+			response_header_timeout 20s
 		}
 	}
 }

@@ -458,7 +458,7 @@ const ExtracurricularPage: React.FC = () => {
     }, [activeSemester, enrollments, gradeDrafts, gradesMap, selectedExtracurricularData, toast]);
 
     return (
-        <div className="flex flex-col pb-24 lg:pb-8 sm:px-2 md:px-4">
+        <div className="flex flex-col pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-8 sm:px-2 md:px-4">
             {/* Top Navigation Bar / Context Switcher */}
             {!selectedExtracurricularId && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6 border-b border-slate-200 dark:border-slate-800 pb-3.5 sm:pb-4">
@@ -488,6 +488,7 @@ const ExtracurricularPage: React.FC = () => {
                         <div className={`grid ${isExternalStudentsView ? 'grid-cols-1' : 'grid-cols-2'} sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto`}>
                             <button
                                 type="button"
+                                aria-pressed={isExternalStudentsView}
                                 onClick={() =>
                                     setIsExternalStudentsView(!isExternalStudentsView)
                                 }
@@ -654,8 +655,9 @@ const ExtracurricularPage: React.FC = () => {
                 onClose={() => setConfirmDeleteExtracurricular(null)}
                 isDeleting={mutations.deleteExtracurricularMutation.isPending}
                 onConfirm={(id) => {
-                    mutations.deleteExtracurricularMutation.mutate(id);
-                    setConfirmDeleteExtracurricular(null);
+                    mutations.deleteExtracurricularMutation.mutate(id, {
+                        onSuccess: () => setConfirmDeleteExtracurricular(null),
+                    });
                 }}
             />
 
@@ -687,11 +689,13 @@ const ExtracurricularPage: React.FC = () => {
                 onSubmit={(e) => {
                     e.preventDefault();
                     if (!editingExtraStudent) return;
+                    const normalizedGender: 'Laki-laki' | 'Perempuan' =
+                        editingExtraStudent.gender === 'Perempuan' ? 'Perempuan' : 'Laki-laki';
                     mutations.updateExtraStudentMutation.mutate(
                         {
                             id: editingExtraStudent.id,
                             name: editingExtraStudent.name,
-                            gender: (editingExtraStudent.gender as 'Laki-laki' | 'Perempuan') || 'Laki-laki',
+                            gender: normalizedGender,
                             class_name: editingExtraStudent.class_name || '',
                         },
                         {

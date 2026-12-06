@@ -74,6 +74,7 @@ export interface DocumentExportConfig {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_BODY_BYTES = 2_048;
+const SUPABASE_FETCH_TIMEOUT_MS = 8_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 // Separate limiter by design: keyed per user id (not per IP) with a limit that
 // varies per document format, and intentionally in-memory only. The shared
@@ -143,7 +144,9 @@ export async function fetchOwnedLessonPlan(
   userId: string,
   accessToken: string,
 ): Promise<LessonPlanRow> {
-  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
   const anonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
   if (!supabaseUrl || !anonKey) {
     throw new ExportHttpError(500, 'UPSTREAM_ERROR', 'Layanan ekspor belum dikonfigurasi.');
@@ -164,6 +167,7 @@ export async function fetchOwnedLessonPlan(
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json',
       },
+      signal: AbortSignal.timeout(SUPABASE_FETCH_TIMEOUT_MS),
     });
   } catch {
     throw new ExportHttpError(502, 'UPSTREAM_ERROR', 'Gagal menghubungi database. Coba lagi.');
@@ -190,6 +194,7 @@ export async function fetchOwnedLessonPlan(
 function sendError(res: ExportResponse, error: ExportHttpError): void {
   if (error.retryAfterSeconds) res.setHeader('Retry-After', String(error.retryAfterSeconds));
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.status(error.status).json({ error: error.message, code: error.code });
 }
 

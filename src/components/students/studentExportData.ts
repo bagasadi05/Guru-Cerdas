@@ -20,7 +20,7 @@ export function buildStudentExportRows(students: StudentRow[], classes: ClassRow
     nis: student.nis || '-',
     nisn: student.nisn || '-',
     birth_date: student.birth_date || '-',
-    class_id: classNames.get(student.class_id) || '-',
+    class_id: (student.class_id ? classNames.get(student.class_id) : undefined) || '-',
     parent_name: student.parent_name || '-',
     parent_phone: student.parent_phone || '-',
     access_code: student.access_code || 'Belum Ada',

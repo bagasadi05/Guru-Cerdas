@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     Calendar,
     Save,
@@ -106,6 +106,18 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
 
     const todayStr = useMemo(() => formatLocalDate(new Date()), []);
 
+    useEffect(() => {
+        if (!pendingDateTarget) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                setPendingDateTarget(null);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [pendingDateTarget]);
+
     // Merged attendance for display (server + local)
     const mergedAttendance = useMemo(() => {
         return { ...attendanceMap, ...localAttendance };
@@ -208,8 +220,9 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             type="button"
                             onClick={() => (onOpenExportModal ? onOpenExportModal('pdf') : onExportPDF())}
                             disabled={enrollments.length === 0}
-                            className="flex items-center justify-center gap-1.5 px-3 min-h-[40px] bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 hover:border-red-200 transition-colors disabled:opacity-50"
+                            className="flex items-center justify-center gap-1.5 px-3 min-h-[44px] sm:min-h-[40px] bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 hover:border-red-200 transition-colors disabled:opacity-50"
                             title="Export Rekap Presensi PDF (1 Bulan, Rentang Bulan, Semester)"
+                            aria-label="Export Rekap Presensi PDF"
                         >
                             <FileText className="w-4 h-4 shrink-0" />
                             <span className="text-xs sm:text-sm font-medium">PDF</span>
@@ -218,8 +231,9 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             type="button"
                             onClick={() => (onOpenExportModal ? onOpenExportModal('excel') : onExportExcel())}
                             disabled={enrollments.length === 0}
-                            className="flex items-center justify-center gap-1.5 px-3 min-h-[40px] bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-900/20 hover:border-emerald-200 transition-colors disabled:opacity-50"
+                            className="flex items-center justify-center gap-1.5 px-3 min-h-[44px] sm:min-h-[40px] bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-900/20 hover:border-emerald-200 transition-colors disabled:opacity-50"
                             title="Export Rekap Presensi Excel (1 Bulan, Rentang Bulan, Semester)"
+                            aria-label="Export Rekap Presensi Excel"
                         >
                             <FileSpreadsheet className="w-4 h-4 shrink-0" />
                             <span className="text-xs sm:text-sm font-medium">Excel</span>
@@ -228,7 +242,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             <button
                                 type="button"
                                 onClick={() => handleSafeDateChange(todayStr)}
-                                className="px-3 min-h-[40px] text-xs font-semibold rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors whitespace-nowrap"
+                                className="px-3 min-h-[44px] sm:min-h-[40px] text-xs font-semibold rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors whitespace-nowrap"
                             >
                                 Hari Ini
                             </button>
@@ -261,7 +275,8 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                     key={item.dateStr}
                                     type="button"
                                     onClick={() => handleSafeDateChange(item.dateStr)}
-                                    className={`px-3 min-h-[38px] py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all shrink-0 ${
+                                    aria-pressed={isSelected}
+                                    className={`px-3 min-h-[44px] sm:min-h-[38px] py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all shrink-0 ${
                                         isSelected
                                             ? 'bg-amber-500 text-white border-amber-600 shadow-sm shadow-amber-500/20'
                                             : isToday
@@ -291,7 +306,8 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                 <button
                                     type="button"
                                     onClick={() => onToggleAutoSave(true)}
-                                    className={`px-3 sm:px-4 min-h-[36px] py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all ${
+                                    aria-pressed={autoSaveAttendance}
+                                    className={`px-3 sm:px-4 min-h-[44px] sm:min-h-[36px] py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all ${
                                         autoSaveAttendance
                                             ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 shadow-sm'
                                             : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
@@ -302,7 +318,8 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                 <button
                                     type="button"
                                     onClick={() => onToggleAutoSave(false)}
-                                    className={`relative px-3 sm:px-4 min-h-[36px] py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all ${
+                                    aria-pressed={!autoSaveAttendance}
+                                    className={`relative px-3 sm:px-4 min-h-[44px] sm:min-h-[36px] py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all ${
                                         !autoSaveAttendance
                                             ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 shadow-sm'
                                             : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
@@ -383,6 +400,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                         key={btn.status}
                                         disabled={enrollments.length === 0}
                                         onClick={() => onMarkAll(btn.status)}
+                                        aria-label={`Tandai semua anggota ${btn.label}`}
                                         className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1.5 sm:px-3 min-h-[44px] sm:min-h-[36px] py-1.5 text-[11px] sm:text-xs font-medium rounded-xl sm:rounded-lg border border-transparent text-white shadow-sm transition-all active:scale-95 disabled:opacity-50 ${btn.bg}`}
                                     >
                                         <btn.icon className="w-3.5 h-3.5 shrink-0" />
@@ -449,12 +467,14 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                 <button
                                     type="button"
                                     key={stat.label}
+                                    aria-pressed={isFiltered}
+                                    aria-label={`Filter status ${stat.label}: ${stat.count} siswa`}
                                     onClick={() =>
                                         setStatusFilter((prev) =>
                                             prev === stat.filterKey ? 'all' : stat.filterKey
                                         )
                                     }
-                                    className={`min-w-[88px] sm:min-w-0 shrink-0 rounded-xl py-2 px-2.5 sm:p-3 border-t-4 ${stat.border} bg-slate-50 dark:bg-slate-900/50 flex flex-col items-center justify-center transition-all active:scale-95 ${
+                                    className={`min-w-[88px] min-h-[44px] sm:min-w-0 shrink-0 rounded-xl py-2 px-2.5 sm:p-3 border-t-4 ${stat.border} bg-slate-50 dark:bg-slate-900/50 flex flex-col items-center justify-center transition-all active:scale-95 ${
                                         isFiltered ? 'ring-2 ring-amber-500 shadow-sm' : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/80'
                                     }`}
                                 >
@@ -480,13 +500,14 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             placeholder="Cari nama siswa atau kelas..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full min-h-[44px] pl-9 pr-9 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500"
+                            className="w-full min-h-[44px] pl-9 pr-11 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500"
                         />
                         {searchTerm && (
                             <button
                                 type="button"
                                 onClick={() => setSearchTerm('')}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600"
+                                aria-label="Hapus pencarian"
+                                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                             >
                                 <X className="w-4 h-4" />
                             </button>
@@ -652,7 +673,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                                                 status.id
                                                             )
                                                         }
-                                                        className="group/btn flex flex-col items-center justify-start gap-1 py-1 px-0.5 sm:px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 min-h-[44px] cursor-pointer active:scale-95 transition-all duration-150 select-none disabled:opacity-60 disabled:cursor-not-allowed"
+                                                        className="group/btn flex flex-col items-center justify-center gap-1 py-1.5 px-0.5 sm:px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 min-h-[44px] cursor-pointer active:scale-95 transition-all duration-150 select-none disabled:opacity-60 disabled:cursor-not-allowed"
                                                         title={status.fullLabel}
                                                         aria-label={`${status.fullLabel} untuk ${enrollment.name}`}
                                                         aria-pressed={isActive}
@@ -677,9 +698,9 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                 )}
             </div>
 
-            {/* Floating Save Bar for Manual Mode — positioned cleanly above mobile bottom navigation */}
+            {/* Floating Save Bar for Manual Mode — positioned cleanly above mobile/tablet bottom navigation */}
             {!autoSaveAttendance && pendingChangesCount > 0 && (
-                <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] inset-x-3 sm:inset-x-auto sm:bottom-6 sm:right-6 z-40 flex items-center gap-2 animate-in slide-in-from-bottom-10 fade-in duration-300">
+                <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] inset-x-3 lg:inset-x-auto lg:bottom-6 lg:right-6 z-40 flex items-center gap-2 animate-in slide-in-from-bottom-10 fade-in duration-300">
                     {onDiscardManual && (
                         <button
                             type="button"
@@ -693,7 +714,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                         type="button"
                         onClick={onSaveManual}
                         disabled={isSaving}
-                        className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 sm:px-6 min-h-[48px] py-3 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-2xl font-bold shadow-2xl hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-70 text-sm"
+                        className="flex-1 lg:flex-none flex items-center justify-center gap-2 px-5 lg:px-6 min-h-[48px] py-3 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-2xl font-bold shadow-2xl hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-70 text-sm"
                     >
                         <Save className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                         <span>{isSaving ? 'Menyimpan...' : `Simpan ${pendingChangesCount} Perubahan`}</span>
@@ -710,11 +731,23 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                         onClick={() => setPendingDateTarget(null)}
                         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
                     />
-                    <div className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6 border border-slate-200 dark:border-slate-700">
-                        <h4 className="text-lg font-bold text-slate-800 dark:text-white mb-2">
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="attendance-unsaved-dialog-title"
+                        aria-describedby="attendance-unsaved-dialog-desc"
+                        className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6 border border-slate-200 dark:border-slate-700"
+                    >
+                        <h4
+                            id="attendance-unsaved-dialog-title"
+                            className="text-lg font-bold text-slate-800 dark:text-white mb-2"
+                        >
                             Perubahan Presensi Belum Disimpan
                         </h4>
-                        <p className="text-sm text-slate-600 dark:text-slate-300 mb-5">
+                        <p
+                            id="attendance-unsaved-dialog-desc"
+                            className="text-sm text-slate-600 dark:text-slate-300 mb-5"
+                        >
                             Terdapat <strong>{pendingChangesCount}</strong> perubahan presensi pada tanggal{' '}
                             <strong>{selectedDate}</strong> yang belum disimpan. Buang perubahan dan pindah ke tanggal{' '}
                             <strong>{pendingDateTarget}</strong>?
@@ -723,7 +756,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             <button
                                 type="button"
                                 onClick={() => setPendingDateTarget(null)}
-                                className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold"
+                                className="flex-1 min-h-[44px] py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold"
                             >
                                 Tetap di Sini
                             </button>
@@ -735,7 +768,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                     if (onDiscardManual) onDiscardManual();
                                     onDateChange(next);
                                 }}
-                                className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold"
+                                className="flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold"
                             >
                                 Buang & Pindah Tanggal
                             </button>

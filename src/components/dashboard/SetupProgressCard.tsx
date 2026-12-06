@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Circle, ChevronRight, Sparkles, X } from 'lucide-react';
 import type { DashboardQueryData } from '../../types';
@@ -30,6 +30,10 @@ const isDismissedInStorage = (userId: string | null | undefined): boolean => {
 export const SetupProgressCard: React.FC<SetupProgressCardProps> = ({ data, userId }) => {
     const navigate = useNavigate();
     const [dismissed, setDismissed] = useState<boolean>(() => isDismissedInStorage(userId));
+
+    useEffect(() => {
+        setDismissed(isDismissedInStorage(userId));
+    }, [userId]);
 
     const steps = useMemo<SetupStep[]>(() => {
         const hasClasses = data.classes.length > 0;
@@ -93,9 +97,9 @@ export const SetupProgressCard: React.FC<SetupProgressCardProps> = ({ data, user
                     type="button"
                     onClick={handleDismiss}
                     aria-label="Sembunyikan panduan persiapan awal"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 -mr-1.5 -mt-1.5"
                 >
-                    <X className="w-4 h-4" />
+                    <X className="w-4 h-4" aria-hidden="true" />
                 </button>
             </div>
 
@@ -106,6 +110,7 @@ export const SetupProgressCard: React.FC<SetupProgressCardProps> = ({ data, user
                     aria-valuenow={progressPercent}
                     aria-valuemin={0}
                     aria-valuemax={100}
+                    aria-valuetext={`${completedCount} dari ${totalCount} langkah selesai (${progressPercent}%)`}
                     aria-label="Progres persiapan awal"
                     className="h-full rounded-full bg-brand-600 dark:bg-brand-500 transition-all duration-300"
                     style={{ width: `${progressPercent}%` }}
@@ -119,6 +124,7 @@ export const SetupProgressCard: React.FC<SetupProgressCardProps> = ({ data, user
                         key={step.id}
                         type="button"
                         onClick={() => navigate(step.href)}
+                        aria-label={`${step.label} — ${step.completed ? 'Sudah selesai' : `Belum selesai, ${step.ctaLabel}`}`}
                         className={`flex items-center justify-between gap-2 px-3 py-2.5 min-h-[44px] rounded-xl border text-left transition-all cursor-pointer active:scale-[0.99] ${
                             step.completed
                                 ? 'border-emerald-200/80 dark:border-emerald-800/50 bg-emerald-50/60 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-200'

@@ -679,6 +679,7 @@ export async function getLatestAnalysisFromDb(
       .from('student_development_analyses')
       .select('analysis_data, generated_by')
       .eq('student_id', studentId)
+      .is('deleted_at', null)
       .or('analysis_data->>isComparative.is.null,analysis_data->>isComparative.neq.true')
       .order('created_at', { ascending: false })
       .limit(1)
@@ -724,6 +725,7 @@ export async function saveAnalysisToDb(
       .select('id')
       .eq('student_id', studentId)
       .eq('user_id', user.id)
+      .is('deleted_at', null)
       .or('analysis_data->>isComparative.is.null,analysis_data->>isComparative.neq.true');
 
     lookupQuery = semesterId
@@ -742,7 +744,8 @@ export async function saveAnalysisToDb(
           semester_id: semesterId || null,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', existing.id);
+        .eq('id', existing.id)
+        .is('deleted_at', null);
       if (error) throw error;
     } else {
       const { error } = await supabase
@@ -808,6 +811,7 @@ export async function getAnalysisForSemesterFromDb(
       .select('analysis_data, generated_by')
       .eq('student_id', studentId)
       .eq('semester_id', semesterId)
+      .is('deleted_at', null)
       .or('analysis_data->>isComparative.is.null,analysis_data->>isComparative.neq.true')
       .order('created_at', { ascending: false })
       .limit(1)
@@ -840,6 +844,7 @@ export async function getComparativeAnalysisFromDb(
       .eq('academic_year_id', academicYearId)
       .eq('analysis_data->>isComparative', 'true')
       .is('semester_id', null)
+      .is('deleted_at', null)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -883,6 +888,7 @@ export async function saveComparativeAnalysisToDb(
       .eq('analysis_data->>isComparative', 'true')
       .is('semester_id', null)
       .eq('user_id', user.id)
+      .is('deleted_at', null)
       .limit(1)
       .maybeSingle();
 
@@ -894,7 +900,8 @@ export async function saveComparativeAnalysisToDb(
           generated_by: generatedBy,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', existing.id);
+        .eq('id', existing.id)
+        .is('deleted_at', null);
       if (error) throw error;
     } else {
       const { error } = await supabase
