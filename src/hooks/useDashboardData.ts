@@ -12,11 +12,15 @@
  * @module hooks/useDashboardData
  */
 
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from './useAuth';
 import { queryKeys } from '../lib/queryKeys';
 import type { DashboardQueryData } from '../types';
+import {
+    readDashboardOfflineCache,
+    writeDashboardOfflineCache,
+} from '../utils/dashboardOfflineCache';
 
 import {
     formatLocalDate,
@@ -42,7 +46,7 @@ export {
 
 // TYPES
 export interface UseDashboardDataReturn {
-    /** Dashboard data when loaded successfully */
+    /** Dashboard data when loaded successfully or hydrated from offline cache */
     data: DashboardQueryData | undefined;
     /** Whether the primary data is currently loading */
     isLoading: boolean;
@@ -54,6 +58,10 @@ export interface UseDashboardDataReturn {
     refetch: () => void;
     /** Whether a refetch is in progress */
     isRefetching: boolean;
+    /** True when displaying the device-local read-only snapshot because live data is unavailable */
+    isUsingOfflineCache: boolean;
+    /** ISO timestamp of the cached snapshot when `isUsingOfflineCache` is true */
+    cachedAt: string | null;
 }
 
 /**
@@ -89,6 +97,7 @@ export const fetchDashboardData = async (userId: string, userRole: string): Prom
         violations: academic.violations,
         achievements: academic.achievements,
         unreadParentMessages: communications.unreadParentMessages,
+        hasAnySchedule: agenda.hasAnySchedule,
     };
 };
 
@@ -102,11 +111,16 @@ export const fetchDashboardData = async (userId: string, userRole: string): Prom
  * - Academic (Grades, Violations, Achievements): 10 min cache (heavy query, up to 3000 rows)
  * - Communications: 2 min cache
  * 
- * @returns Dashboard data, loading state, error, and refetch function
+ * @returns Dashboard data, loading state, error, refetch function, and offline cache metadata
  */
 export function useDashboardData(): UseDashboardDataReturn {
     const { user, userRole, loading: authLoading } = useAuth();
     const isAuthReady = !!user && !authLoading && userRole !== null && userRole !== undefined;
+
+    const cachedSnapshot = useMemo(
+        () => (isAuthReady ? readDashboardOfflineCache(user?.id, userRole) : null),
+        [isAuthReady, user?.id, userRole],
+    );
 
     // 1. Core Query (Classes & Students) — 10 min cache
     const coreQuery = useQuery({
@@ -158,8 +172,8 @@ export function useDashboardData(): UseDashboardDataReturn {
         refetchOnWindowFocus: false,
     });
 
-    // Assemble unified DashboardQueryData
-    const data: DashboardQueryData | undefined = useMemo(() => {
+    // Assemble live unified DashboardQueryData
+    const liveData: DashboardQueryData | undefined = useMemo(() => {
         if (!coreQuery.data) return undefined;
 
         return {
@@ -175,6 +189,7 @@ export function useDashboardData(): UseDashboardDataReturn {
             violations: academicQuery.data?.violations ?? [],
             achievements: academicQuery.data?.achievements ?? [],
             unreadParentMessages: communicationsQuery.data?.unreadParentMessages ?? [],
+            hasAnySchedule: agendaQuery.data?.hasAnySchedule,
         };
     }, [
         coreQuery.data,
@@ -184,7 +199,16 @@ export function useDashboardData(): UseDashboardDataReturn {
         communicationsQuery.data,
     ]);
 
-    const isLoading = (coreQuery.isLoading || agendaQuery.isLoading) && !coreQuery.data;
+    // Persist live snapshot once core + agenda have settled so offline reloads work cleanly
+    useEffect(() => {
+        if (!user?.id || !liveData || !agendaQuery.data) return;
+        writeDashboardOfflineCache(user.id, userRole, liveData);
+    }, [user?.id, userRole, liveData, agendaQuery.data]);
+
+    const isUsingOfflineCache = !liveData && Boolean(cachedSnapshot);
+    const data = liveData ?? cachedSnapshot?.data;
+
+    const isLoading = (coreQuery.isLoading || agendaQuery.isLoading) && !data;
     const coreError = coreQuery.error || agendaQuery.error;
     const isError = coreQuery.isError || agendaQuery.isError;
     const isRefetching = coreQuery.isRefetching || agendaQuery.isRefetching || attendanceQuery.isRefetching || academicQuery.isRefetching || communicationsQuery.isRefetching;
@@ -204,6 +228,8 @@ export function useDashboardData(): UseDashboardDataReturn {
         isError,
         refetch,
         isRefetching,
+        isUsingOfflineCache,
+        cachedAt: isUsingOfflineCache ? (cachedSnapshot?.savedAt ?? null) : null,
     };
 }
 

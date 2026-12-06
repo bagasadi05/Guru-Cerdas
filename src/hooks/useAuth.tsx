@@ -4,6 +4,7 @@ import { supabase, clearStaleAuthTokens } from '../services/supabase';
 import { clearAiCache } from '../utils/aiConfig';
 import { clearAllSubjectGradeDrafts } from '../utils/subjectGradeDraftStorage';
 import { clearAllMassInputModeDrafts } from '../utils/massInputModeDraftStorage';
+import { clearAllDashboardOfflineCache } from '../utils/dashboardOfflineCache';
 import type { User, Session, AuthResponse, UserResponse } from '@supabase/supabase-js';
 import type { Database } from '../services/database.types';
 import { getStudentAvatar } from '../utils/avatarUtils';
@@ -402,6 +403,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearAiCache(); // cache AI memori jangan bocor antar-user di device yang sama
       clearAllSubjectGradeDrafts(); // drafts hold student scores; never leave them for the next account
       clearAllMassInputModeDrafts(); // clear quiz, attitude, and violation drafts on logout
+      clearAllDashboardOfflineCache(); // clear offline dashboard snapshot so next account starts clean
     },
     updateUser: (data) => supabase.auth.updateUser({
       password: data.password,

@@ -1,11 +1,15 @@
-import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { useAuth } from '../../hooks/useAuth';
+import { useToast } from '../../hooks/useToast';
 import { useDashboardData } from '../../hooks/useDashboardData';
 import { useClock } from '../../hooks/useClock';
 import { useDashboardActivities } from '../../hooks/useDashboardActivities';
 import { useTodayJournalStatus } from '../../hooks/useTodayJournalStatus';
 import { resolveClassName } from '../../utils/scheduleUtils';
+import { queryKeys } from '../../lib/queryKeys';
+import { completeTaskWithOfflineFallback } from '../../services/taskService';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   BrainCircuitIcon,
@@ -13,7 +17,7 @@ import {
   BarChart3Icon,
   UsersIcon,
 } from '../Icons';
-import { ShieldAlert, Star } from 'lucide-react';
+import { ShieldAlert, Star, WifiOff } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { WelcomeEmptyState } from '../EmptyStates';
 import { AIInsightWidget } from '../dashboard/AIInsightWidget';
@@ -28,6 +32,7 @@ import FloatingActionButton from '../ui/FloatingActionButton';
 import TodayActionPanel from '../dashboard/TodayActionPanel';
 import TodayAgendaCard from '../dashboard/TodayAgendaCard';
 import TodayJournalWidget from '../dashboard/TodayJournalWidget';
+import SetupProgressCard from '../dashboard/SetupProgressCard';
 import { DashboardSummaryCards } from '../dashboard';
 import { DashboardAlertStack } from '../dashboard/DashboardAlertStack';
 import { DashboardSection } from '../dashboard/DashboardSection';
@@ -44,12 +49,27 @@ import {
 import { transformToGameData } from '../../services/gamificationService';
 import { ErrorState } from '../ui/ErrorState';
 
+const formatOfflineSnapshotTime = (iso: string | null): string => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString(
+    'id-ID',
+    sameDay
+      ? { hour: '2-digit', minute: '2-digit' }
+      : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' },
+  );
+};
+
 // ==========================================
 // DASHBOARD PAGE
 // ==========================================
 
 const DashboardPage: React.FC = () => {
   const { user, userRole } = useAuth();
+  const toast = useToast();
+  const queryClient = useQueryClient();
   const isLeadershipOnly = userRole === 'waka_kesiswaan' || userRole === 'waka_kurikulum' || userRole === 'kepala_madrasah';
   const isGlobalRole = isLeadershipOnly || userRole === 'admin';
   const todayStr = new Date().toLocaleDateString('sv-SE');
@@ -60,6 +80,8 @@ const DashboardPage: React.FC = () => {
   const currentTime = useClock(60_000);
   const [isFabOpen, setIsFabOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [completedTaskIds, setCompletedTaskIds] = useState<Set<string>>(() => new Set());
+  const [completingTaskIds, setCompletingTaskIds] = useState<Set<string>>(() => new Set());
   const [isCompactMobile] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(max-width: 767px)').matches
@@ -98,7 +120,50 @@ const DashboardPage: React.FC = () => {
     return quotes[dateNum % quotes.length];
   }, []);
 
-  const { data, isLoading, isError, error, refetch, isRefetching: isFetching } = useDashboardData();
+  const {
+    data: rawData,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isRefetching: isFetching,
+    isUsingOfflineCache,
+    cachedAt,
+  } = useDashboardData();
+
+  // Apply optimistic task completions immediately in the dashboard view
+  const data = useMemo(() => {
+    if (!rawData || completedTaskIds.size === 0) return rawData;
+    return {
+      ...rawData,
+      tasks: rawData.tasks.filter((task) => !completedTaskIds.has(task.id)),
+    };
+  }, [rawData, completedTaskIds]);
+
+  const handleCompleteTask = useCallback(async (taskId: string) => {
+    if (!user?.id) return;
+    setCompletingTaskIds((prev) => new Set(prev).add(taskId));
+    try {
+      const result = await completeTaskWithOfflineFallback(taskId, user.id);
+      setCompletedTaskIds((prev) => new Set(prev).add(taskId));
+      if (result.queuedOffline) {
+        toast.info('Offline: Tugas ditandai selesai dan diantrekan untuk sinkronisasi otomatis saat online.');
+      } else {
+        toast.success('Tugas ditandai selesai.');
+        queryClient.invalidateQueries({ queryKey: ['tasks'] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.agenda(user.id) });
+      }
+    } catch {
+      toast.error('Gagal menandai tugas selesai. Silakan coba lagi.');
+    } finally {
+      setCompletingTaskIds((prev) => {
+        const next = new Set(prev);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  }, [user?.id, toast, queryClient]);
+
   const dashboardErrorMessage =
     error instanceof Error ? error.message : 'Gagal memuat data dashboard. Silakan coba lagi.';
 
@@ -148,10 +213,38 @@ const DashboardPage: React.FC = () => {
     );
   }
 
+  const cachedAtLabel = formatOfflineSnapshotTime(cachedAt);
+
   return (
     <div className="w-full min-h-full py-2 sm:p-4 md:p-5 lg:p-6 flex flex-col space-y-3 sm:space-y-4 bg-transparent max-w-7xl mx-auto pb-24 lg:pb-8">
-      {/* Error Banner */}
-      {isError && (
+      {/* Offline Read-Only Snapshot Banner */}
+      {isUsingOfflineCache && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200/80 dark:border-amber-700/50 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 shadow-xs flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-center gap-2.5 text-sm text-amber-900 dark:text-amber-200">
+            <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+            <span>
+              <span className="font-bold">Mode baca offline.</span>{' '}
+              Menampilkan data dashboard terakhir tersimpan
+              {cachedAtLabel ? ` (${cachedAtLabel})` : ''}.
+            </span>
+          </div>
+          <Button
+            onClick={() => refetch()}
+            disabled={!isOnline || isFetching}
+            variant="outline"
+            size="sm"
+            className="rounded-xl border-amber-300 dark:border-amber-700 bg-white dark:bg-amber-900/40 text-amber-900 dark:text-amber-100 cursor-pointer active:scale-95 duration-150 shrink-0"
+          >
+            {isFetching ? 'Memuat...' : 'Muat Ulang'}
+          </Button>
+        </div>
+      )}
+
+      {/* Error Banner (suppressed while calmly displaying offline snapshot without internet) */}
+      {isError && !(isUsingOfflineCache && !isOnline) && (
         <div className="rounded-xl border border-red-200/60 dark:border-red-500/30 bg-red-50/60 dark:bg-red-500/10 px-4 py-3 shadow-sm">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-semibold text-red-700 dark:text-red-300">
@@ -169,6 +262,9 @@ const DashboardPage: React.FC = () => {
 
       {/* Dynamic Alert Stack */}
       <DashboardAlertStack data={data} journalStatus={journalStatus} />
+
+      {/* Onboarding Progress Tracker for teachers whose initial setup is incomplete */}
+      {!isGlobalRole && data && <SetupProgressCard data={data} userId={user?.id} />}
 
       {/* Greeting */}
       <DashboardGreeting
@@ -210,6 +306,8 @@ const DashboardPage: React.FC = () => {
               data={data}
               isLoading={isLoading}
               currentTime={currentTime}
+              onCompleteTask={handleCompleteTask}
+              completingTaskIds={completingTaskIds}
             />
           </div>
         </div>

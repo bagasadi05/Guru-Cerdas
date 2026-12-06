@@ -53,6 +53,8 @@ export interface DashboardQueryData {
     todayAttendanceRecords: { created_at: string; status: string; count: number }[];
     /** Unread parent messages for daily follow-up */
     unreadParentMessages: Pick<CommunicationRow, 'id' | 'student_id' | 'message' | 'created_at' | 'sender' | 'is_read'>[];
+    /** Whether the teacher has configured at least one schedule across any day of the week */
+    hasAnySchedule?: boolean;
 }
 
 // =============================================================================

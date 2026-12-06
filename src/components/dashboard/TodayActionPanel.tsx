@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, ArrowUpRight } from 'lucide-react';
+import { ChevronRight, ArrowUpRight, Check, Loader2 } from 'lucide-react';
 import {
   AlertTriangleIcon,
   BellIcon,
@@ -24,6 +24,8 @@ interface TodayActionPanelProps {
   isLoading?: boolean;
   isCombined?: boolean;
   currentTime?: Date;
+  onCompleteTask?: (taskId: string) => void;
+  completingTaskIds?: Set<string>;
 }
 
 type ActionTone = 'danger' | 'warning' | 'info' | 'success';
@@ -115,6 +117,8 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
   isLoading,
   isCombined,
   currentTime = new Date(),
+  onCompleteTask,
+  completingTaskIds,
 }) => {
   const navigate = useNavigate();
   const { t } = useI18n();
@@ -559,6 +563,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
             <div className="space-y-1.5">
               {pendingTasks.map((task) => {
                 const overdue = isTaskOverdue(task.due_date, currentTime);
+                const isCompleting = completingTaskIds?.has(task.id) ?? false;
                 return (
                   <div
                     key={task.id}
@@ -566,11 +571,35 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                     className="p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/40 hover:bg-white dark:hover:bg-slate-800 transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 group"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <div
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          overdue ? 'bg-rose-500 animate-pulse' : 'bg-brand-500'
-                        }`}
-                      />
+                      {onCompleteTask ? (
+                        <button
+                          type="button"
+                          disabled={isCompleting}
+                          aria-label={`Tandai selesai: ${task.title}`}
+                          title="Tandai tugas selesai"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onCompleteTask(task.id);
+                          }}
+                          className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
+                            overdue
+                              ? 'border-rose-400 text-rose-600 hover:bg-rose-500 hover:text-white hover:border-rose-500 dark:border-rose-500/70'
+                              : 'border-slate-300 dark:border-slate-600 text-transparent hover:border-emerald-500 hover:bg-emerald-500 hover:text-white'
+                          }`}
+                        >
+                          {isCompleting ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600 dark:text-brand-400" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      ) : (
+                        <div
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            overdue ? 'bg-rose-500 animate-pulse' : 'bg-brand-500'
+                          }`}
+                        />
+                      )}
                       <p className="font-semibold text-xs text-slate-800 dark:text-slate-200 line-clamp-1 group-hover:text-brand-600 transition-colors">
                         {task.title}
                       </p>

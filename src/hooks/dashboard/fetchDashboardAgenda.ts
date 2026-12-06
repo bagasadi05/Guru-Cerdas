@@ -12,12 +12,13 @@ export interface DashboardAgendaData {
     tasks: DashboardQueryData['tasks'];
     schedule: DashboardQueryData['schedule'];
     recentTasks: DashboardQueryData['recentTasks'];
+    hasAnySchedule: boolean;
 }
 
 export const fetchDashboardAgenda = async (userId: string): Promise<DashboardAgendaData> => {
     const todayDay = getTodayDayName();
 
-    const [tasksRes, scheduleRes, recentTasksRes] = await Promise.all([
+    const [tasksRes, scheduleRes, recentTasksRes, scheduleCountRes] = await Promise.all([
         supabase
             .from('tasks')
             .select('id, title, status, due_date')
@@ -38,6 +39,10 @@ export const fetchDashboardAgenda = async (userId: string): Promise<DashboardAge
             .is('deleted_at', null)
             .order('created_at', { ascending: false })
             .limit(5),
+        supabase
+            .from('schedules')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', userId),
     ]);
 
     if (tasksRes.error || scheduleRes.error) {
@@ -65,9 +70,12 @@ export const fetchDashboardAgenda = async (userId: string): Promise<DashboardAge
         updated_at: item.created_at,
     })) as DashboardQueryData['schedule'];
 
+    const hasAnySchedule = schedule.length > 0 || (scheduleCountRes.count ?? 0) > 0;
+
     return {
         tasks,
         schedule,
         recentTasks: recentTasksRes.data || [],
+        hasAnySchedule,
     };
 };
