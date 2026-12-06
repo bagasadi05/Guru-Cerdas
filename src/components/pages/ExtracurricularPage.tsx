@@ -458,68 +458,69 @@ const ExtracurricularPage: React.FC = () => {
     }, [activeSemester, enrollments, gradeDrafts, gradesMap, selectedExtracurricularData, toast]);
 
     return (
-        <div className="min-h-screen h-full flex flex-col overflow-auto pb-6 px-4 md:px-6">
+        <div className="flex flex-col pb-24 lg:pb-8 sm:px-2 md:px-4">
             {/* Top Navigation Bar / Context Switcher */}
             {!selectedExtracurricularId && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 border-b border-slate-200 dark:border-slate-800 pb-4">
-                    <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
-                            <Trophy className="w-6 h-6 text-white" />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6 border-b border-slate-200 dark:border-slate-800 pb-3.5 sm:pb-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
+                            <Trophy className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
                         </div>
-                        <div>
-                            <div className="flex flex-wrap items-center gap-2.5">
-                                <h1 className="text-2xl lg:text-3xl font-bold text-slate-800 dark:text-white">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-800 dark:text-white leading-tight">
                                     Ekstrakurikuler
                                 </h1>
                                 {semesterLabel && (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
                                         <Sparkles className="w-3 h-3" />
                                         {semesterLabel}
                                     </span>
                                 )}
                             </div>
-                            <p className="text-slate-500 dark:text-slate-400 text-sm mt-0.5">
+                            <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-0.5 line-clamp-2 sm:line-clamp-none">
                                 Kelola kegiatan ekstrakurikuler, anggota, presensi pertemuan, dan rekap nilai siswa
                             </p>
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
-                        {canAdd && (
-                            <>
+                    {canAdd && (
+                        <div className={`grid ${isExternalStudentsView ? 'grid-cols-1' : 'grid-cols-2'} sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto`}>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setIsExternalStudentsView(!isExternalStudentsView)
+                                }
+                                className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[44px] py-2 text-xs sm:text-sm font-semibold rounded-xl border transition-all active:scale-[0.98] ${
+                                    isExternalStudentsView
+                                        ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-700/60'
+                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                                }`}
+                            >
+                                <UserCog className="w-4 h-4 text-amber-500 shrink-0" />
+                                <span className="truncate">
+                                    <span className="sm:hidden">Siswa Eksternal</span>
+                                    <span className="hidden sm:inline">Menu Siswa Eksternal</span>
+                                </span>
+                                {allExtracurricularStudents.length > 0 && (
+                                    <span className="px-1.5 sm:px-2 py-0.5 rounded-full text-[11px] sm:text-xs font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+                                        {allExtracurricularStudents.length}
+                                    </span>
+                                )}
+                            </button>
+
+                            {!isExternalStudentsView && (
                                 <button
                                     type="button"
-                                    onClick={() =>
-                                        setIsExternalStudentsView(!isExternalStudentsView)
-                                    }
-                                    className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl border transition-all ${
-                                        isExternalStudentsView
-                                            ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-700/60'
-                                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-                                    }`}
+                                    onClick={() => openExtracurricularModal()}
+                                    className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[44px] py-2 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-500/20 hover:shadow-lg active:scale-[0.98] transition-all"
                                 >
-                                    <UserCog className="w-4 h-4 text-amber-500" />
-                                    <span>Menu Siswa Eksternal</span>
-                                    {allExtracurricularStudents.length > 0 && (
-                                        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                                            {allExtracurricularStudents.length}
-                                        </span>
-                                    )}
+                                    <Plus className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">Tambah Ekskul</span>
                                 </button>
-
-                                {!isExternalStudentsView && (
-                                    <button
-                                        type="button"
-                                        onClick={() => openExtracurricularModal()}
-                                        className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-500/20 hover:shadow-lg hover:-translate-y-0.5 transition-all"
-                                    >
-                                        <Plus className="w-4 h-4" />
-                                        Tambah Ekskul
-                                    </button>
-                                )}
-                            </>
-                        )}
-                    </div>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 

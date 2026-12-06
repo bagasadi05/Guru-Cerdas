@@ -70,95 +70,103 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
     const hasActiveFilters = searchTerm.trim().length > 0 || categoryFilter !== 'all' || statusFilter !== 'all';
 
     return (
-        <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="flex flex-col gap-4 sm:gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
             {/* Stats Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center text-amber-700 dark:text-amber-400 shrink-0">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm">
+                    <div className="flex items-center gap-2.5 sm:gap-3">
+                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center text-amber-700 dark:text-amber-400 shrink-0">
                             <Trophy className="w-4 h-4" />
                         </div>
-                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                            Total Ekskul
-                        </p>
+                        <div className="min-w-0">
+                            <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                                Total Ekskul
+                            </p>
+                            <p className="text-xl sm:text-3xl font-bold text-slate-800 dark:text-white leading-tight mt-0.5">
+                                {stats.total}
+                            </p>
+                        </div>
                     </div>
-                    <p className="text-2xl sm:text-3xl font-bold text-slate-800 dark:text-white pl-12">
-                        {stats.total}
-                    </p>
                 </div>
 
-                <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center text-emerald-700 dark:text-emerald-400 shrink-0">
+                <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm">
+                    <div className="flex items-center gap-2.5 sm:gap-3">
+                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center text-emerald-700 dark:text-emerald-400 shrink-0">
                             <GraduationCap className="w-4 h-4" />
                         </div>
-                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                            Ekskul Aktif
-                        </p>
+                        <div className="min-w-0">
+                            <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                                Ekskul Aktif
+                            </p>
+                            <p className="text-xl sm:text-3xl font-bold text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5">
+                                {stats.active}
+                            </p>
+                        </div>
                     </div>
-                    <p className="text-2xl sm:text-3xl font-bold text-emerald-600 dark:text-emerald-400 pl-12">
-                        {stats.active}
-                    </p>
                 </div>
 
-                <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center text-sky-700 dark:text-sky-400 shrink-0">
+                <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm">
+                    <div className="flex items-center gap-2.5 sm:gap-3">
+                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center text-sky-700 dark:text-sky-400 shrink-0">
                             <Users className="w-4 h-4" />
                         </div>
-                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                            Total Anggota
-                        </p>
+                        <div className="min-w-0">
+                            <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                                Total Anggota
+                            </p>
+                            <p className="text-xl sm:text-3xl font-bold text-sky-600 dark:text-sky-400 leading-tight mt-0.5">
+                                {stats.totalParticipants}
+                            </p>
+                        </div>
                     </div>
-                    <p className="text-2xl sm:text-3xl font-bold text-sky-600 dark:text-sky-400 pl-12">
-                        {stats.totalParticipants}
-                    </p>
                 </div>
 
-                <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-400 shrink-0">
+                <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm">
+                    <div className="flex items-center gap-2.5 sm:gap-3">
+                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-400 shrink-0">
                             <Calendar className="w-4 h-4" />
                         </div>
-                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                            Nonaktif
-                        </p>
+                        <div className="min-w-0">
+                            <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                                Nonaktif
+                            </p>
+                            <p className="text-xl sm:text-3xl font-bold text-slate-600 dark:text-slate-400 leading-tight mt-0.5">
+                                {stats.inactive}
+                            </p>
+                        </div>
                     </div>
-                    <p className="text-2xl sm:text-3xl font-bold text-slate-600 dark:text-slate-400 pl-12">
-                        {stats.inactive}
-                    </p>
                 </div>
             </div>
 
             {/* Filters & Action Bar */}
-            <div className="flex flex-col sm:flex-row gap-3 bg-white/80 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-sm backdrop-blur-sm">
+            <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 bg-white/80 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-2xl p-2.5 sm:p-3 shadow-sm backdrop-blur-sm">
                 <div className="relative flex-1">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                     <input
                         type="text"
                         aria-label="Cari ekstrakurikuler, pembina, atau hari jadwal"
-                        placeholder="Cari nama ekskul, pembina, atau hari jadwal..."
+                        placeholder="Cari ekskul, pembina, atau hari..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full pl-10 pr-9 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all"
+                        className="w-full min-h-[44px] pl-10 pr-9 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all"
                     />
                     {searchTerm && (
                         <button
                             type="button"
                             onClick={() => setSearchTerm('')}
                             aria-label="Bersihkan pencarian"
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                         >
                             <X className="w-4 h-4" />
                         </button>
                     )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                     <select
                         aria-label="Filter kategori ekstrakurikuler"
                         value={categoryFilter}
                         onChange={(e) => setCategoryFilter(e.target.value)}
-                        className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-amber-500 transition-all"
+                        className="w-full sm:w-auto min-h-[44px] px-3 sm:px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-amber-500 transition-all"
                     >
                         <option value="all">Semua Kategori</option>
                         {CATEGORIES.map((c) => (
@@ -171,7 +179,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                         aria-label="Filter status ekstrakurikuler"
                         value={statusFilter}
                         onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
-                        className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-amber-500 transition-all"
+                        className="w-full sm:w-auto min-h-[44px] px-3 sm:px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-amber-500 transition-all"
                     >
                         <option value="all">Semua Status</option>
                         <option value="active">Aktif</option>
@@ -185,7 +193,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                                 setCategoryFilter('all');
                                 setStatusFilter('all');
                             }}
-                            className="px-3 py-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 transition-colors"
+                            className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 transition-colors"
                         >
                             Reset Filter
                         </button>
@@ -357,7 +365,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                                             e.stopPropagation();
                                             onSelectExtracurricular(extracurricular.id);
                                         }}
-                                        className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                                        className="flex-1 inline-flex items-center justify-center gap-1 px-3 min-h-[40px] py-2 text-xs font-semibold bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/40 active:scale-[0.98] transition-all"
                                     >
                                         Kelola
                                         <ChevronRight className="w-3.5 h-3.5" />
@@ -371,7 +379,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                                                     onOpenModal(extracurricular);
                                                 }}
                                                 aria-label={`Edit ${extracurricular.name}`}
-                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/30 dark:hover:text-amber-400 transition-colors"
+                                                className="inline-flex items-center justify-center gap-1 px-3 min-h-[40px] py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/30 dark:hover:text-amber-400 active:scale-[0.98] transition-all"
                                             >
                                                 <Pencil className="w-3.5 h-3.5" />
                                                 Edit
@@ -383,7 +391,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                                                     onDeleteExtracurricular(extracurricular);
                                                 }}
                                                 aria-label={`Hapus ${extracurricular.name}`}
-                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400 transition-colors"
+                                                className="inline-flex items-center justify-center gap-1 px-3 min-h-[40px] py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400 active:scale-[0.98] transition-all"
                                             >
                                                 <Trash2 className="w-3.5 h-3.5" />
                                                 Hapus

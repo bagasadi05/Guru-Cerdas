@@ -49,15 +49,15 @@ export const ExtracurricularFormModal: React.FC<ExtracurricularFormModalProps> =
                 className="absolute inset-0 bg-black/50 backdrop-blur-sm"
                 onClick={onClose}
             />
-            <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-800 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                <div className="sticky top-0 bg-white/90 dark:bg-slate-800/90 backdrop-blur-sm px-6 py-4 border-b border-slate-200 dark:border-slate-700 z-10">
-                    <h2 className="text-xl font-bold text-slate-800 dark:text-white">
+            <div className="relative w-full max-w-lg max-h-[90svh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-800 rounded-2xl shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+                <div className="sticky top-0 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-700 z-10 rounded-t-2xl">
+                    <h2 className="text-lg sm:text-xl font-bold text-slate-800 dark:text-white">
                         {editingExtracurricular
                             ? 'Edit Ekstrakurikuler'
                             : 'Tambah Ekstrakurikuler Baru'}
                     </h2>
                 </div>
-                <form onSubmit={onSubmit} className="p-6 space-y-4">
+                <form onSubmit={onSubmit} className="p-4 sm:p-6 space-y-4">
                     <div>
                         <label
                             htmlFor="extra-name"
@@ -180,7 +180,7 @@ export const ExtracurricularFormModal: React.FC<ExtracurricularFormModalProps> =
                                                     schedule_day: formatted,
                                                 });
                                             }}
-                                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                                            className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-semibold border transition-all ${
                                                 isSelected
                                                     ? 'bg-amber-500 text-white border-amber-600 shadow-sm shadow-amber-500/30'
                                                     : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -281,14 +281,14 @@ export const ExtracurricularFormModal: React.FC<ExtracurricularFormModalProps> =
                         <button
                             type="button"
                             onClick={onClose}
-                            className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                            className="flex-1 px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
                         >
                             Batal
                         </button>
                         <button
                             type="submit"
                             disabled={isSubmitting}
-                            className="flex-1 px-4 py-2.5 bg-gradient-to-r from-amber-700 to-orange-800 text-white rounded-xl font-bold hover:opacity-90 transition-opacity disabled:opacity-50"
+                            className="flex-1 px-4 py-2.5 min-h-[44px] bg-gradient-to-r from-amber-700 to-orange-800 text-white rounded-xl font-bold hover:opacity-90 transition-opacity disabled:opacity-50"
                         >
                             {isSubmitting ? 'Menyimpan...' : 'Simpan'}
                         </button>

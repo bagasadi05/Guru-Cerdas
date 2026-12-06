@@ -141,28 +141,28 @@ export const GradesTab: React.FC<GradesTabProps> = ({
     }, [enrollmentsSortedByName, gradesMap, gradeDrafts, classFilter, gradeFilter, searchTerm]);
 
     return (
-        <div className="space-y-6 animate-in fade-in duration-300">
+        <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-300">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div>
-                    <h3 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                        <GraduationCap className="w-5 h-5 text-amber-500" />
+                    <h3 className="text-base sm:text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                        <GraduationCap className="w-5 h-5 text-amber-500 shrink-0" />
                         Input Nilai & Evaluasi Ekstrakurikuler
                     </h3>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                         Isi nilai angka (otomatis menentukan predikat) atau pilih predikat langsung beserta deskripsi capaian siswa.
                     </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                     {canEdit && onAutoFillDescriptions && summaryStats.missingDescWithGrade > 0 && (
                         <button
                             type="button"
                             disabled={isSavingBulk}
                             onClick={onAutoFillDescriptions}
-                            className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 dark:bg-amber-900/20 hover:bg-amber-100 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
+                            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] py-2 bg-amber-50 dark:bg-amber-900/20 hover:bg-amber-100 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
                             title="Isi deskripsi otomatis sesuai predikat untuk siswa yang belum memiliki deskripsi"
                         >
-                            <Sparkles className="w-4 h-4 text-amber-500" />
+                            <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
                             <span>
                                 {isSavingBulk
                                     ? 'Menyimpan...'
@@ -174,18 +174,18 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                         type="button"
                         onClick={onExportPDF}
                         disabled={enrollments.length === 0}
-                        className="flex items-center gap-2 px-4 py-2 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/30 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/50 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50"
+                        className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[42px] py-2 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/30 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/50 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
                     >
-                        <FileText className="w-4 h-4" />
+                        <FileText className="w-4 h-4 shrink-0" />
                         Export PDF
                     </button>
                     <button
                         type="button"
                         onClick={onExportExcel}
                         disabled={enrollments.length === 0}
-                        className="flex items-center gap-2 px-4 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:hover:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50"
+                        className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[42px] py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:hover:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
                     >
-                        <FileSpreadsheet className="w-4 h-4" />
+                        <FileSpreadsheet className="w-4 h-4 shrink-0" />
                         Export Excel
                     </button>
                 </div>
@@ -193,45 +193,45 @@ export const GradesTab: React.FC<GradesTabProps> = ({
 
             {/* Summary Cards */}
             {enrollments.length > 0 && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-700">
-                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                    <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3 sm:p-3.5 border border-slate-200 dark:border-slate-700">
+                        <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
                             Progres Penilaian
                         </p>
-                        <p className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white mt-1">
+                        <p className="text-lg sm:text-2xl font-bold text-slate-800 dark:text-white mt-0.5 sm:mt-1">
                             {summaryStats.gradedCount} / {enrollments.length}{' '}
                             <span className="text-xs font-normal text-slate-500">siswa</span>
                         </p>
                     </div>
-                    <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-700">
-                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
+                    <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3 sm:p-3.5 border border-slate-200 dark:border-slate-700">
+                        <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
                             Rata-rata Nilai
                         </p>
-                        <p className="text-xl sm:text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
+                        <p className="text-lg sm:text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5 sm:mt-1">
                             {summaryStats.avgScore}
                         </p>
                     </div>
-                    <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-700 col-span-2">
-                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1.5">
+                    <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3 sm:p-3.5 border border-slate-200 dark:border-slate-700 col-span-2">
+                        <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1.5">
                             Sebaran Predikat
                         </p>
-                        <div className="grid grid-cols-4 gap-2 text-center">
-                            <div className="bg-emerald-50 dark:bg-emerald-900/20 rounded-xl py-1 px-2 border border-emerald-200/60 dark:border-emerald-800/40">
+                        <div className="grid grid-cols-4 gap-1.5 sm:gap-2 text-center">
+                            <div className="bg-emerald-50 dark:bg-emerald-900/20 rounded-xl py-1 px-1.5 sm:px-2 border border-emerald-200/60 dark:border-emerald-800/40">
                                 <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
                                     A: {summaryStats.dist.A}
                                 </span>
                             </div>
-                            <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl py-1 px-2 border border-blue-200/60 dark:border-blue-800/40">
+                            <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl py-1 px-1.5 sm:px-2 border border-blue-200/60 dark:border-blue-800/40">
                                 <span className="text-xs font-bold text-blue-700 dark:text-blue-300">
                                     B: {summaryStats.dist.B}
                                 </span>
                             </div>
-                            <div className="bg-amber-50 dark:bg-amber-900/20 rounded-xl py-1 px-2 border border-amber-200/60 dark:border-amber-800/40">
+                            <div className="bg-amber-50 dark:bg-amber-900/20 rounded-xl py-1 px-1.5 sm:px-2 border border-amber-200/60 dark:border-amber-800/40">
                                 <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
                                     C: {summaryStats.dist.C}
                                 </span>
                             </div>
-                            <div className="bg-rose-50 dark:bg-rose-900/20 rounded-xl py-1 px-2 border border-rose-200/60 dark:border-rose-800/40">
+                            <div className="bg-rose-50 dark:bg-rose-900/20 rounded-xl py-1 px-1.5 sm:px-2 border border-rose-200/60 dark:border-rose-800/40">
                                 <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
                                     D: {summaryStats.dist.D}
                                 </span>
@@ -243,7 +243,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
 
             {/* Search & Filters */}
             {enrollments.length > 0 && (
-                <div className="flex flex-col sm:flex-row gap-3 bg-slate-50 dark:bg-slate-900/50 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
+                <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 bg-slate-50 dark:bg-slate-900/50 p-2.5 sm:p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
                     <div className="relative flex-1">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                         <input
@@ -252,24 +252,24 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                             placeholder="Cari nama siswa atau kelas..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500"
+                            className="w-full min-h-[44px] pl-9 pr-9 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500"
                         />
                         {searchTerm && (
                             <button
                                 type="button"
                                 onClick={() => setSearchTerm('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         )}
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
                         <select
                             aria-label="Filter kelas nilai"
                             value={classFilter}
                             onChange={(e) => setClassFilter(e.target.value)}
-                            className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white"
+                            className="w-full sm:w-auto min-h-[44px] px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white"
                         >
                             <option value="all">Semua Kelas</option>
                             {uniqueClasses.map((cn) => (
@@ -284,7 +284,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                             onChange={(e) =>
                                 setGradeFilter(e.target.value as 'all' | 'graded' | 'ungraded')
                             }
-                            className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white"
+                            className="w-full sm:w-auto min-h-[44px] px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white"
                         >
                             <option value="all">Semua Siswa ({enrollments.length})</option>
                             <option value="graded">Sudah Dinilai ({summaryStats.gradedCount})</option>
@@ -373,12 +373,12 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                     return (
                                         <tr
                                             key={key}
-                                            className="block lg:table-row p-4 lg:p-0 hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-colors group border-b border-dashed border-slate-200 lg:border-none dark:border-slate-700"
+                                            className="block lg:table-row p-3.5 sm:p-4 lg:p-0 hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-colors group border-b border-dashed border-slate-200 lg:border-none dark:border-slate-700"
                                         >
                                             <td className="block lg:table-cell lg:px-6 lg:py-4 align-top mb-3 lg:mb-0">
                                                 <div className="flex items-start justify-between gap-2">
-                                                    <div>
-                                                        <div className="font-semibold text-slate-800 dark:text-white">
+                                                    <div className="min-w-0">
+                                                        <div className="font-semibold text-sm sm:text-base text-slate-800 dark:text-white">
                                                             {enrollment.name}
                                                         </div>
                                                         <div className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
@@ -393,15 +393,15 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                     </div>
 
                                                     {/* Save Status Pill */}
-                                                    <div className="mt-0.5">
+                                                    <div className="mt-0.5 shrink-0">
                                                         {isDirty ? (
                                                             <button
                                                                 type="button"
                                                                 disabled={isScoreInvalid}
                                                                 onClick={() => onSaveGrade(enrollment)}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors disabled:opacity-50"
+                                                                className="inline-flex items-center gap-1 px-3 min-h-[36px] py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors disabled:opacity-50"
                                                             >
-                                                                <Save className="w-3 h-3" />
+                                                                <Save className="w-3.5 h-3.5" />
                                                                 Simpan
                                                             </button>
                                                         ) : isSaved ? (
@@ -414,7 +414,10 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                 </div>
                                             </td>
 
-                                            <td className="block lg:table-cell lg:px-6 lg:py-4 align-top mb-2 lg:mb-0">
+                                            <td className="block lg:table-cell lg:px-6 lg:py-4 align-top mb-3 lg:mb-0">
+                                                <span className="lg:hidden block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                                                    Predikat {currentGrade ? `• ${GRADE_LABELS[currentGrade] || ''}` : ''}
+                                                </span>
                                                 <div className="grid grid-cols-4 lg:flex lg:justify-center gap-1.5 lg:gap-2">
                                                     {GRADE_OPTIONS.map((grade) => {
                                                         const isSelected = currentGrade === grade;
@@ -428,7 +431,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                                     onUpdateDraft(key, { grade });
                                                                     onSaveGrade(enrollment, { grade });
                                                                 }}
-                                                                className={`w-full py-2.5 lg:w-9 lg:h-9 lg:py-0 rounded-xl text-sm font-bold transition-all disabled:opacity-60 ${
+                                                                className={`w-full min-h-[44px] py-2 lg:min-h-0 lg:w-9 lg:h-9 lg:py-0 rounded-xl text-sm font-bold transition-all active:scale-95 disabled:opacity-60 ${
                                                                     isSelected
                                                                         ? grade === 'A'
                                                                             ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/30 ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-800'
@@ -446,13 +449,16 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                     })}
                                                 </div>
                                                 {currentGrade && (
-                                                    <p className="text-[11px] text-center text-slate-500 dark:text-slate-400 mt-1 font-medium">
+                                                    <p className="hidden lg:block text-[11px] text-center text-slate-500 dark:text-slate-400 mt-1 font-medium">
                                                         {GRADE_LABELS[currentGrade] || ''}
                                                     </p>
                                                 )}
                                             </td>
 
-                                            <td className="block lg:table-cell lg:px-6 lg:py-4 align-top mb-2 lg:mb-0">
+                                            <td className="block lg:table-cell lg:px-6 lg:py-4 align-top mb-3 lg:mb-0">
+                                                <span className="lg:hidden block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                                                    Nilai Angka (0–100)
+                                                </span>
                                                 <input
                                                     type="number"
                                                     min="0"
@@ -488,7 +494,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                         }
                                                     }}
                                                     placeholder="0-100"
-                                                    className={`w-full px-3 py-2 text-sm rounded-xl border bg-white/80 dark:bg-slate-900/60 text-slate-800 dark:text-white focus:ring-2 transition-all shadow-sm ${
+                                                    className={`w-full min-h-[44px] lg:min-h-0 px-3 py-2 text-sm rounded-xl border bg-white/80 dark:bg-slate-900/60 text-slate-800 dark:text-white focus:ring-2 transition-all shadow-sm ${
                                                         isScoreInvalid
                                                             ? 'border-rose-500 focus:ring-rose-500'
                                                             : 'border-slate-200 dark:border-slate-600 focus:ring-amber-500 focus:border-transparent'
@@ -503,6 +509,9 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                             </td>
 
                                             <td className="block lg:table-cell lg:px-6 lg:py-4 align-top">
+                                                <span className="lg:hidden block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                                                    Deskripsi / Catatan
+                                                </span>
                                                 <textarea
                                                     disabled={!canEdit}
                                                     aria-label={`Deskripsi evaluasi untuk ${enrollment.name}`}
@@ -519,7 +528,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                         }
                                                     }}
                                                     rows={2}
-                                                    className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-600 bg-white/80 dark:bg-slate-900/60 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all shadow-sm resize-y min-h-[58px]"
+                                                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-600 bg-white/80 dark:bg-slate-900/60 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all shadow-sm resize-y min-h-[60px]"
                                                 />
                                                 {canEdit && currentGrade && !currentDescription.trim() && (
                                                     <button
@@ -537,9 +546,9 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                                 });
                                                             }
                                                         }}
-                                                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline"
+                                                        className="mt-1.5 inline-flex items-center gap-1 py-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline"
                                                     >
-                                                        <Sparkles className="w-3 h-3" />
+                                                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
                                                         Gunakan template deskripsi Predikat {currentGrade}
                                                     </button>
                                                 )}

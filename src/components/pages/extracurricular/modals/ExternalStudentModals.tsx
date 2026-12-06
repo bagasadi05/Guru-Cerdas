@@ -47,8 +47,8 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
                 className="absolute inset-0 bg-black/50 backdrop-blur-sm"
                 onClick={onClose}
             />
-            <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-800 rounded-2xl shadow-2xl overflow-hidden p-6">
-                <h2 className="text-xl font-bold text-slate-800 dark:text-white mb-1">
+            <div className="relative w-full max-w-2xl max-h-[90svh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-4 sm:p-6">
+                <h2 className="text-lg sm:text-xl font-bold text-slate-800 dark:text-white mb-1">
                     Tambah Siswa Eksternal
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mb-4">
@@ -76,7 +76,10 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
 
                     <div className="space-y-3">
                         {newStudentRows.map((row, index) => (
-                            <div key={index} className="flex items-center gap-2 sm:gap-3">
+                            <div
+                                key={index}
+                                className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 p-2.5 sm:p-0 rounded-xl sm:rounded-none bg-slate-50/70 dark:bg-slate-900/40 sm:bg-transparent sm:dark:bg-transparent border border-slate-200/80 dark:border-slate-700/70 sm:border-0"
+                            >
                                 <Input
                                     required
                                     type="text"
@@ -88,49 +91,51 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
                                         setNewStudentRows(n);
                                     }}
                                     placeholder="Nama Siswa *"
-                                    className="flex-[2]"
+                                    className="w-full sm:flex-[2]"
                                 />
-                                <Select
-                                    aria-label={`Jenis Kelamin Baris ${index + 1}`}
-                                    value={row.gender}
-                                    onChange={(e) => {
-                                        const n = [...newStudentRows];
-                                        n[index].gender = e.target.value as Gender;
-                                        setNewStudentRows(n);
-                                    }}
-                                    className="flex-1"
-                                >
-                                    <option value="Laki-laki">L</option>
-                                    <option value="Perempuan">P</option>
-                                </Select>
-                                <Input
-                                    type="text"
-                                    aria-label={`Kelas Siswa Baris ${index + 1}`}
-                                    value={row.class_name}
-                                    onChange={(e) => {
-                                        const n = [...newStudentRows];
-                                        n[index].class_name = e.target.value;
-                                        setNewStudentRows(n);
-                                    }}
-                                    placeholder={bulkClassName || 'Kelas (Opsional)'}
-                                    className="flex-1"
-                                />
-                                {newStudentRows.length > 1 && (
-                                    <button
-                                        type="button"
-                                        aria-label={`Hapus Baris ${index + 1}`}
-                                        onClick={() =>
-                                            setNewStudentRows(
-                                                newStudentRows.filter(
-                                                    (_, i) => i !== index
-                                                )
-                                            )
-                                        }
-                                        className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors"
+                                <div className="flex items-center gap-2 sm:contents">
+                                    <Select
+                                        aria-label={`Jenis Kelamin Baris ${index + 1}`}
+                                        value={row.gender}
+                                        onChange={(e) => {
+                                            const n = [...newStudentRows];
+                                            n[index].gender = e.target.value as Gender;
+                                            setNewStudentRows(n);
+                                        }}
+                                        className="w-24 sm:w-auto sm:flex-1 shrink-0"
                                     >
-                                        <Trash2 className="w-4 h-4" />
-                                    </button>
-                                )}
+                                        <option value="Laki-laki">L</option>
+                                        <option value="Perempuan">P</option>
+                                    </Select>
+                                    <Input
+                                        type="text"
+                                        aria-label={`Kelas Siswa Baris ${index + 1}`}
+                                        value={row.class_name}
+                                        onChange={(e) => {
+                                            const n = [...newStudentRows];
+                                            n[index].class_name = e.target.value;
+                                            setNewStudentRows(n);
+                                        }}
+                                        placeholder={bulkClassName || 'Kelas (Opsional)'}
+                                        className="flex-1 min-w-0"
+                                    />
+                                    {newStudentRows.length > 1 && (
+                                        <button
+                                            type="button"
+                                            aria-label={`Hapus Baris ${index + 1}`}
+                                            onClick={() =>
+                                                setNewStudentRows(
+                                                    newStudentRows.filter(
+                                                        (_, i) => i !== index
+                                                    )
+                                                )
+                                            }
+                                            className="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors shrink-0"
+                                        >
+                                            <Trash2 className="w-4 h-4" />
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                         ))}
                     </div>
@@ -142,22 +147,22 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
                                 { name: '', gender: 'Laki-laki', class_name: '' },
                             ])
                         }
-                        className="w-full py-2 border border-dashed border-amber-300 text-amber-600 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-900/20 flex items-center justify-center gap-2 text-sm font-semibold"
+                        className="w-full py-2.5 min-h-[44px] border border-dashed border-amber-300 text-amber-600 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-900/20 flex items-center justify-center gap-2 text-sm font-semibold"
                     >
                         <Plus className="w-4 h-4" /> Tambah Baris
                     </button>
-                    <div className="pt-4 flex gap-3">
+                    <div className="pt-2 sm:pt-4 flex gap-3">
                         <button
                             type="button"
                             onClick={onClose}
-                            className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-white font-medium"
+                            className="flex-1 py-2.5 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-white font-medium"
                         >
                             Batal
                         </button>
                         <button
                             type="submit"
                             disabled={isSubmitting}
-                            className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold transition-colors disabled:opacity-50"
+                            className="flex-1 py-2.5 min-h-[44px] bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold transition-colors disabled:opacity-50"
                         >
                             {isSubmitting ? 'Menyimpan...' : 'Simpan'}
                         </button>

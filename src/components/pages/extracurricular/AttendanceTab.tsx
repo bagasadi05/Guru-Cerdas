@@ -182,71 +182,73 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
     }, [enrollments, mergedAttendance]);
 
     return (
-        <div className="space-y-6 animate-in fade-in duration-300">
+        <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-300">
             {/* Header / Date & Export Controls */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div>
-                    <h3 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                        <Calendar className="w-5 h-5 text-amber-500" />
+                    <h3 className="text-base sm:text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                        <Calendar className="w-5 h-5 text-amber-500 shrink-0" />
                         Presensi Harian Ekstrakurikuler
                     </h3>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                         Pilih tanggal pertemuan dan catat kehadiran anggota ekstrakurikuler.
                     </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 bg-slate-50 dark:bg-slate-900/50 p-2 rounded-2xl border border-slate-200 dark:border-slate-800">
-                    <button
-                        type="button"
-                        onClick={() => (onOpenExportModal ? onOpenExportModal('pdf') : onExportPDF())}
-                        disabled={enrollments.length === 0}
-                        className="flex items-center gap-1.5 px-3 h-10 bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 hover:border-red-200 transition-colors disabled:opacity-50"
-                        title="Export Rekap Presensi PDF (1 Bulan, Rentang Bulan, Semester)"
-                    >
-                        <FileText className="w-4 h-4" />
-                        <span className="text-sm font-medium">PDF</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => (onOpenExportModal ? onOpenExportModal('excel') : onExportExcel())}
-                        disabled={enrollments.length === 0}
-                        className="flex items-center gap-1.5 px-3 h-10 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-900/20 hover:border-emerald-200 transition-colors disabled:opacity-50"
-                        title="Export Rekap Presensi Excel (1 Bulan, Rentang Bulan, Semester)"
-                    >
-                        <FileSpreadsheet className="w-4 h-4" />
-                        <span className="text-sm font-medium">Excel</span>
-                    </button>
-                    <div className="hidden sm:block h-6 w-px bg-slate-300 dark:bg-slate-700 mx-1" />
-                    {selectedDate !== todayStr && (
-                        <button
-                            type="button"
-                            onClick={() => handleSafeDateChange(todayStr)}
-                            className="px-3 h-10 text-xs font-semibold rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors"
-                        >
-                            Hari Ini
-                        </button>
-                    )}
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 bg-slate-50 dark:bg-slate-900/50 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 w-full sm:w-auto">
                     <DatePicker
                         value={selectedDate}
                         onChange={(date) => handleSafeDateChange(date)}
-                        className="w-full sm:w-auto sm:min-w-[160px] mt-1 sm:mt-0"
+                        className="w-full sm:w-auto sm:min-w-[160px] sm:order-4"
                         align="right"
                     />
+                    <div className="hidden sm:block h-6 w-px bg-slate-300 dark:bg-slate-700 mx-1 sm:order-3" />
+                    <div className={`grid ${selectedDate !== todayStr ? 'grid-cols-3' : 'grid-cols-2'} sm:flex sm:items-center gap-2 sm:order-1`}>
+                        <button
+                            type="button"
+                            onClick={() => (onOpenExportModal ? onOpenExportModal('pdf') : onExportPDF())}
+                            disabled={enrollments.length === 0}
+                            className="flex items-center justify-center gap-1.5 px-3 min-h-[40px] bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 hover:border-red-200 transition-colors disabled:opacity-50"
+                            title="Export Rekap Presensi PDF (1 Bulan, Rentang Bulan, Semester)"
+                        >
+                            <FileText className="w-4 h-4 shrink-0" />
+                            <span className="text-xs sm:text-sm font-medium">PDF</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => (onOpenExportModal ? onOpenExportModal('excel') : onExportExcel())}
+                            disabled={enrollments.length === 0}
+                            className="flex items-center justify-center gap-1.5 px-3 min-h-[40px] bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-900/20 hover:border-emerald-200 transition-colors disabled:opacity-50"
+                            title="Export Rekap Presensi Excel (1 Bulan, Rentang Bulan, Semester)"
+                        >
+                            <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                            <span className="text-xs sm:text-sm font-medium">Excel</span>
+                        </button>
+                        {selectedDate !== todayStr && (
+                            <button
+                                type="button"
+                                onClick={() => handleSafeDateChange(todayStr)}
+                                className="px-3 min-h-[40px] text-xs font-semibold rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors whitespace-nowrap"
+                            >
+                                Hari Ini
+                            </button>
+                        )}
+                    </div>
                 </div>
             </div>
 
             {/* Scheduled Meeting Dates Quick Jumper */}
             {scheduledDatesInMonth.length > 0 && (
-                <div className="bg-slate-50/80 dark:bg-slate-900/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5 text-amber-500" />
-                            Pertemuan Terjadwal Bulan Ini ({scheduleDay}):
+                <div className="bg-slate-50/80 dark:bg-slate-900/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3 sm:p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <span className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            Pertemuan Bulan Ini ({scheduleDay})
                         </span>
                         {!isOnScheduledDay && scheduleDay && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                                <AlertCircle className="w-3.5 h-3.5" />
-                                Tanggal terpilih di luar jadwal rutin ({scheduleDay})
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                Di luar jadwal rutin ({scheduleDay})
                             </span>
                         )}
                     </div>
@@ -259,7 +261,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                     key={item.dateStr}
                                     type="button"
                                     onClick={() => handleSafeDateChange(item.dateStr)}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all ${
+                                    className={`px-3 min-h-[38px] py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all shrink-0 ${
                                         isSelected
                                             ? 'bg-amber-500 text-white border-amber-600 shadow-sm shadow-amber-500/20'
                                             : isToday
@@ -277,19 +279,19 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
             )}
 
             {/* Quick Actions & Stats */}
-            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-sm">
+            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3.5 sm:p-5 shadow-sm">
                 {canEdit && (
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 mb-6">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6 mb-4 sm:mb-6">
                         {/* Auto/Manual Save Toggle */}
-                        <div className="flex flex-wrap items-center gap-3">
-                            <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+                        <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5 sm:gap-3">
+                            <span className="text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300">
                                 Mode Simpan:
                             </span>
-                            <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                            <div className="grid grid-cols-2 sm:flex bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700 flex-1 sm:flex-none">
                                 <button
                                     type="button"
                                     onClick={() => onToggleAutoSave(true)}
-                                    className={`px-4 py-1.5 text-sm font-medium rounded-lg transition-all ${
+                                    className={`px-3 sm:px-4 min-h-[36px] py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all ${
                                         autoSaveAttendance
                                             ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 shadow-sm'
                                             : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
@@ -300,7 +302,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                 <button
                                     type="button"
                                     onClick={() => onToggleAutoSave(false)}
-                                    className={`relative px-4 py-1.5 text-sm font-medium rounded-lg transition-all ${
+                                    className={`relative px-3 sm:px-4 min-h-[36px] py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all ${
                                         !autoSaveAttendance
                                             ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 shadow-sm'
                                             : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
@@ -314,7 +316,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             </div>
 
                             {!autoSaveAttendance && pendingChangesCount > 0 && (
-                                <div className="flex items-center gap-2">
+                                <div className="hidden sm:flex items-center gap-2">
                                     <button
                                         type="button"
                                         onClick={onSaveManual}
@@ -339,11 +341,11 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                         </div>
 
                         {/* Bulk Actions */}
-                        <div className="flex flex-col gap-2">
-                            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                        <div className="flex flex-col gap-1.5 sm:gap-2">
+                            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                                 Tandai Semua:
                             </span>
-                            <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
+                            <div className="grid grid-cols-5 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
                                 {[
                                     {
                                         label: 'Hadir',
@@ -381,10 +383,10 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                         key={btn.status}
                                         disabled={enrollments.length === 0}
                                         onClick={() => onMarkAll(btn.status)}
-                                        className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium rounded-lg border border-transparent text-white shadow-sm transition-all hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 ${btn.bg}`}
+                                        className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1.5 sm:px-3 min-h-[44px] sm:min-h-[36px] py-1.5 text-[11px] sm:text-xs font-medium rounded-xl sm:rounded-lg border border-transparent text-white shadow-sm transition-all active:scale-95 disabled:opacity-50 ${btn.bg}`}
                                     >
-                                        <btn.icon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                                        {btn.label}
+                                        <btn.icon className="w-3.5 h-3.5 shrink-0" />
+                                        <span className="truncate">{btn.label}</span>
                                     </button>
                                 ))}
                             </div>
@@ -392,12 +394,12 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                     </div>
                 )}
 
-                {/* Statistics Grid (6 cards including Belum Diabsen) */}
-                <div className={canEdit ? 'pt-4 mt-2 border-t border-slate-100 dark:border-slate-700/50' : ''}>
-                    <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-3">
-                        Statistik Kehadiran:
+                {/* Statistics Strip (horizontal scroll on mobile, 6-col grid on desktop) */}
+                <div className={canEdit ? 'pt-3 sm:pt-4 mt-1 sm:mt-2 border-t border-slate-100 dark:border-slate-700/50' : ''}>
+                    <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-2 sm:mb-3">
+                        Statistik Kehadiran (ketuk untuk filter):
                     </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+                    <div className="flex overflow-x-auto sm:grid sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3 pb-1 sm:pb-0 scrollbar-hide">
                         {[
                             {
                                 label: 'Hadir',
@@ -452,14 +454,14 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                             prev === stat.filterKey ? 'all' : stat.filterKey
                                         )
                                     }
-                                    className={`rounded-xl p-3 border-l-4 sm:border-l-0 sm:border-t-4 ${stat.border} bg-slate-50 dark:bg-slate-900/50 flex flex-col items-center justify-center transition-all ${
+                                    className={`min-w-[88px] sm:min-w-0 shrink-0 rounded-xl py-2 px-2.5 sm:p-3 border-t-4 ${stat.border} bg-slate-50 dark:bg-slate-900/50 flex flex-col items-center justify-center transition-all active:scale-95 ${
                                         isFiltered ? 'ring-2 ring-amber-500 shadow-sm' : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/80'
                                     }`}
                                 >
-                                    <p className={`text-xxs font-bold tracking-wider ${stat.color} uppercase mb-1`}>
+                                    <p className={`text-[10px] sm:text-xxs font-bold tracking-wider ${stat.color} uppercase mb-0.5 sm:mb-1 whitespace-nowrap`}>
                                         {stat.label}
                                     </p>
-                                    <p className={`text-2xl font-black ${stat.color}`}>{stat.count}</p>
+                                    <p className={`text-xl sm:text-2xl font-black ${stat.color}`}>{stat.count}</p>
                                 </button>
                             );
                         })}
@@ -469,7 +471,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
 
             {/* Search & Filter Bar for Attendance List */}
             {enrollments.length > 0 && (
-                <div className="flex flex-col sm:flex-row gap-3 bg-slate-50 dark:bg-slate-900/50 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
+                <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 bg-slate-50 dark:bg-slate-900/50 p-2.5 sm:p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
                     <div className="relative flex-1">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                         <input
@@ -478,24 +480,24 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             placeholder="Cari nama siswa atau kelas..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500"
+                            className="w-full min-h-[44px] pl-9 pr-9 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500"
                         />
                         {searchTerm && (
                             <button
                                 type="button"
                                 onClick={() => setSearchTerm('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         )}
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
                         <select
                             aria-label="Filter kelas presensi"
                             value={classFilter}
                             onChange={(e) => setClassFilter(e.target.value)}
-                            className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white"
+                            className="w-full sm:w-auto min-h-[44px] px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white"
                         >
                             <option value="all">Semua Kelas</option>
                             {uniqueClasses.map((cn) => (
@@ -508,7 +510,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             aria-label="Filter status kehadiran"
                             value={statusFilter}
                             onChange={(e) => setStatusFilter(e.target.value)}
-                            className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white"
+                            className="w-full sm:w-auto min-h-[44px] px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white"
                         >
                             <option value="all">Semua Status</option>
                             <option value="unmarked">Belum Diabsen ({stats.Unmarked})</option>
@@ -546,10 +548,10 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                 <div
                                     key={enrollment.id}
                                     id={`student-${enrollment.id}`}
-                                    className="group flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900/50 border border-slate-100 dark:border-white/5 shadow-sm hover:border-amber-200 dark:hover:border-amber-500/30 transition-all"
+                                    className="group flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 p-3 sm:p-4 rounded-2xl bg-white dark:bg-slate-900/50 border border-slate-100 dark:border-white/5 shadow-sm hover:border-amber-200 dark:hover:border-amber-500/30 transition-all"
                                 >
                                     {/* 1. Student Info */}
-                                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                                    <div className="flex items-center gap-3 min-w-0 flex-1">
                                         <span className="hidden sm:block text-slate-400 dark:text-slate-500 font-bold font-mono w-6 text-right flex-shrink-0 text-xs">
                                             {index + 1}
                                         </span>
@@ -564,7 +566,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                             alt={enrollment.name}
                                             loading="lazy"
                                             decoding="async"
-                                            className="w-11 h-11 rounded-full object-cover border-2 border-white dark:border-slate-700 shadow-sm shrink-0"
+                                            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover border-2 border-white dark:border-slate-700 shadow-sm shrink-0"
                                         />
                                         <div className="min-w-0 flex-1">
                                             <div className="flex items-center gap-2 flex-wrap">
@@ -577,7 +579,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                                     </span>
                                                 )}
                                             </div>
-                                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5 sm:mt-1">
                                                 {currentStatus ? (
                                                     <span className="text-xs text-slate-500 dark:text-slate-400">
                                                         Status:{' '}
@@ -675,14 +677,14 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                 )}
             </div>
 
-            {/* Floating Save Button for Manual Mode */}
+            {/* Floating Save Bar for Manual Mode — positioned cleanly above mobile bottom navigation */}
             {!autoSaveAttendance && pendingChangesCount > 0 && (
-                <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 animate-in slide-in-from-bottom-10 fade-in duration-300">
+                <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] inset-x-3 sm:inset-x-auto sm:bottom-6 sm:right-6 z-40 flex items-center gap-2 animate-in slide-in-from-bottom-10 fade-in duration-300">
                     {onDiscardManual && (
                         <button
                             type="button"
                             onClick={onDiscardManual}
-                            className="px-4 py-3.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-2xl font-semibold shadow-xl hover:bg-slate-50 transition-all text-sm"
+                            className="px-4 min-h-[48px] py-3 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-2xl font-semibold shadow-xl hover:bg-slate-50 transition-all text-sm shrink-0"
                         >
                             Batal
                         </button>
@@ -691,10 +693,10 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                         type="button"
                         onClick={onSaveManual}
                         disabled={isSaving}
-                        className="flex items-center gap-2 px-6 py-3.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-2xl font-bold shadow-2xl hover:scale-105 active:scale-95 transition-all disabled:opacity-70 disabled:hover:scale-100"
+                        className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 sm:px-6 min-h-[48px] py-3 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-2xl font-bold shadow-2xl hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-70 text-sm"
                     >
-                        <Save className="w-5 h-5" />
-                        {isSaving ? 'Menyimpan...' : `Simpan ${pendingChangesCount} Perubahan`}
+                        <Save className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                        <span>{isSaving ? 'Menyimpan...' : `Simpan ${pendingChangesCount} Perubahan`}</span>
                     </button>
                 </div>
             )}
