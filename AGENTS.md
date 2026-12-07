@@ -3,13 +3,14 @@
 
 ## Skill Utama (SELALU AKTIF)
 
-Di awal **SETIAP tugas**, aktivasi skill `portal-guru` (via `activate_skill`). Ini playbook gabungan:
-konvensi project + workflow universal (quality gates, security, docs, routing skill bawaan).
-Jika tidak auto-load, muat manual sebelum menjawab/menulis kode.
+Di awal **SETIAP tugas**, aktivasi skill `portal-guru` (via `activate_skill`) dan `agy-fast` (via `lookup_skill` / `/agy-fast`).
+- `portal-guru`: playbook gabungan konvensi project + workflow universal (quality gates, security, docs, routing skill bawaan).
+- `agy-fast`: tool routing, latency hygiene, dan batched CLI (`outline`/`search`/`slice`/`edit`/`check`) untuk pencarian multi-file, file besar (`>800` baris), edit atomic multi-file, dan check paralel dengan output ringkas.
+Jika salah satu tidak auto-load, muat manual sebelum menjawab/menulis kode (jika skill tidak tersedia di environment, lanjut tanpa gagal).
 
 ## Startup Ritual
 
-1. `/portal-guru` — muat playbook utama
+1. `/portal-guru` + `/agy-fast` — muat playbook utama & tool routing hemat konteks
 2. Review perubahan: `rtk git diff --stat`
 3. Quality gate: `rtk tsc` → `rtk lint` → `rtk npm test`
 4. Update docs jika ada perubahan
