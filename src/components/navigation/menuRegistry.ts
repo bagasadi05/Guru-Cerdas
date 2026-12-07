@@ -9,7 +9,7 @@ import {
   ClipboardPenIcon,
   BarChart3Icon,
 } from '../Icons';
-import { Trash2, BarChart3, ShieldCheck, Trophy, Archive, Star, CalendarRange } from 'lucide-react';
+import { Trash2, BarChart3, ShieldCheck, Trophy, Archive, Star, CalendarRange, ClipboardCheck } from 'lucide-react';
 
 /**
  * Single source of truth for every navigation destination.
@@ -116,6 +116,7 @@ export const MENU_ENTRIES: MenuEntry[] = [
   },
   { href: '/perangkat-ajar', label: 'Perangkat Ajar', icon: CalendarRange, section: 'academic', moreOrder: 4 },
   { href: '/tugas', label: 'Penugasan', icon: CheckSquareIcon, section: 'academic', moreOrder: 5 },
+  { href: '/cbt', label: 'CBT / Ujian Online', icon: ClipboardCheck, section: 'academic', moreOrder: 5.5 },
   { href: '/brankas', label: 'Arsip Kelas', icon: Archive, section: 'academic', moreOrder: 7 },
   {
     href: '/analytics',

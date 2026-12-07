@@ -51,6 +51,8 @@ const PemulihanPage = lazy(() => import('@/components/pages/PemulihanPage'));
 
 const BintangDashboardPage = lazy(() => import('@/components/pages/bintang/BintangDashboardPage'));
 const PerangkatAjarPage = lazy(() => import('@/components/pages/perangkat-ajar/PerangkatAjarPage'));
+const CbtDashboardPage = lazy(() => import('@/components/pages/cbt/CbtDashboardPage'));
+const CbtStudentExamPage = lazy(() => import('@/components/pages/cbt/CbtStudentExamPage'));
 
 const SimpleHelpCenter = lazy(() => import('./components/SimpleHelpCenter').then(m => ({ default: m.SimpleHelpCenter })));
 const GlobalSearchModal = lazy(() => import('./components/SearchSystem').then(m => ({ default: m.GlobalSearchModal })));
@@ -231,6 +233,7 @@ function AppContent() {
             <Route path="/guru-login" element={<AsyncErrorBoundary context="LoginPage"><LoginPage /></AsyncErrorBoundary>} />
             <Route path="/portal-login" element={<AsyncErrorBoundary context="PortalLoginPage"><PortalLoginPage /></AsyncErrorBoundary>} />
             <Route path="/portal/:studentId" element={<AsyncErrorBoundary context="ParentPortalPage"><ParentPortalPage /></AsyncErrorBoundary>} />
+            <Route path="/cbt/ujian" element={<AsyncErrorBoundary context="CbtStudentExamPage"><CbtStudentExamPage /></AsyncErrorBoundary>} />
 
             <Route element={<PrivateRoutes />}>
               <Route path="/dashboard" element={<AsyncErrorBoundary context="DashboardPage"><DashboardPage /></AsyncErrorBoundary>} />
@@ -256,6 +259,7 @@ function AppContent() {
               <Route path="/modul-ajar" element={<Navigate to="/perangkat-ajar?mode=modul-ajar" replace />} />
               <Route path="/perangkat-ajar" element={<AsyncErrorBoundary context="PerangkatAjarPage"><PerangkatAjarPage /></AsyncErrorBoundary>} />
               <Route path="/prota-promes" element={<Navigate to="/perangkat-ajar?mode=prota-promes" replace />} />
+              <Route path="/cbt" element={<AsyncErrorBoundary context="CbtDashboardPage"><CbtDashboardPage /></AsyncErrorBoundary>} />
 
               <Route element={<AdminRoutes />}>
                 <Route path="/admin" element={<AsyncErrorBoundary context="AdminPage"><AdminPage /></AsyncErrorBoundary>} />

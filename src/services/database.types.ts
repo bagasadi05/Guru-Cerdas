@@ -1,6 +1,3 @@
-// AUTO-GENERATED FILE — DO NOT EDIT MANUALLY.
-// Generated from live Supabase project fddvcyqbfqydvsfujcxd.
-
 export type Json =
   | string
   | number
@@ -861,6 +858,608 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "bintang_monthly_evaluations_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cbt_answers: {
+        Row: {
+          exam_id: string
+          id: string
+          is_correct: string
+          is_doubt: boolean
+          max_score: number
+          participant_id: string
+          question_id: string
+          score_obtained: number
+          student_answer: Json | null
+          student_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          exam_id: string
+          id?: string
+          is_correct?: string
+          is_doubt?: boolean
+          max_score?: number
+          participant_id: string
+          question_id: string
+          score_obtained?: number
+          student_answer?: Json | null
+          student_id: string
+          updated_at?: string
+        }
+        Update: {
+          exam_id?: string
+          id?: string
+          is_correct?: string
+          is_doubt?: boolean
+          max_score?: number
+          participant_id?: string
+          question_id?: string
+          score_obtained?: number
+          student_answer?: Json | null
+          student_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cbt_answers_exam_id_fkey"
+            columns: ["exam_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_exams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_answers_participant_id_fkey"
+            columns: ["participant_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_participants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_answers_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_questions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_answers_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cbt_cheat_logs: {
+        Row: {
+          created_at: string
+          exam_id: string
+          id: string
+          participant_id: string
+          student_id: string
+          violation_count: number
+          violation_type: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          exam_id: string
+          id?: string
+          participant_id: string
+          student_id: string
+          violation_count?: number
+          violation_type?: string
+        }
+        Update: {
+          created_at?: string
+          exam_id?: string
+          id?: string
+          participant_id?: string
+          student_id?: string
+          violation_count?: number
+          violation_type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cbt_cheat_logs_exam_id_fkey"
+            columns: ["exam_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_exams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_cheat_logs_participant_id_fkey"
+            columns: ["participant_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_participants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_cheat_logs_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cbt_exam_questions: {
+        Row: {
+          exam_id: string
+          id: string
+          order_number: number
+          question_id: string
+          question_snapshot: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          exam_id: string
+          id?: string
+          order_number: number
+          question_id: string
+          question_snapshot: NonNullable<Json>
+        }
+        Update: {
+          exam_id?: string
+          id?: string
+          order_number?: number
+          question_id?: string
+          question_snapshot?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cbt_exam_questions_exam_id_fkey"
+            columns: ["exam_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_exams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_exam_questions_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_questions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cbt_exams: {
+        Row: {
+          bank_id: string
+          created_at: string
+          deleted_at: string | null
+          duration_minutes: number
+          end_time: string
+          exam_date: string
+          id: string
+          kkm: number
+          max_attempts: number
+          max_cheat_violations: number
+          min_submit_minutes: number
+          question_count: number
+          randomize_options: boolean
+          randomize_questions: boolean
+          selection_method: string
+          semester_id: string | null
+          show_discussion: boolean
+          show_score: boolean
+          start_time: string
+          status: string
+          subject: string
+          target_class_ids: string[]
+          timezone: string
+          title: string
+          token: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          bank_id: string
+          created_at?: string
+          deleted_at?: string | null
+          duration_minutes?: number
+          end_time: string
+          exam_date: string
+          id?: string
+          kkm?: number
+          max_attempts?: number
+          max_cheat_violations?: number
+          min_submit_minutes?: number
+          question_count?: number
+          randomize_options?: boolean
+          randomize_questions?: boolean
+          selection_method?: string
+          semester_id?: string | null
+          show_discussion?: boolean
+          show_score?: boolean
+          start_time: string
+          status?: string
+          subject: string
+          target_class_ids?: string[]
+          timezone?: string
+          title: string
+          token?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          bank_id?: string
+          created_at?: string
+          deleted_at?: string | null
+          duration_minutes?: number
+          end_time?: string
+          exam_date?: string
+          id?: string
+          kkm?: number
+          max_attempts?: number
+          max_cheat_violations?: number
+          min_submit_minutes?: number
+          question_count?: number
+          randomize_options?: boolean
+          randomize_questions?: boolean
+          selection_method?: string
+          semester_id?: string | null
+          show_discussion?: boolean
+          show_score?: boolean
+          start_time?: string
+          status?: string
+          subject?: string
+          target_class_ids?: string[]
+          timezone?: string
+          title?: string
+          token?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cbt_exams_bank_id_fkey"
+            columns: ["bank_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_question_banks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_exams_semester_id_fkey"
+            columns: ["semester_id"]
+            isOneToOne: false
+            referencedRelation: "semesters"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cbt_participants: {
+        Row: {
+          attempt_number: number
+          class_id: string | null
+          exam_id: string
+          id: string
+          option_order: NonNullable<Json>
+          question_order: NonNullable<Json>
+          server_deadline: string
+          started_at: string
+          status: string
+          student_id: string
+          submitted_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempt_number?: number
+          class_id?: string | null
+          exam_id: string
+          id?: string
+          option_order?: NonNullable<Json>
+          question_order?: NonNullable<Json>
+          server_deadline: string
+          started_at?: string
+          status?: string
+          student_id: string
+          submitted_at?: string | null
+        }
+        Update: {
+          attempt_number?: number
+          class_id?: string | null
+          exam_id?: string
+          id?: string
+          option_order?: NonNullable<Json>
+          question_order?: NonNullable<Json>
+          server_deadline?: string
+          started_at?: string
+          status?: string
+          student_id?: string
+          submitted_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cbt_participants_class_id_fkey"
+            columns: ["class_id"]
+            isOneToOne: false
+            referencedRelation: "classes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_participants_exam_id_fkey"
+            columns: ["exam_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_exams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_participants_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cbt_question_banks: {
+        Row: {
+          created_at: string
+          deleted_at: string | null
+          grade_level: string | null
+          id: string
+          learning_objective: string | null
+          subject: string
+          title: string
+          topic: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          deleted_at?: string | null
+          grade_level?: string | null
+          id?: string
+          learning_objective?: string | null
+          subject: string
+          title: string
+          topic?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          deleted_at?: string | null
+          grade_level?: string | null
+          id?: string
+          learning_objective?: string | null
+          subject?: string
+          title?: string
+          topic?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      cbt_question_options: {
+        Row: {
+          id: string
+          is_correct: boolean
+          option_image_url: string | null
+          option_label: string
+          option_text: string
+          pair_text: string | null
+          question_id: string
+          sort_order: number
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          is_correct?: boolean
+          option_image_url?: string | null
+          option_label: string
+          option_text?: string
+          pair_text?: string | null
+          question_id: string
+          sort_order?: number
+        }
+        Update: {
+          id?: string
+          is_correct?: boolean
+          option_image_url?: string | null
+          option_label?: string
+          option_text?: string
+          pair_text?: string | null
+          question_id?: string
+          sort_order?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cbt_question_options_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_questions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cbt_questions: {
+        Row: {
+          answer_key_json: Json | null
+          bank_id: string
+          created_at: string
+          deleted_at: string | null
+          difficulty: string
+          discussion: string | null
+          id: string
+          question_image_url: string | null
+          question_text: string
+          question_type: string
+          scoring_mode: string
+          updated_at: string
+          user_id: string
+          weight: number
+        }
+        ComputedFields: never
+        Insert: {
+          answer_key_json?: Json | null
+          bank_id: string
+          created_at?: string
+          deleted_at?: string | null
+          difficulty?: string
+          discussion?: string | null
+          id?: string
+          question_image_url?: string | null
+          question_text?: string
+          question_type: string
+          scoring_mode?: string
+          updated_at?: string
+          user_id: string
+          weight?: number
+        }
+        Update: {
+          answer_key_json?: Json | null
+          bank_id?: string
+          created_at?: string
+          deleted_at?: string | null
+          difficulty?: string
+          discussion?: string | null
+          id?: string
+          question_image_url?: string | null
+          question_text?: string
+          question_type?: string
+          scoring_mode?: string
+          updated_at?: string
+          user_id?: string
+          weight?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cbt_questions_bank_id_fkey"
+            columns: ["bank_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_question_banks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cbt_results: {
+        Row: {
+          class_id: string | null
+          correct_count: number
+          exam_id: string
+          final_grade: number
+          id: string
+          is_passed: boolean
+          participant_id: string
+          student_id: string
+          submitted_at: string
+          synced_to_academic_records: boolean
+          total_max_score: number
+          total_score_obtained: number
+          unanswered_count: number
+          wrong_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          class_id?: string | null
+          correct_count?: number
+          exam_id: string
+          final_grade?: number
+          id?: string
+          is_passed?: boolean
+          participant_id: string
+          student_id: string
+          submitted_at?: string
+          synced_to_academic_records?: boolean
+          total_max_score?: number
+          total_score_obtained?: number
+          unanswered_count?: number
+          wrong_count?: number
+        }
+        Update: {
+          class_id?: string | null
+          correct_count?: number
+          exam_id?: string
+          final_grade?: number
+          id?: string
+          is_passed?: boolean
+          participant_id?: string
+          student_id?: string
+          submitted_at?: string
+          synced_to_academic_records?: boolean
+          total_max_score?: number
+          total_score_obtained?: number
+          unanswered_count?: number
+          wrong_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cbt_results_class_id_fkey"
+            columns: ["class_id"]
+            isOneToOne: false
+            referencedRelation: "classes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_results_exam_id_fkey"
+            columns: ["exam_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_exams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_results_participant_id_fkey"
+            columns: ["participant_id"]
+            isOneToOne: true
+            referencedRelation: "cbt_participants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_results_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cbt_student_sessions: {
+        Row: {
+          created_at: string
+          device_fingerprint: string | null
+          exam_id: string
+          expires_at: string
+          student_id: string
+          token: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          device_fingerprint?: string | null
+          exam_id: string
+          expires_at: string
+          student_id: string
+          token: string
+        }
+        Update: {
+          created_at?: string
+          device_fingerprint?: string | null
+          exam_id?: string
+          expires_at?: string
+          student_id?: string
+          token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cbt_student_sessions_exam_id_fkey"
+            columns: ["exam_id"]
+            isOneToOne: false
+            referencedRelation: "cbt_exams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cbt_student_sessions_student_id_fkey"
             columns: ["student_id"]
             isOneToOne: false
             referencedRelation: "students"
@@ -3704,6 +4303,56 @@ export type Database = {
         Args: { p_class_id: string; p_semester_id: string }
         Returns: boolean
       }
+      cbt_internal_finalize_submission: {
+        Args: { p_force_status?: string; p_participant_id: string }
+        Returns: Json
+      }
+      cbt_internal_grade_question: {
+        Args: { p_snap: Json; p_stu_ans: Json }
+        Returns: Json
+      }
+      cbt_internal_is_admin: { Args: { p_uid: string }; Returns: boolean }
+      cbt_student_record_cheat: {
+        Args: {
+          p_participant_id: string
+          p_session_token: string
+          p_violation_type?: string
+        }
+        Returns: Json
+      }
+      cbt_student_save_answers_batch: {
+        Args: {
+          p_answers: Json
+          p_participant_id: string
+          p_session_token: string
+        }
+        Returns: Json
+      }
+      cbt_student_start_exam: {
+        Args: {
+          p_access_code: string
+          p_device_fp?: string
+          p_exam_token: string
+          p_nis: string
+        }
+        Returns: Json
+      }
+      cbt_student_submit_exam: {
+        Args: { p_participant_id: string; p_session_token: string }
+        Returns: Json
+      }
+      cbt_teacher_grade_essay: {
+        Args: { p_answer_id: string; p_score: number }
+        Returns: Json
+      }
+      cbt_teacher_sync_results_to_academic_records: {
+        Args: {
+          p_assessment_name?: string
+          p_exam_id: string
+          p_semester_id?: string
+        }
+        Returns: Json
+      }
       check_rate_limit: {
         Args: {
           p_action_type: string
@@ -3812,11 +4461,11 @@ export type Database = {
         Args: {
           p_copy_teacher_assignments?: boolean
           p_from_academic_year_id: string
-          p_from_semester_id: string | null
-          p_graduation_year: string | null
+          p_from_semester_id: string
+          p_graduation_year: string
           p_moves: Json
           p_to_academic_year_id: string
-          p_to_semester_id: string | null
+          p_to_semester_id: string
         }
         Returns: Json
       }
@@ -4117,10 +4766,10 @@ export type Database = {
         Args: {
           p_copy_teacher_assignments?: boolean
           p_draft_allocations: Json
-          p_from_academic_year_id: string | null
-          p_from_semester_id: string | null
-          p_to_academic_year_id: string | null
-          p_to_semester_id: string | null
+          p_from_academic_year_id: string
+          p_from_semester_id: string
+          p_to_academic_year_id: string
+          p_to_semester_id: string
         }
         Returns: string
       }
@@ -4437,3 +5086,4 @@ export const Constants = {
     },
   },
 } as const
+

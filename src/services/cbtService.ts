@@ -1,0 +1,588 @@
+/**
+ * Supabase Service Layer for Guru-Cerdas Native CBT Module
+ * Place at: src/services/cbtService.ts
+ *
+ * Uses an untyped Supabase client bridge for the newly added `cbt_*` tables
+ * and RPCs so TypeScript compiles cleanly before regenerating `database.types.ts`.
+ */
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { supabase } from '@/services/supabase';
+import type {
+  CbtBatchAnswerItem,
+  CbtBatchSaveResponse,
+  CbtCheatRecordResponse,
+  CbtExam,
+  CbtExamStatus,
+  CbtQuestion,
+  CbtQuestionBank,
+  CbtQuestionOption,
+  CbtResult,
+  CbtStartExamResponse,
+  CbtSubmitExamResponse,
+} from '@/types/cbt';
+
+// Bridge until `supabase gen types typescript` includes the new cbt_* tables
+const db = supabase as unknown as SupabaseClient;
+
+export interface CbtClassSummary {
+  id: string;
+  name: string;
+  grade_level: number | null;
+}
+
+export interface CbtMonitoringRow {
+  id: string;
+  exam_id: string;
+  student_id: string;
+  student_name: string;
+  student_nis: string;
+  class_name: string;
+  status: 'IN_PROGRESS' | 'SUBMITTED' | 'FORCE_SUBMITTED';
+  started_at: string;
+  server_deadline: string;
+  submitted_at: string | null;
+  cheat_count: number;
+  has_active_session: boolean;
+}
+
+export interface CbtResultRow extends CbtResult {
+  student_name: string;
+  student_nis: string;
+  class_name: string;
+}
+
+export interface CbtEssayAnswerRow {
+  id: string;
+  participant_id: string;
+  student_name: string;
+  student_nis: string;
+  question_id: string;
+  question_text: string;
+  student_answer: string;
+  score_obtained: number;
+  max_score: number;
+}
+
+async function requireUserId(): Promise<string> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) {
+    throw new Error('Sesi guru tidak ditemukan. Silakan login kembali.');
+  }
+  return data.user.id;
+}
+
+// -----------------------------------------------------------------------------
+// 1. MASTER CLASSES (Reuses Guru-Cerdas public.classes)
+// -----------------------------------------------------------------------------
+
+export async function listActiveClasses(): Promise<CbtClassSummary[]> {
+  const { data, error } = await db
+    .from('classes')
+    .select('id, name, grade_level')
+    .is('deleted_at', null)
+    .eq('is_archived', false)
+    .order('name', { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as CbtClassSummary[];
+}
+
+// -----------------------------------------------------------------------------
+// 2. QUESTION BANKS & QUESTIONS
+// -----------------------------------------------------------------------------
+
+export async function listQuestionBanks(): Promise<CbtQuestionBank[]> {
+  const { data, error } = await db
+    .from('cbt_question_banks')
+    .select('*')
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as CbtQuestionBank[];
+}
+
+export async function upsertQuestionBank(
+  payload: Partial<CbtQuestionBank> & { title: string; subject: string }
+): Promise<CbtQuestionBank> {
+  const userId = await requireUserId();
+  const row = {
+    ...(payload.id ? { id: payload.id } : {}),
+    user_id: payload.user_id ?? userId,
+    title: payload.title.trim(),
+    subject: payload.subject.trim(),
+    grade_level: payload.grade_level?.trim() ?? '',
+    topic: payload.topic?.trim() ?? '',
+    learning_objective: payload.learning_objective?.trim() ?? '',
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error } = await db
+    .from('cbt_question_banks')
+    .upsert(row, { onConflict: 'id' })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data as CbtQuestionBank;
+}
+
+export async function softDeleteQuestionBank(bankId: string): Promise<void> {
+  const { error } = await db
+    .from('cbt_question_banks')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', bankId);
+  if (error) throw error;
+}
+
+export async function listQuestionsByBank(bankId: string): Promise<CbtQuestion[]> {
+  const { data: questions, error: qErr } = await db
+    .from('cbt_questions')
+    .select('*')
+    .eq('bank_id', bankId)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: true });
+  if (qErr) throw qErr;
+
+  const list = (questions ?? []) as CbtQuestion[];
+  if (list.length === 0) return [];
+
+  const qIds = list.map((q) => q.id);
+  const { data: options, error: oErr } = await db
+    .from('cbt_question_options')
+    .select('*')
+    .in('question_id', qIds)
+    .order('sort_order', { ascending: true });
+  if (oErr) throw oErr;
+
+  const optMap = new Map<string, CbtQuestionOption[]>();
+  for (const opt of (options ?? []) as CbtQuestionOption[]) {
+    const arr = optMap.get(opt.question_id) ?? [];
+    arr.push(opt);
+    optMap.set(opt.question_id, arr);
+  }
+
+  return list.map((q) => ({ ...q, options: optMap.get(q.id) ?? [] }));
+}
+
+export interface UpsertQuestionInput {
+  id?: string;
+  bank_id: string;
+  question_type: CbtQuestion['question_type'];
+  question_text: string;
+  question_image_url?: string;
+  difficulty?: CbtQuestion['difficulty'];
+  weight?: number;
+  answer_key_json?: unknown;
+  scoring_mode?: CbtQuestion['scoring_mode'];
+  discussion?: string;
+  options?: Array<{
+    option_label: string;
+    option_text: string;
+    option_image_url?: string;
+    pair_text?: string;
+    is_correct?: boolean;
+  }>;
+}
+
+export async function upsertQuestionWithOptions(input: UpsertQuestionInput): Promise<CbtQuestion> {
+  const userId = await requireUserId();
+  const qRow = {
+    ...(input.id ? { id: input.id } : {}),
+    bank_id: input.bank_id,
+    user_id: userId,
+    question_type: input.question_type,
+    question_text: input.question_text.trim(),
+    question_image_url: input.question_image_url?.trim() ?? '',
+    difficulty: input.difficulty ?? 'Sedang',
+    weight: Number(input.weight ?? 1),
+    answer_key_json: input.answer_key_json ?? null,
+    scoring_mode: input.scoring_mode ?? 'PARTIAL',
+    discussion: input.discussion?.trim() ?? '',
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data: savedQ, error: qErr } = await db
+    .from('cbt_questions')
+    .upsert(qRow, { onConflict: 'id' })
+    .select('*')
+    .single();
+  if (qErr) throw qErr;
+
+  const questionId = (savedQ as CbtQuestion).id;
+
+  const { error: delErr } = await db
+    .from('cbt_question_options')
+    .delete()
+    .eq('question_id', questionId);
+  if (delErr) throw delErr;
+
+  const opts = input.options ?? [];
+  if (opts.length > 0) {
+    const optRows = opts.map((o, idx) => ({
+      question_id: questionId,
+      option_label: o.option_label.trim(),
+      option_text: o.option_text.trim(),
+      option_image_url: o.option_image_url?.trim() ?? '',
+      pair_text: o.pair_text?.trim() ?? '',
+      is_correct: Boolean(o.is_correct),
+      sort_order: idx + 1,
+    }));
+    const { error: insErr } = await db.from('cbt_question_options').insert(optRows);
+    if (insErr) throw insErr;
+  }
+
+  return savedQ as CbtQuestion;
+}
+
+export async function softDeleteQuestion(questionId: string): Promise<void> {
+  const { error } = await db
+    .from('cbt_questions')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', questionId);
+  if (error) throw error;
+}
+
+// -----------------------------------------------------------------------------
+// 3. EXAMS & FROZEN SNAPSHOTS
+// -----------------------------------------------------------------------------
+
+export function generateExamToken(length = 6): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+export async function listExams(): Promise<CbtExam[]> {
+  const { data, error } = await db
+    .from('cbt_exams')
+    .select('*')
+    .is('deleted_at', null)
+    .order('exam_date', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as CbtExam[];
+}
+
+export async function upsertExamWithSnapshot(
+  payload: Partial<CbtExam> & {
+    bank_id: string;
+    title: string;
+    subject: string;
+    exam_date: string;
+    start_time: string;
+    end_time: string;
+  }
+): Promise<CbtExam> {
+  const userId = await requireUserId();
+  const bankQuestions = await listQuestionsByBank(payload.bank_id);
+  if (bankQuestions.length === 0) {
+    throw new Error('Bank soal masih kosong. Tambahkan minimal 1 soal sebelum membuat ujian.');
+  }
+
+  const desiredCount =
+    payload.question_count && payload.question_count > 0
+      ? Math.min(payload.question_count, bankQuestions.length)
+      : bankQuestions.length;
+
+  const examRow = {
+    ...(payload.id ? { id: payload.id } : {}),
+    user_id: payload.user_id ?? userId,
+    bank_id: payload.bank_id,
+    title: payload.title.trim(),
+    subject: payload.subject.trim(),
+    semester_id: payload.semester_id ?? null,
+    target_class_ids: payload.target_class_ids ?? [],
+    exam_date: payload.exam_date,
+    start_time: payload.start_time,
+    end_time: payload.end_time,
+    timezone: payload.timezone ?? 'Asia/Jakarta',
+    duration_minutes: Number(payload.duration_minutes ?? 60),
+    question_count: desiredCount,
+    selection_method: payload.selection_method ?? 'RANDOM',
+    randomize_questions: payload.randomize_questions ?? true,
+    randomize_options: payload.randomize_options ?? true,
+    max_attempts: Number(payload.max_attempts ?? 1),
+    max_cheat_violations: Number(payload.max_cheat_violations ?? 3),
+    min_submit_minutes: Number(payload.min_submit_minutes ?? 0),
+    token: (payload.token?.trim() || generateExamToken()).toUpperCase(),
+    show_score: payload.show_score ?? true,
+    show_discussion: payload.show_discussion ?? false,
+    kkm: Number(payload.kkm ?? 75),
+    status: payload.status ?? 'Draft',
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data: savedExam, error: exErr } = await db
+    .from('cbt_exams')
+    .upsert(examRow, { onConflict: 'id' })
+    .select('*')
+    .single();
+  if (exErr) throw exErr;
+
+  const examId = (savedExam as CbtExam).id;
+
+  // Rebuild frozen question snapshots so editing the bank later never breaks active exams
+  const { error: clearErr } = await db.from('cbt_exam_questions').delete().eq('exam_id', examId);
+  if (clearErr) throw clearErr;
+
+  const pool = [...bankQuestions];
+  if (examRow.selection_method === 'RANDOM' && desiredCount < pool.length) {
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+  }
+  const selected = pool.slice(0, desiredCount);
+  const snapshotRows = selected.map((q, idx) => ({
+    exam_id: examId,
+    question_id: q.id,
+    order_number: idx + 1,
+    question_snapshot: {
+      question_id: q.id,
+      question_type: q.question_type,
+      question_text: q.question_text,
+      question_image_url: q.question_image_url,
+      weight: q.weight,
+      answer_key_json: q.answer_key_json,
+      scoring_mode: q.scoring_mode,
+      discussion: q.discussion,
+      options: (q.options ?? []).map((o) => ({
+        option_label: o.option_label,
+        option_text: o.option_text,
+        option_image_url: o.option_image_url,
+        pair_text: o.pair_text,
+        is_correct: o.is_correct,
+      })),
+    },
+  }));
+
+  const { error: snapErr } = await db.from('cbt_exam_questions').insert(snapshotRows);
+  if (snapErr) throw snapErr;
+
+  return savedExam as CbtExam;
+}
+
+export async function updateExamStatus(examId: string, status: CbtExamStatus): Promise<void> {
+  const { error } = await db
+    .from('cbt_exams')
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq('id', examId);
+  if (error) throw error;
+}
+
+export async function softDeleteExam(examId: string): Promise<void> {
+  const { error } = await db
+    .from('cbt_exams')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', examId);
+  if (error) throw error;
+}
+
+// -----------------------------------------------------------------------------
+// 4. MONITORING, RESULTS, ESSAY GRADING & SYNC TO ACADEMIC RECORDS
+// -----------------------------------------------------------------------------
+
+export async function getExamMonitoring(examId: string): Promise<CbtMonitoringRow[]> {
+  const [partRes, cheatRes, sessRes] = await Promise.all([
+    db
+      .from('cbt_participants')
+      .select('id, exam_id, student_id, status, started_at, server_deadline, submitted_at, students(name, nis), classes(name)')
+      .eq('exam_id', examId)
+      .order('started_at', { ascending: false }),
+    db.from('cbt_cheat_logs').select('participant_id').eq('exam_id', examId),
+    db
+      .from('cbt_student_sessions')
+      .select('student_id, expires_at')
+      .eq('exam_id', examId)
+      .gt('expires_at', new Date().toISOString()),
+  ]);
+
+  if (partRes.error) throw partRes.error;
+  if (cheatRes.error) throw cheatRes.error;
+  if (sessRes.error) throw sessRes.error;
+
+  const cheatCounts = new Map<string, number>();
+  for (const row of (cheatRes.data ?? []) as Array<{ participant_id: string }>) {
+    cheatCounts.set(row.participant_id, (cheatCounts.get(row.participant_id) ?? 0) + 1);
+  }
+
+  const activeStudents = new Set<string>(
+    ((sessRes.data ?? []) as Array<{ student_id: string }>).map((s) => s.student_id)
+  );
+
+  return ((partRes.data ?? []) as Array<Record<string, unknown>>).map((p) => {
+    const stu = (p.students as { name?: string; nis?: string } | null) ?? {};
+    const cls = (p.classes as { name?: string } | null) ?? {};
+    const pid = String(p.id);
+    const sid = String(p.student_id);
+    return {
+      id: pid,
+      exam_id: String(p.exam_id),
+      student_id: sid,
+      student_name: stu.name ?? '-',
+      student_nis: stu.nis ?? '-',
+      class_name: cls.name ?? '-',
+      status: p.status as CbtMonitoringRow['status'],
+      started_at: String(p.started_at),
+      server_deadline: String(p.server_deadline),
+      submitted_at: p.submitted_at ? String(p.submitted_at) : null,
+      cheat_count: cheatCounts.get(pid) ?? 0,
+      has_active_session: activeStudents.has(sid),
+    };
+  });
+}
+
+export async function resetStudentSession(examId: string, studentId: string): Promise<void> {
+  const { error } = await db
+    .from('cbt_student_sessions')
+    .delete()
+    .eq('exam_id', examId)
+    .eq('student_id', studentId);
+  if (error) throw error;
+}
+
+export async function getExamResults(examId: string): Promise<CbtResultRow[]> {
+  const { data, error } = await db
+    .from('cbt_results')
+    .select('*, students(name, nis), classes(name)')
+    .eq('exam_id', examId)
+    .order('final_grade', { ascending: false });
+  if (error) throw error;
+
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => {
+    const stu = (r.students as { name?: string; nis?: string } | null) ?? {};
+    const cls = (r.classes as { name?: string } | null) ?? {};
+    return {
+      ...(r as unknown as CbtResult),
+      student_name: stu.name ?? '-',
+      student_nis: stu.nis ?? '-',
+      class_name: cls.name ?? '-',
+    };
+  });
+}
+
+export async function listEssayAnswers(examId: string): Promise<CbtEssayAnswerRow[]> {
+  const { data, error } = await db
+    .from('cbt_answers')
+    .select('id, participant_id, question_id, student_answer, score_obtained, max_score, students(name, nis), cbt_questions(question_text)')
+    .eq('exam_id', examId)
+    .eq('is_correct', 'MANUAL')
+    .order('updated_at', { ascending: true });
+  if (error) throw error;
+
+  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
+    const stu = (row.students as { name?: string; nis?: string } | null) ?? {};
+    const q = (row.cbt_questions as { question_text?: string } | null) ?? {};
+    return {
+      id: String(row.id),
+      participant_id: String(row.participant_id),
+      student_name: stu.name ?? '-',
+      student_nis: stu.nis ?? '-',
+      question_id: String(row.question_id),
+      question_text: q.question_text ?? '-',
+      student_answer:
+        typeof row.student_answer === 'string'
+          ? row.student_answer
+          : JSON.stringify(row.student_answer ?? ''),
+      score_obtained: Number(row.score_obtained ?? 0),
+      max_score: Number(row.max_score ?? 1),
+    };
+  });
+}
+
+export async function gradeEssayAnswer(
+  answerId: string,
+  scoreObtained: number
+): Promise<{ success: boolean; score_obtained?: number; final_grade?: number; is_passed?: boolean; message?: string }> {
+  const { data, error } = await db.rpc('cbt_teacher_grade_essay', {
+    p_answer_id: answerId,
+    p_score: scoreObtained,
+  });
+  if (error) throw error;
+  const res = data as {
+    success: boolean;
+    score_obtained?: number;
+    final_grade?: number;
+    is_passed?: boolean;
+    message?: string;
+  };
+  if (!res?.success) {
+    throw new Error(res?.message ?? 'Gagal menyimpan skor essay.');
+  }
+  return res;
+}
+
+export async function syncResultsToAcademicRecords(
+  examId: string,
+  assessmentName?: string,
+  semesterId?: string | null
+): Promise<{ success: boolean; synced_count?: number; message?: string }> {
+  const { data, error } = await db.rpc('cbt_teacher_sync_results_to_academic_records', {
+    p_exam_id: examId,
+    p_assessment_name: assessmentName ?? null,
+    p_semester_id: semesterId ?? null,
+  });
+  if (error) throw error;
+  return data as { success: boolean; synced_count?: number; message?: string };
+}
+
+// -----------------------------------------------------------------------------
+// 5. STUDENT RPC WRAPPERS (Used by Lightweight /cbt/ujian Page)
+// -----------------------------------------------------------------------------
+
+export async function studentStartExam(params: {
+  nis: string;
+  accessCode: string;
+  examToken: string;
+  deviceFingerprint: string;
+}): Promise<CbtStartExamResponse> {
+  const { data, error } = await db.rpc('cbt_student_start_exam', {
+    p_nis: params.nis,
+    p_access_code: params.accessCode,
+    p_exam_token: params.examToken,
+    p_device_fp: params.deviceFingerprint,
+  });
+  if (error) throw error;
+  return data as CbtStartExamResponse;
+}
+
+export async function studentSaveAnswersBatch(
+  sessionToken: string,
+  participantId: string,
+  answers: CbtBatchAnswerItem[]
+): Promise<CbtBatchSaveResponse> {
+  const { data, error } = await db.rpc('cbt_student_save_answers_batch', {
+    p_session_token: sessionToken,
+    p_participant_id: participantId,
+    p_answers: answers,
+  });
+  if (error) throw error;
+  return data as CbtBatchSaveResponse;
+}
+
+export async function studentRecordCheat(
+  sessionToken: string,
+  participantId: string,
+  violationType: string
+): Promise<CbtCheatRecordResponse> {
+  const { data, error } = await db.rpc('cbt_student_record_cheat', {
+    p_session_token: sessionToken,
+    p_participant_id: participantId,
+    p_violation_type: violationType,
+  });
+  if (error) throw error;
+  return data as CbtCheatRecordResponse;
+}
+
+export async function studentSubmitExam(
+  sessionToken: string,
+  participantId: string
+): Promise<CbtSubmitExamResponse> {
+  const { data, error } = await db.rpc('cbt_student_submit_exam', {
+    p_session_token: sessionToken,
+    p_participant_id: participantId,
+  });
+  if (error) throw error;
+  return data as CbtSubmitExamResponse;
+}

@@ -58,6 +58,9 @@ export const preloadRoute = (path: string): void => {
       void import('@/components/pages/perangkat-ajar/PerangkatAjarPage');
       void import('@/components/pages/modul-ajar/ModulAjarCreatorPage');
       break;
+    case '/cbt':
+      void import('@/components/pages/cbt/CbtDashboardPage');
+      break;
   }
 };
 
