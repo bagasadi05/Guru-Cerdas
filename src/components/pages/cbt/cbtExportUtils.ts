@@ -12,6 +12,11 @@ import ExcelJS from 'exceljs';
 import QRCode from 'qrcode';
 import type { CbtResultRow, CbtStudentCardRow } from '@/services/cbtService';
 
+function safeExcelCell(raw: string): string {
+  const s = String(raw ?? '');
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 function escapeHtml(raw: string): string {
   return String(raw)
     .replace(/&/g, '&amp;')
@@ -69,9 +74,9 @@ export async function exportCbtResultsToExcel(
   rows.forEach((r, idx) => {
     ws.addRow({
       no: idx + 1,
-      nis: r.student_nis,
-      name: r.student_name,
-      className: r.class_name,
+      nis: safeExcelCell(r.student_nis),
+      name: safeExcelCell(r.student_name),
+      className: safeExcelCell(r.class_name),
       correct: r.correct_count,
       wrong: r.wrong_count,
       unanswered: r.unanswered_count,
@@ -91,7 +96,7 @@ export async function exportCbtResultsToExcel(
   a.href = url;
   a.download = `Hasil_CBT_${safeName}.xlsx`;
   a.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export interface PrintParticipantCardsParams {
@@ -130,7 +135,8 @@ export async function printParticipantLoginCards(
 
   let qrDataUrl = '';
   try {
-    qrDataUrl = await QRCode.toDataURL(examUrl, {
+    const qrTargetUrl = examToken ? `${examUrl}${examUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(examToken)}` : examUrl;
+    qrDataUrl = await QRCode.toDataURL(qrTargetUrl, {
       width: 140,
       margin: 1,
       color: { dark: '#0f172a', light: '#ffffff' },

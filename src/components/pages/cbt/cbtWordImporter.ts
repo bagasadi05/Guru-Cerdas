@@ -107,10 +107,10 @@ function parseSingleBlock(lines: string[]): ParsedWordQuestion {
     } else if (/^[A-E][.)]\s+/i.test(line)) {
       const label = line.charAt(0).toUpperCase();
       const rawText = line.replace(/^[A-E][.)]\s+/i, '').trim();
-      if (rawText.includes('=>')) {
+      if (qType === 'MENJODOHKAN' && rawText.includes('=>')) {
         const [left, right] = rawText.split('=>').map((s) => s.trim());
         options.push({ option_label: label, option_text: left, pair_text: right ?? '', is_correct: true });
-      } else if (rawText.includes('|')) {
+      } else if (qType === 'BENAR_SALAH' && rawText.includes('|')) {
         const [stmt, flag] = rawText.split('|').map((s) => s.trim());
         const upperFlag = (flag ?? 'BENAR').toUpperCase();
         options.push({ option_label: label, option_text: stmt, pair_text: upperFlag, is_correct: upperFlag === 'BENAR' });

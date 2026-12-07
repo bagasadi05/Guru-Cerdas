@@ -33,6 +33,8 @@ import {
   type CbtMonitoringRow,
   type CbtItemAnalysisRow,
   type CbtResultRow,
+  extendParticipantDeadline,
+  finalizeExpiredParticipants,
   forceSubmitParticipant,
   generateExamToken,
   getExamMonitoring,
@@ -104,6 +106,9 @@ const CbtDashboardPage: React.FC = () => {
   const [optB, setOptB] = useState('');
   const [optC, setOptC] = useState('');
   const [optD, setOptD] = useState('');
+  const [optE, setOptE] = useState('');
+  const [preservedOptImages, setPreservedOptImages] = useState<Record<string, string>>({});
+  const [autoRefreshMon, setAutoRefreshMon] = useState<boolean>(false);
   const [pairA, setPairA] = useState('');
   const [pairB, setPairB] = useState('');
   const [pairC, setPairC] = useState('');
@@ -190,10 +195,20 @@ const CbtDashboardPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    setAnalysisRows([]);
+    setExpandedCheatId(null);
     if ((activeTab === 'monitoring' || activeTab === 'results') && selectedExamId) {
       void loadExamOperationalData(selectedExamId);
     }
   }, [activeTab, selectedExamId, loadExamOperationalData]);
+
+  useEffect(() => {
+    if (activeTab !== 'monitoring' || !autoRefreshMon || !selectedExamId) return;
+    const id = window.setInterval(() => {
+      void loadExamOperationalData(selectedExamId);
+    }, 20000);
+    return () => window.clearInterval(id);
+  }, [activeTab, autoRefreshMon, selectedExamId, loadExamOperationalData]);
 
   const handleCreateBank = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,6 +240,8 @@ const CbtDashboardPage: React.FC = () => {
     setOptB('');
     setOptC('');
     setOptD('');
+    setOptE('');
+    setPreservedOptImages({});
     setPairA('');
     setPairB('');
     setPairC('');
@@ -249,6 +266,12 @@ const CbtDashboardPage: React.FC = () => {
     setOptB(byLbl('B')?.option_text ?? '');
     setOptC(byLbl('C')?.option_text ?? '');
     setOptD(byLbl('D')?.option_text ?? '');
+    setOptE(byLbl('E')?.option_text ?? '');
+    const imgMap: Record<string, string> = {};
+    for (const o of opts) {
+      if (o.option_image_url) imgMap[o.option_label.toUpperCase()] = o.option_image_url;
+    }
+    setPreservedOptImages(imgMap);
     setPairA(byLbl('A')?.pair_text ?? '');
     setPairB(byLbl('B')?.pair_text ?? '');
     setPairC(byLbl('C')?.pair_text ?? '');
@@ -276,22 +299,28 @@ const CbtDashboardPage: React.FC = () => {
     if (!selectedBankId || !qText.trim()) return;
     try {
       const rawItems = [
-        { lbl: 'A', text: optA, pair: pairA, bs: bsA },
-        { lbl: 'B', text: optB, pair: pairB, bs: bsB },
-        { lbl: 'C', text: optC, pair: pairC, bs: bsC },
-        { lbl: 'D', text: optD, pair: pairD, bs: bsD },
+        { lbl: 'A', text: optA, pair: pairA, bs: bsA, img: preservedOptImages.A ?? '' },
+        { lbl: 'B', text: optB, pair: pairB, bs: bsB, img: preservedOptImages.B ?? '' },
+        { lbl: 'C', text: optC, pair: pairC, bs: bsC, img: preservedOptImages.C ?? '' },
+        { lbl: 'D', text: optD, pair: pairD, bs: bsD, img: preservedOptImages.D ?? '' },
+        { lbl: 'E', text: optE, pair: '', bs: 'SALAH' as const, img: preservedOptImages.E ?? '' },
       ].filter((item) => item.text.trim().length > 0);
+
+      if (qType !== 'ESSAY' && rawItems.length < 2) {
+        notify('error', 'Minimal 2 opsi/pernyataan wajib diisi.');
+        return;
+      }
 
       let options: Array<{ option_label: string; option_text: string; pair_text?: string; is_correct: boolean }> = [];
       let answerKey: unknown = null;
 
       if (qType === 'PG') {
         const cleanKey = qKey.trim().toUpperCase();
-        options = rawItems.map((i) => ({ option_label: i.lbl, option_text: i.text, is_correct: i.lbl === cleanKey }));
+        options = rawItems.map((i) => ({ option_label: i.lbl, option_text: i.text, option_image_url: i.img, is_correct: i.lbl === cleanKey }));
         answerKey = cleanKey;
       } else if (qType === 'PGK') {
         const keys = qKey.toUpperCase().split(',').map((s) => s.trim()).filter(Boolean);
-        options = rawItems.map((i) => ({ option_label: i.lbl, option_text: i.text, is_correct: keys.includes(i.lbl) }));
+        options = rawItems.map((i) => ({ option_label: i.lbl, option_text: i.text, option_image_url: i.img, is_correct: keys.includes(i.lbl) }));
         answerKey = keys;
       } else if (qType === 'BENAR_SALAH') {
         const map: Record<string, string> = {};
@@ -853,6 +882,7 @@ const CbtDashboardPage: React.FC = () => {
                       <input type="text" aria-label="Opsi B" placeholder="Opsi B" value={optB} onChange={(e) => setOptB(e.target.value)} className={INPUT_CLASS} />
                       <input type="text" aria-label="Opsi C" placeholder="Opsi C" value={optC} onChange={(e) => setOptC(e.target.value)} className={INPUT_CLASS} />
                       <input type="text" aria-label="Opsi D" placeholder="Opsi D" value={optD} onChange={(e) => setOptD(e.target.value)} className={INPUT_CLASS} />
+                      <input type="text" aria-label="Opsi E" placeholder="Opsi E (opsional)" value={optE} onChange={(e) => setOptE(e.target.value)} className={`${INPUT_CLASS} sm:col-span-2`} />
                     </div>
                   )}
 
@@ -1312,6 +1342,33 @@ const CbtDashboardPage: React.FC = () => {
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               <span>Segarkan Data</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setAutoRefreshMon((prev) => !prev)}
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                autoRefreshMon
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              {autoRefreshMon ? 'Live 20d: ON' : 'Live 20d: OFF'}
+            </button>
+            <button
+              type="button"
+              disabled={loading || !selectedExamId}
+              onClick={() => {
+                if (!selectedExamId) return;
+                void finalizeExpiredParticipants(selectedExamId)
+                  .then((res) => {
+                    notify('success', `${res.finalized_count ?? 0} peserta kedaluwarsa berhasil difinalisasi.`);
+                    return loadExamOperationalData(selectedExamId);
+                  })
+                  .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal finalisasi massal.'));
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+            >
+              Finalisasi Expired
+            </button>
           </div>
 
           {/* Mobile Cards */}
@@ -1369,14 +1426,32 @@ const CbtDashboardPage: React.FC = () => {
                       </span>
                       <div className="flex items-center gap-2">
                         {row.status === 'IN_PROGRESS' && (
-                          <button
-                            type="button"
-                            disabled={loading}
-                            onClick={() => void handleForceSubmit(row)}
-                            className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 text-rose-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                          >
-                            <StopCircle className="w-3.5 h-3.5" /> Paksa Kumpulkan
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={() => void handleForceSubmit(row)}
+                              className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 text-rose-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                            >
+                              <StopCircle className="w-3.5 h-3.5" /> Paksa Kumpulkan
+                            </button>
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={() => {
+                                void extendParticipantDeadline(row.id, 15)
+                                  .then(() => {
+                                    notify('success', `Waktu ${row.student_name} ditambah +15 menit.`);
+                                    return loadExamOperationalData(selectedExamId);
+                                  })
+                                  .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal tambah waktu.'));
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 min-h-[38px] py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/60 dark:text-sky-300 text-sky-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                              title="Tambah waktu 15 menit"
+                            >
+                              +15m
+                            </button>
+                          </>
                         )}
                         <button
                           type="button"
@@ -1445,14 +1520,32 @@ const CbtDashboardPage: React.FC = () => {
                         <td className="px-4 py-3.5 text-right">
                           <div className="inline-flex items-center justify-end gap-2">
                             {row.status === 'IN_PROGRESS' && (
-                              <button
-                                type="button"
-                                disabled={loading}
-                                onClick={() => void handleForceSubmit(row)}
-                                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 text-rose-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                              >
-                                <StopCircle className="w-3.5 h-3.5" /> Paksa Kumpulkan
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={loading}
+                                  onClick={() => void handleForceSubmit(row)}
+                                  className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 text-rose-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                                >
+                                  <StopCircle className="w-3.5 h-3.5" /> Paksa Kumpulkan
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={loading}
+                                  onClick={() => {
+                                    void extendParticipantDeadline(row.id, 15)
+                                      .then(() => {
+                                        notify('success', `Waktu ${row.student_name} ditambah +15 menit.`);
+                                        return loadExamOperationalData(selectedExamId);
+                                      })
+                                      .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal tambah waktu.'));
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 min-h-[36px] py-1.5 rounded-lg bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/60 dark:text-sky-300 text-sky-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                                  title="Tambah waktu 15 menit"
+                                >
+                                  +15m
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"

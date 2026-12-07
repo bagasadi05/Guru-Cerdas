@@ -4338,11 +4338,27 @@ export type Database = {
         Returns: Json
       }
       cbt_student_submit_exam: {
-        Args: { p_participant_id: string; p_session_token: string }
+        Args: {
+          p_final_answers?: Json
+          p_participant_id: string
+          p_session_token: string
+        }
+        Returns: Json
+      }
+      cbt_teacher_extend_participant_deadline: {
+        Args: { p_extra_minutes?: number; p_participant_id: string }
+        Returns: Json
+      }
+      cbt_teacher_finalize_expired_participants: {
+        Args: { p_exam_id: string }
         Returns: Json
       }
       cbt_teacher_force_submit_participant: {
         Args: { p_participant_id: string }
+        Returns: Json
+      }
+      cbt_teacher_get_item_analysis: {
+        Args: { p_exam_id: string }
         Returns: Json
       }
       cbt_teacher_grade_essay: {
@@ -5090,4 +5106,3 @@ export const Constants = {
     },
   },
 } as const
-
