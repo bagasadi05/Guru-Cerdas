@@ -256,9 +256,15 @@ export async function softDeleteQuestion(questionId: string): Promise<void> {
 
 export function generateExamToken(length = 6): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(length);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
   let out = '';
   for (let i = 0; i < length; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
+    out += chars[bytes[i] % chars.length];
   }
   return out;
 }
@@ -537,9 +543,11 @@ export async function listEssayAnswers(examId: string): Promise<CbtEssayAnswerRo
       question_id: String(row.question_id),
       question_text: q.question_text ?? '-',
       student_answer:
-        typeof row.student_answer === 'string'
-          ? row.student_answer
-          : JSON.stringify(row.student_answer ?? ''),
+        row.student_answer == null
+          ? ''
+          : typeof row.student_answer === 'string'
+            ? row.student_answer
+            : JSON.stringify(row.student_answer),
       score_obtained: Number(row.score_obtained ?? 0),
       max_score: Number(row.max_score ?? 1),
     };
@@ -640,4 +648,97 @@ export async function studentSubmitExam(
   });
   if (error) throw error;
   return data as CbtSubmitExamResponse;
+}
+
+
+export interface CbtItemAnalysisRow {
+  order_number: number;
+  question_id: string;
+  question_type: string;
+  question_text: string;
+  total_participants: number;
+  correct_count: number;
+  difficulty_p: number;
+  difficulty_label: 'Mudah' | 'Sedang' | 'Sukar';
+  discrimination_d: number;
+  discrimination_label: 'Sangat Baik' | 'Baik' | 'Cukup' | 'Revisi' | 'Buang';
+}
+
+export async function getExamItemAnalysis(examId: string): Promise<CbtItemAnalysisRow[]> {
+  const [eqRes, resRes, ansRes] = await Promise.all([
+    db
+      .from('cbt_exam_questions')
+      .select('order_number, question_id, question_snapshot')
+      .eq('exam_id', examId)
+      .order('order_number', { ascending: true }),
+    db
+      .from('cbt_results')
+      .select('participant_id, final_grade')
+      .eq('exam_id', examId)
+      .order('final_grade', { ascending: false }),
+    db
+      .from('cbt_answers')
+      .select('participant_id, question_id, is_correct, score_obtained, max_score')
+      .eq('exam_id', examId),
+  ]);
+
+  if (eqRes.error) throw eqRes.error;
+  if (resRes.error) throw resRes.error;
+  if (ansRes.error) throw ansRes.error;
+
+  const results = (resRes.data ?? []) as Array<{ participant_id: string; final_grade: number }>;
+  const total = results.length;
+  if (total === 0) return [];
+
+  const groupSize = Math.max(1, Math.round(total * 0.27));
+  const upperIds = new Set(results.slice(0, groupSize).map((r) => r.participant_id));
+  const lowerIds = new Set(results.slice(-groupSize).map((r) => r.participant_id));
+
+  const ansByQ = new Map<string, Array<{ pid: string; correct: boolean }>>();
+  for (const a of (ansRes.data ?? []) as Array<{
+    participant_id: string;
+    question_id: string;
+    is_correct: string;
+    score_obtained: number;
+    max_score: number;
+  }>) {
+    const isFull =
+      a.is_correct === 'TRUE' ||
+      (a.is_correct === 'MANUAL' && Number(a.max_score) > 0 && Number(a.score_obtained) >= Number(a.max_score) * 0.75);
+    const list = ansByQ.get(a.question_id) ?? [];
+    list.push({ pid: a.participant_id, correct: isFull });
+    ansByQ.set(a.question_id, list);
+  }
+
+  return ((eqRes.data ?? []) as Array<{
+    order_number: number;
+    question_id: string;
+    question_snapshot: { question_type?: string; question_text?: string };
+  }>).map((eq) => {
+    const list = ansByQ.get(eq.question_id) ?? [];
+    const correctAll = list.filter((x) => x.correct).length;
+    const upperCorrect = list.filter((x) => x.correct && upperIds.has(x.pid)).length;
+    const lowerCorrect = list.filter((x) => x.correct && lowerIds.has(x.pid)).length;
+
+    const p = Number((correctAll / total).toFixed(2));
+    const d = Number(((upperCorrect - lowerCorrect) / groupSize).toFixed(2));
+
+    const difficulty_label: CbtItemAnalysisRow['difficulty_label'] =
+      p > 0.7 ? 'Mudah' : p >= 0.3 ? 'Sedang' : 'Sukar';
+    const discrimination_label: CbtItemAnalysisRow['discrimination_label'] =
+      d >= 0.4 ? 'Sangat Baik' : d >= 0.3 ? 'Baik' : d >= 0.2 ? 'Cukup' : d >= 0 ? 'Revisi' : 'Buang';
+
+    return {
+      order_number: eq.order_number,
+      question_id: eq.question_id,
+      question_type: eq.question_snapshot?.question_type ?? 'PG',
+      question_text: eq.question_snapshot?.question_text ?? '-',
+      total_participants: total,
+      correct_count: correctAll,
+      difficulty_p: p,
+      difficulty_label,
+      discrimination_d: d,
+      discrimination_label,
+    };
+  });
 }

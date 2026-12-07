@@ -23,7 +23,7 @@ export interface ParsedWordQuestion {
   question_type: CbtQuestionType;
   weight: number;
   question_text: string;
-  options: Array<{ option_label: string; option_text: string; is_correct: boolean }>;
+  options: Array<{ option_label: string; option_text: string; pair_text?: string; is_correct: boolean }>;
   answer_key_json: unknown;
   discussion: string;
   valid: boolean;
@@ -87,7 +87,7 @@ function parseSingleBlock(lines: string[]): ParsedWordQuestion {
   let questionText = '';
   let keyRaw = '';
   let discussion = '';
-  const options: Array<{ option_label: string; option_text: string; is_correct: boolean }> = [];
+  const options: Array<{ option_label: string; option_text: string; pair_text?: string; is_correct: boolean }> = [];
 
   for (const line of lines) {
     if (/^(?:JENIS|TIPE)\s*:/i.test(line)) {
@@ -106,8 +106,17 @@ function parseSingleBlock(lines: string[]): ParsedWordQuestion {
       discussion = line.replace(/^PEMBAHASAN\s*:/i, '').trim();
     } else if (/^[A-E][.)]\s+/i.test(line)) {
       const label = line.charAt(0).toUpperCase();
-      const text = line.replace(/^[A-E][.)]\s+/i, '').trim();
-      options.push({ option_label: label, option_text: text, is_correct: false });
+      const rawText = line.replace(/^[A-E][.)]\s+/i, '').trim();
+      if (rawText.includes('=>')) {
+        const [left, right] = rawText.split('=>').map((s) => s.trim());
+        options.push({ option_label: label, option_text: left, pair_text: right ?? '', is_correct: true });
+      } else if (rawText.includes('|')) {
+        const [stmt, flag] = rawText.split('|').map((s) => s.trim());
+        const upperFlag = (flag ?? 'BENAR').toUpperCase();
+        options.push({ option_label: label, option_text: stmt, pair_text: upperFlag, is_correct: upperFlag === 'BENAR' });
+      } else {
+        options.push({ option_label: label, option_text: rawText, is_correct: false });
+      }
     } else if (!questionText) {
       questionText = line;
     } else if (options.length === 0 && !keyRaw) {
@@ -126,13 +135,28 @@ function parseSingleBlock(lines: string[]): ParsedWordQuestion {
       .filter(Boolean);
     answerKey = keys;
     for (const o of options) o.is_correct = keys.includes(o.option_label);
+  } else if (qType === 'BENAR_SALAH') {
+    const map: Record<string, string> = {};
+    for (const o of options) {
+      map[o.option_label] = (o.pair_text || (o.is_correct ? 'BENAR' : 'SALAH')).toUpperCase();
+    }
+    answerKey = map;
+  } else if (qType === 'MENJODOHKAN') {
+    const map: Record<string, string> = {};
+    for (const o of options) {
+      if (o.pair_text) map[o.option_label] = o.pair_text;
+    }
+    answerKey = map;
   } else if (qType === 'ESSAY') {
     answerKey = keyRaw || null;
   }
 
   const valid =
     questionText.length > 0 &&
-    (qType === 'ESSAY' || (options.length >= 2 && Boolean(keyRaw)));
+    (qType === 'ESSAY' ||
+      (qType === 'BENAR_SALAH' && options.length >= 1) ||
+      (qType === 'MENJODOHKAN' && options.length >= 2 && options.every((o) => Boolean(o.pair_text))) ||
+      (options.length >= 2 && Boolean(keyRaw)));
 
   return {
     question_type: qType,

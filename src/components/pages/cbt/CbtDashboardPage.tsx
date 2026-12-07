@@ -6,6 +6,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  BarChart3,
+  Eye,
+  Pencil,
+  X,
   BookOpen,
   CalendarClock,
   CheckCircle2,
@@ -27,10 +31,12 @@ import {
   type CbtClassSummary,
   type CbtEssayAnswerRow,
   type CbtMonitoringRow,
+  type CbtItemAnalysisRow,
   type CbtResultRow,
   forceSubmitParticipant,
   generateExamToken,
   getExamMonitoring,
+  getExamItemAnalysis,
   getExamResults,
   gradeEssayAnswer,
   listActiveClasses,
@@ -87,15 +93,31 @@ const CbtDashboardPage: React.FC = () => {
   const [bankSubject, setBankSubject] = useState('');
   const [bankGrade, setBankGrade] = useState('');
 
-  // Quick Question form
+  // Question form (supports all 5 types + edit mode + image + discussion)
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [qType, setQType] = useState<CbtQuestionType>('PG');
   const [qText, setQText] = useState('');
+  const [qImageUrl, setQImageUrl] = useState('');
+  const [qDiscussion, setQDiscussion] = useState('');
   const [qWeight, setQWeight] = useState(1);
   const [optA, setOptA] = useState('');
   const [optB, setOptB] = useState('');
   const [optC, setOptC] = useState('');
   const [optD, setOptD] = useState('');
+  const [pairA, setPairA] = useState('');
+  const [pairB, setPairB] = useState('');
+  const [pairC, setPairC] = useState('');
+  const [pairD, setPairD] = useState('');
+  const [bsA, setBsA] = useState<'BENAR' | 'SALAH'>('BENAR');
+  const [bsB, setBsB] = useState<'BENAR' | 'SALAH'>('SALAH');
+  const [bsC, setBsC] = useState<'BENAR' | 'SALAH'>('BENAR');
+  const [bsD, setBsD] = useState<'BENAR' | 'SALAH'>('SALAH');
   const [qKey, setQKey] = useState('A');
+
+  // Preview modal & Item Analysis state
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [analysisRows, setAnalysisRows] = useState<CbtItemAnalysisRow[]>([]);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
 
   // Quick Exam form
   const [examTitle, setExamTitle] = useState('');
@@ -124,15 +146,15 @@ const CbtDashboardPage: React.FC = () => {
       setClasses(clsList);
       setBanks(bankList);
       setExams(examList);
-      if (!selectedBankId && bankList[0]) setSelectedBankId(bankList[0].id);
-      if (!examBankId && bankList[0]) setExamBankId(bankList[0].id);
-      if (!selectedExamId && examList[0]) setSelectedExamId(examList[0].id);
+      setSelectedBankId((prev) => (prev && bankList.some((b) => b.id === prev) ? prev : (bankList[0]?.id ?? '')));
+      setExamBankId((prev) => (prev && bankList.some((b) => b.id === prev) ? prev : (bankList[0]?.id ?? '')));
+      setSelectedExamId((prev) => (prev && examList.some((e) => e.id === prev) ? prev : (examList[0]?.id ?? '')));
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal memuat data CBT.');
     } finally {
       setLoading(false);
     }
-  }, [examBankId, selectedBankId, selectedExamId]);
+  }, []);
 
   useEffect(() => {
     void loadCoreData();
@@ -193,50 +215,133 @@ const CbtDashboardPage: React.FC = () => {
     }
   };
 
+  const resetQuestionForm = () => {
+    setEditingQuestionId(null);
+    setQText('');
+    setQImageUrl('');
+    setQDiscussion('');
+    setQWeight(1);
+    setOptA('');
+    setOptB('');
+    setOptC('');
+    setOptD('');
+    setPairA('');
+    setPairB('');
+    setPairC('');
+    setPairD('');
+    setBsA('BENAR');
+    setBsB('SALAH');
+    setBsC('BENAR');
+    setBsD('SALAH');
+    setQKey('A');
+  };
+
+  const handleStartEditQuestion = (q: CbtQuestion) => {
+    setEditingQuestionId(q.id);
+    setQType(q.question_type);
+    setQText(q.question_text);
+    setQImageUrl(q.question_image_url ?? '');
+    setQDiscussion(q.discussion ?? '');
+    setQWeight(Number(q.weight ?? 1));
+    const opts = q.options ?? [];
+    const byLbl = (lbl: string) => opts.find((o) => o.option_label.toUpperCase() === lbl);
+    setOptA(byLbl('A')?.option_text ?? '');
+    setOptB(byLbl('B')?.option_text ?? '');
+    setOptC(byLbl('C')?.option_text ?? '');
+    setOptD(byLbl('D')?.option_text ?? '');
+    setPairA(byLbl('A')?.pair_text ?? '');
+    setPairB(byLbl('B')?.pair_text ?? '');
+    setPairC(byLbl('C')?.pair_text ?? '');
+    setPairD(byLbl('D')?.pair_text ?? '');
+    const keyObj = (q.answer_key_json && typeof q.answer_key_json === 'object' && !Array.isArray(q.answer_key_json))
+      ? (q.answer_key_json as Record<string, string>)
+      : {};
+    if (q.question_type === 'BENAR_SALAH') {
+      setBsA((keyObj.A ?? 'BENAR').toUpperCase() === 'SALAH' ? 'SALAH' : 'BENAR');
+      setBsB((keyObj.B ?? 'SALAH').toUpperCase() === 'SALAH' ? 'SALAH' : 'BENAR');
+      setBsC((keyObj.C ?? 'BENAR').toUpperCase() === 'SALAH' ? 'SALAH' : 'BENAR');
+      setBsD((keyObj.D ?? 'SALAH').toUpperCase() === 'SALAH' ? 'SALAH' : 'BENAR');
+    } else if (q.question_type === 'PGK' && Array.isArray(q.answer_key_json)) {
+      setQKey((q.answer_key_json as string[]).join(', '));
+    } else if (typeof q.answer_key_json === 'string') {
+      setQKey(q.answer_key_json);
+    } else {
+      setQKey('A');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleCreateQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBankId || !qText.trim()) return;
     try {
-      const options =
-        qType === 'ESSAY'
-          ? []
-          : [
-              { option_label: 'A', option_text: optA, is_correct: qKey.toUpperCase().includes('A') },
-              { option_label: 'B', option_text: optB, is_correct: qKey.toUpperCase().includes('B') },
-              { option_label: 'C', option_text: optC, is_correct: qKey.toUpperCase().includes('C') },
-              { option_label: 'D', option_text: optD, is_correct: qKey.toUpperCase().includes('D') },
-            ].filter((o) => o.option_text.trim().length > 0);
+      const rawItems = [
+        { lbl: 'A', text: optA, pair: pairA, bs: bsA },
+        { lbl: 'B', text: optB, pair: pairB, bs: bsB },
+        { lbl: 'C', text: optC, pair: pairC, bs: bsC },
+        { lbl: 'D', text: optD, pair: pairD, bs: bsD },
+      ].filter((item) => item.text.trim().length > 0);
 
-      const answerKey =
-        qType === 'PGK'
-          ? qKey
-              .toUpperCase()
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean)
-          : qType === 'ESSAY'
-            ? null
-            : qKey.trim().toUpperCase();
+      let options: Array<{ option_label: string; option_text: string; pair_text?: string; is_correct: boolean }> = [];
+      let answerKey: unknown = null;
+
+      if (qType === 'PG') {
+        const cleanKey = qKey.trim().toUpperCase();
+        options = rawItems.map((i) => ({ option_label: i.lbl, option_text: i.text, is_correct: i.lbl === cleanKey }));
+        answerKey = cleanKey;
+      } else if (qType === 'PGK') {
+        const keys = qKey.toUpperCase().split(',').map((s) => s.trim()).filter(Boolean);
+        options = rawItems.map((i) => ({ option_label: i.lbl, option_text: i.text, is_correct: keys.includes(i.lbl) }));
+        answerKey = keys;
+      } else if (qType === 'BENAR_SALAH') {
+        const map: Record<string, string> = {};
+        options = rawItems.map((i) => {
+          map[i.lbl] = i.bs;
+          return { option_label: i.lbl, option_text: i.text, is_correct: i.bs === 'BENAR' };
+        });
+        answerKey = map;
+      } else if (qType === 'MENJODOHKAN') {
+        const map: Record<string, string> = {};
+        options = rawItems.map((i) => {
+          map[i.lbl] = i.pair.trim();
+          return { option_label: i.lbl, option_text: i.text, pair_text: i.pair.trim(), is_correct: true };
+        });
+        answerKey = map;
+      }
 
       await upsertQuestionWithOptions({
+        ...(editingQuestionId ? { id: editingQuestionId } : {}),
         bank_id: selectedBankId,
         question_type: qType,
         question_text: qText,
+        question_image_url: qImageUrl,
+        discussion: qDiscussion,
         weight: qWeight,
         answer_key_json: answerKey,
         options,
       });
 
-      setQText('');
-      setOptA('');
-      setOptB('');
-      setOptC('');
-      setOptD('');
+      const wasEdit = Boolean(editingQuestionId);
+      resetQuestionForm();
       const updated = await listQuestionsByBank(selectedBankId);
       setQuestions(updated);
-      notify('success', 'Butir soal berhasil disimpan.');
+      notify('success', wasEdit ? 'Perubahan butir soal disimpan.' : 'Butir soal berhasil disimpan.');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal menyimpan soal.');
+    }
+  };
+
+  const handleLoadItemAnalysis = async () => {
+    if (!selectedExamId) return;
+    setAnalysisLoading(true);
+    try {
+      const rows = await getExamItemAnalysis(selectedExamId);
+      setAnalysisRows(rows);
+      if (rows.length === 0) notify('error', 'Belum ada peserta selesai untuk dianalisis.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menghitung analisis butir soal.');
+    } finally {
+      setAnalysisLoading(false);
     }
   };
 
@@ -336,10 +441,11 @@ const CbtDashboardPage: React.FC = () => {
         notify('error', 'Tidak ada siswa aktif pada kelas peserta ujian ini.');
         return;
       }
-      printParticipantLoginCards({
+      await printParticipantLoginCards({
         examTitle: exam.title,
         subject: exam.subject,
         examDate: exam.exam_date,
+        examTime: `${exam.start_time.slice(0, 5)}–${exam.end_time.slice(0, 5)}`,
         examToken: exam.token,
         examUrl: `${window.location.origin}/cbt/ujian`,
         students,
@@ -644,7 +750,7 @@ const CbtDashboardPage: React.FC = () => {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                        Tambah Butir Soal
+                        {editingQuestionId ? 'Edit Butir Soal' : 'Tambah Butir Soal'}
                       </h2>
                       {selectedBank && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -672,6 +778,8 @@ const CbtDashboardPage: React.FC = () => {
                       >
                         <option value="PG">Pilihan Ganda (PG)</option>
                         <option value="PGK">PG Kompleks (PGK)</option>
+                        <option value="BENAR_SALAH">Benar / Salah</option>
+                        <option value="MENJODOHKAN">Menjodohkan</option>
                         <option value="ESSAY">Essay (Koreksi Manual)</option>
                       </select>
                     </div>
@@ -699,7 +807,7 @@ const CbtDashboardPage: React.FC = () => {
                         value={qKey}
                         onChange={(e) => setQKey(e.target.value)}
                         placeholder={qType === 'PGK' ? 'Contoh: A, C' : 'Contoh: A'}
-                        disabled={qType === 'ESSAY'}
+                        disabled={qType === 'ESSAY' || qType === 'BENAR_SALAH' || qType === 'MENJODOHKAN'}
                         className={`${INPUT_CLASS} disabled:opacity-50`}
                       />
                     </div>
@@ -720,7 +828,26 @@ const CbtDashboardPage: React.FC = () => {
                     />
                   </div>
 
-                  {qType !== 'ESSAY' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="url"
+                      aria-label="URL Gambar Soal"
+                      placeholder="URL Gambar Soal (opsional, mis. link R2/Storage)"
+                      value={qImageUrl}
+                      onChange={(e) => setQImageUrl(e.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                    <input
+                      type="text"
+                      aria-label="Pembahasan Soal"
+                      placeholder="Pembahasan singkat (opsional)"
+                      value={qDiscussion}
+                      onChange={(e) => setQDiscussion(e.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+
+                  {(qType === 'PG' || qType === 'PGK') && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <input type="text" aria-label="Opsi A" placeholder="Opsi A" value={optA} onChange={(e) => setOptA(e.target.value)} className={INPUT_CLASS} />
                       <input type="text" aria-label="Opsi B" placeholder="Opsi B" value={optB} onChange={(e) => setOptB(e.target.value)} className={INPUT_CLASS} />
@@ -729,20 +856,101 @@ const CbtDashboardPage: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="flex justify-end">
+                  {qType === 'BENAR_SALAH' && (
+                    <div className="space-y-2.5">
+                      {(
+                        [
+                          { lbl: 'A', val: optA, setVal: setOptA, bs: bsA, setBs: setBsA },
+                          { lbl: 'B', val: optB, setVal: setOptB, bs: bsB, setBs: setBsB },
+                          { lbl: 'C', val: optC, setVal: setOptC, bs: bsC, setBs: setBsC },
+                          { lbl: 'D', val: optD, setVal: setOptD, bs: bsD, setBs: setBsD },
+                        ] as const
+                      ).map((row) => (
+                        <div key={row.lbl} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                          <input
+                            type="text"
+                            placeholder={`Pernyataan ${row.lbl}`}
+                            value={row.val}
+                            onChange={(e) => row.setVal(e.target.value)}
+                            className={`${INPUT_CLASS} sm:col-span-3`}
+                          />
+                          <select
+                            value={row.bs}
+                            onChange={(e) => row.setBs(e.target.value as 'BENAR' | 'SALAH')}
+                            className={INPUT_CLASS}
+                          >
+                            <option value="BENAR">Benar</option>
+                            <option value="SALAH">Salah</option>
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {qType === 'MENJODOHKAN' && (
+                    <div className="space-y-2.5">
+                      {(
+                        [
+                          { lbl: 'A', val: optA, setVal: setOptA, pair: pairA, setPair: setPairA },
+                          { lbl: 'B', val: optB, setVal: setOptB, pair: pairB, setPair: setPairB },
+                          { lbl: 'C', val: optC, setVal: setOptC, pair: pairC, setPair: setPairC },
+                          { lbl: 'D', val: optD, setVal: setOptD, pair: pairD, setPair: setPairD },
+                        ] as const
+                      ).map((row) => (
+                        <div key={row.lbl} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            placeholder={`Sisi Kiri ${row.lbl}`}
+                            value={row.val}
+                            onChange={(e) => row.setVal(e.target.value)}
+                            className={INPUT_CLASS}
+                          />
+                          <input
+                            type="text"
+                            placeholder={`Pasangan Benar ${row.lbl}`}
+                            value={row.pair}
+                            onChange={(e) => row.setPair(e.target.value)}
+                            className={INPUT_CLASS}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {editingQuestionId && (
+                      <button
+                        type="button"
+                        onClick={resetQuestionForm}
+                        className="px-4 min-h-[44px] py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-sm font-semibold cursor-pointer"
+                      >
+                        Batal Edit
+                      </button>
+                    )}
                     <button
                       type="submit"
                       className="w-full sm:w-auto px-5 min-h-[44px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm shadow-brand-600/20 active:scale-[0.98] transition-all cursor-pointer"
                     >
-                      Simpan Soal
+                      {editingQuestionId ? 'Simpan Perubahan' : 'Simpan Soal'}
                     </button>
                   </div>
                 </form>
 
                 <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-3`}>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Daftar Soal ({questions.length})
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Daftar Soal ({questions.length})
+                    </h3>
+                    {questions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPreviewModal(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-brand-300 dark:border-brand-700 text-brand-700 dark:text-brand-300 text-xs font-semibold hover:bg-brand-50 dark:hover:bg-brand-950/40 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> Preview Tampilan Siswa
+                      </button>
+                    )}
+                  </div>
                   {questions.length === 0 ? (
                     <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
                       Belum ada butir soal di bank ini. Tambahkan manual atau impor dari file Word (`.docx`).
@@ -779,6 +987,16 @@ const CbtDashboardPage: React.FC = () => {
                               </div>
                             )}
                           </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            aria-label={`Edit soal nomor ${idx + 1}`}
+                            onClick={() => handleStartEditQuestion(q)}
+                            className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-950/40 rounded-lg shrink-0 transition-colors cursor-pointer"
+                            title="Edit Soal"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             aria-label={`Hapus soal nomor ${idx + 1}`}
@@ -793,6 +1011,7 @@ const CbtDashboardPage: React.FC = () => {
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1461,7 +1680,7 @@ const CbtDashboardPage: React.FC = () => {
                         defaultValue={er.score_obtained}
                         onBlur={(e) => {
                           const val = Number(e.target.value);
-                          if (!Number.isNaN(val)) {
+                          if (!Number.isNaN(val) && val !== er.score_obtained) {
                             void gradeEssayAnswer(er.id, val)
                               .then((res) => {
                                 notify(
@@ -1484,6 +1703,110 @@ const CbtDashboardPage: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* Analisis Butir Soal (27% Atas/Bawah) */}
+          <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-4`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-brand-600" />
+                  Analisis Butir Soal (Metode 27% Atas/Bawah)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Menghitung Tingkat Kesukaran (P) dan Daya Pembeda (D) dari hasil ujian terpilih.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={analysisLoading || !selectedExamId}
+                onClick={() => void handleLoadItemAnalysis()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                {analysisLoading ? 'Menghitung...' : 'Hitung Analisis Butir'}
+              </button>
+            </div>
+            {analysisRows.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs sm:text-sm text-left">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase text-[11px]">
+                    <tr>
+                      <th className="px-3 py-2">No</th>
+                      <th className="px-3 py-2">Tipe</th>
+                      <th className="px-3 py-2">Benar</th>
+                      <th className="px-3 py-2">Kesukaran (P)</th>
+                      <th className="px-3 py-2">Daya Beda (D)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {analysisRows.map((a) => (
+                      <tr key={a.question_id}>
+                        <td className="px-3 py-2 font-semibold">#{a.order_number}</td>
+                        <td className="px-3 py-2">{a.question_type}</td>
+                        <td className="px-3 py-2">{a.correct_count}/{a.total_participants}</td>
+                        <td className="px-3 py-2">{a.difficulty_p} ({a.difficulty_label})</td>
+                        <td className="px-3 py-2 font-medium">{a.discrimination_d} ({a.discrimination_label})</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Preview Soal Guru */}
+      {showPreviewModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-3xl max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div>
+                <h2 className="font-bold text-slate-900 dark:text-white">
+                  Preview Soal — {selectedBank?.title ?? 'Bank Soal'}
+                </h2>
+                <p className="text-xs text-slate-500">Simulasi tampilan soal beserta kunci & pembahasan</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPreviewModal(false)}
+                className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-4">
+              {questions.map((q, i) => (
+                <div key={q.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="text-xs font-bold text-brand-600">
+                    Soal #{i + 1} • {q.question_type} (Bobot {q.weight})
+                  </div>
+                  <div className="text-sm text-slate-900 dark:text-slate-100 whitespace-pre-line">
+                    {q.question_text}
+                  </div>
+                  {q.question_image_url && (
+                    <img src={q.question_image_url} alt="Gambar soal" className="max-h-48 rounded-lg object-contain" />
+                  )}
+                  {q.options && q.options.length > 0 && (
+                    <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                      {q.options.map((o) => (
+                        <li key={o.id} className={o.is_correct ? 'font-bold text-emerald-600 dark:text-emerald-400' : ''}>
+                          {o.option_label}. {o.option_text}
+                          {o.pair_text ? ` ↔ ${o.pair_text}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {q.discussion && (
+                    <div className="text-xs bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg text-slate-600 dark:text-slate-300">
+                      <strong>Pembahasan:</strong> {q.discussion}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>

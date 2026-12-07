@@ -1,11 +1,15 @@
 /**
  * Utility helpers for Teacher CBT Dashboard:
- * - Export Exam Results to Excel (.xlsx) via `exceljs` (already installed in Guru-Cerdas)
- * - Print A4 Participant Login Cards (Nama, Kelas, NIS, Kode Akses, Token Ujian)
+ * - Export Exam Results to Excel (.xlsx) via `exceljs`
+ * - Print Official A4 Participant Login Cards (8 cards/sheet, dual school logos,
+ *   auto QR Code to exam URL, cut guides, access code & token highlight box,
+ *   proctor signature area, and print preview toolbar)
  *
  * Place at: src/components/pages/cbt/cbtExportUtils.ts
  */
 
+import ExcelJS from 'exceljs';
+import QRCode from 'qrcode';
 import type { CbtResultRow, CbtStudentCardRow } from '@/services/cbtService';
 
 function escapeHtml(raw: string): string {
@@ -17,12 +21,33 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function formatIndoDate(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  const months = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
+  const mIdx = Number(parts[1]) - 1;
+  if (mIdx < 0 || mIdx > 11) return isoDate;
+  return `${Number(parts[2])} ${months[mIdx]} ${parts[0]}`;
+}
+
 export async function exportCbtResultsToExcel(
   examTitle: string,
   subject: string,
   rows: CbtResultRow[]
 ): Promise<void> {
-  const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Hasil CBT');
 
@@ -69,37 +94,133 @@ export async function exportCbtResultsToExcel(
   URL.revokeObjectURL(url);
 }
 
-export function printParticipantLoginCards(params: {
+export interface PrintParticipantCardsParams {
   examTitle: string;
   subject: string;
   examDate: string;
+  examTime?: string;
   examToken: string;
   examUrl: string;
+  schoolName?: string;
+  academicYear?: string;
   students: CbtStudentCardRow[];
-}): void {
-  const { examTitle, subject, examDate, examToken, examUrl, students } = params;
-  const win = window.open('', '_blank', 'width=900,height=700');
+}
+
+export async function printParticipantLoginCards(
+  params: PrintParticipantCardsParams
+): Promise<void> {
+  const {
+    examTitle,
+    subject,
+    examDate,
+    examTime,
+    examToken,
+    examUrl,
+    schoolName = 'MI Al Irsyad Kota Madiun',
+    academicYear = 'Tahun Pelajaran 2026/2027',
+    students,
+  } = params;
+
+  // Open window synchronously before async QR generation so pop-up blockers never block it
+  const win = window.open('', '_blank', 'width=980,height=760');
   if (!win) {
     window.alert('Pop-up diblokir browser. Izinkan pop-up untuk mencetak kartu peserta.');
     return;
   }
 
-  const cardsHtml = students
+  let qrDataUrl = '';
+  try {
+    qrDataUrl = await QRCode.toDataURL(examUrl, {
+      width: 140,
+      margin: 1,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    });
+  } catch {
+    qrDataUrl = '';
+  }
+
+  const origin = window.location.origin;
+  const logoLeft = `${origin}/logo_kemenag.png`;
+  const logoRight = `${origin}/logo_sekolah.png`;
+  const prettyDate = formatIndoDate(examDate);
+  const scheduleText = examTime ? `${prettyDate} • ${examTime}` : prettyDate;
+
+  // Chunk into pages of 8 cards (2 columns x 4 rows per A4 sheet)
+  const pages: CbtStudentCardRow[][] = [];
+  for (let i = 0; i < students.length; i += 8) {
+    pages.push(students.slice(i, i + 8));
+  }
+
+  const pagesHtml = pages
     .map(
-      (s) => `
-      <div class="card">
-        <div class="card-head">
-          <div class="title">KARTU PESERTA UJIAN CBT</div>
-          <div class="sub">${escapeHtml(examTitle)} • ${escapeHtml(subject)}</div>
+      (group, pageIdx) => `
+      <div class="sheet ${pageIdx < pages.length - 1 ? 'page-break' : ''}">
+        <div class="grid">
+          ${group
+            .map(
+              (s, idx) => `
+              <article class="card">
+                <header class="card-kop">
+                  <img src="${escapeHtml(logoLeft)}" alt="" class="logo" onerror="this.style.visibility='hidden'" />
+                  <div class="kop-center">
+                    <div class="kop-title">KARTU PESERTA UJIAN CBT</div>
+                    <div class="kop-school">${escapeHtml(schoolName)}</div>
+                    <div class="kop-meta">${escapeHtml(academicYear)}</div>
+                  </div>
+                  <img src="${escapeHtml(logoRight)}" alt="" class="logo" onerror="this.style.visibility='hidden'" />
+                </header>
+
+                <div class="exam-strip">
+                  <span class="exam-name">${escapeHtml(examTitle)}</span>
+                  <span class="exam-subj">${escapeHtml(subject)}</span>
+                </div>
+
+                <div class="card-body">
+                  <div class="info-col">
+                    <div class="student-name">${escapeHtml(s.name)}</div>
+                    <div class="info-grid">
+                      <div><span class="lbl">Kelas</span><span class="val">${escapeHtml(s.class_name)}</span></div>
+                      <div><span class="lbl">NIS</span><span class="val">${escapeHtml(s.nis || '-')}</span></div>
+                      <div class="full"><span class="lbl">Jadwal</span><span class="val">${escapeHtml(scheduleText)}</span></div>
+                    </div>
+
+                    <div class="cred-box">
+                      <div class="cred-item">
+                        <span class="cred-lbl">KODE AKSES</span>
+                        <span class="cred-code">${escapeHtml(s.access_code || 'BELUM DIATUR')}</span>
+                      </div>
+                      <div class="cred-divider"></div>
+                      <div class="cred-item">
+                        <span class="cred-lbl">TOKEN UJIAN</span>
+                        <span class="cred-code token">${escapeHtml(examToken)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  ${
+                    qrDataUrl
+                      ? `<div class="qr-col">
+                           <img src="${qrDataUrl}" alt="QR Ujian" class="qr-img" />
+                           <div class="qr-cap">Scan untuk ujian</div>
+                         </div>`
+                      : ''
+                  }
+                </div>
+
+                <footer class="card-foot">
+                  <div class="rules">
+                    <strong>Tata Tertib:</strong> Wajib layar penuh (fullscreen). Dilarang pindah tab atau membuka aplikasi lain.
+                    <div class="url">${escapeHtml(examUrl)}</div>
+                  </div>
+                  <div class="sign">
+                    <div class="sign-lbl">No. ${pageIdx * 8 + idx + 1} • Paraf Pengawas</div>
+                    <div class="sign-line"></div>
+                  </div>
+                </footer>
+              </article>`
+            )
+            .join('')}
         </div>
-        <table>
-          <tr><td>Nama Siswa</td><td><strong>${escapeHtml(s.name)}</strong></td></tr>
-          <tr><td>Kelas / NIS</td><td>${escapeHtml(s.class_name)} / ${escapeHtml(s.nis || '-')}</td></tr>
-          <tr><td>Kode Akses</td><td><span class="mono">${escapeHtml(s.access_code || 'BELUM DIATUR')}</span></td></tr>
-          <tr><td>Token Ujian</td><td><span class="mono token">${escapeHtml(examToken)}</span></td></tr>
-          <tr><td>Tanggal</td><td>${escapeHtml(examDate)}</td></tr>
-          <tr><td>Link Ujian</td><td class="url">${escapeHtml(examUrl)}</td></tr>
-        </table>
       </div>`
     )
     .join('');
@@ -108,26 +229,214 @@ export function printParticipantLoginCards(params: {
 <html lang="id">
 <head>
 <meta charset="UTF-8" />
-<title>Kartu Peserta — ${escapeHtml(examTitle)}</title>
+<title>Kartu Peserta CBT — ${escapeHtml(examTitle)}</title>
 <style>
-  @page { size: A4; margin: 10mm; }
-  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; }
-  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .card { border: 1.5px solid #334155; border-radius: 8px; padding: 10px 12px; break-inside: avoid; }
-  .card-head { border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; margin-bottom: 6px; }
-  .title { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; color: #0d7e9e; }
-  .sub { font-size: 11px; color: #475569; }
-  table { width: 100%; border-collapse: collapse; font-size: 11px; }
-  td { padding: 2px 4px; vertical-align: top; }
-  td:first-child { width: 88px; color: #475569; }
-  .mono { font-family: ui-monospace, monospace; font-weight: 700; font-size: 12px; }
-  .token { background: #eefbfd; color: #11657f; padding: 1px 6px; border-radius: 4px; border: 1px solid #a5e8f2; }
-  .url { font-size: 10px; word-break: break-all; }
+  @page { size: A4 portrait; margin: 8mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #e2e8f0;
+    color: #0f172a;
+    margin: 0;
+    padding: 0;
+  }
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: #0f172a;
+    color: #f8fafc;
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.25);
+  }
+  .toolbar-meta { font-size: 13px; }
+  .toolbar-meta strong { color: #5eead4; }
+  .toolbar-btn {
+    background: #0d9488;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .toolbar-btn:hover { background: #0f766e; }
+
+  .sheet {
+    width: 194mm;
+    margin: 14px auto;
+    background: #ffffff;
+    padding: 4mm;
+    border-radius: 6px;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.12);
+  }
+  .page-break { page-break-after: always; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4.5mm;
+  }
+
+  .card {
+    border: 1px dashed #94a3b8;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    break-inside: avoid;
+    min-height: 65mm;
+  }
+
+  .card-kop {
+    background: linear-gradient(135deg, #134e4a 0%, #0f766e 100%);
+    color: #ffffff;
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .logo {
+    width: 26px;
+    height: 26px;
+    object-fit: contain;
+    background: #ffffff;
+    border-radius: 6px;
+    padding: 2px;
+    flex-shrink: 0;
+  }
+  .kop-center { text-align: center; flex: 1; min-width: 0; }
+  .kop-title { font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+  .kop-school { font-size: 10.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kop-meta { font-size: 8px; opacity: 0.88; }
+
+  .exam-strip {
+    background: #f0fdfa;
+    border-bottom: 1px solid #ccfbf1;
+    padding: 4px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 9px;
+  }
+  .exam-name { font-weight: 700; color: #115e59; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .exam-subj {
+    background: #ccfbf1;
+    color: #134e4a;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 8px;
+    white-space: nowrap;
+  }
+
+  .card-body {
+    padding: 7px 8px 6px;
+    display: flex;
+    gap: 8px;
+    flex: 1;
+    align-items: stretch;
+  }
+  .info-col { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 5px; }
+  .student-name {
+    font-size: 12px;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+  .info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 8px;
+    font-size: 9px;
+  }
+  .info-grid .full { grid-column: 1 / -1; }
+  .lbl { color: #64748b; margin-right: 4px; }
+  .val { font-weight: 600; color: #1e293b; }
+
+  .cred-box {
+    background: #f8fafc;
+    border: 1.2px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 5px 7px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .cred-item { flex: 1; text-align: center; }
+  .cred-divider { width: 1px; height: 24px; background: #cbd5e1; }
+  .cred-lbl { display: block; font-size: 7px; font-weight: 700; color: #64748b; letter-spacing: 0.06em; }
+  .cred-code {
+    display: inline-block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: #0f172a;
+    margin-top: 1px;
+  }
+  .cred-code.token {
+    background: #0f766e;
+    color: #ffffff;
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+
+  .qr-col {
+    width: 68px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 4px;
+    background: #ffffff;
+  }
+  .qr-img { width: 58px; height: 58px; display: block; }
+  .qr-cap { font-size: 7px; font-weight: 600; color: #475569; margin-top: 2px; text-align: center; }
+
+  .card-foot {
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
+    padding: 4px 8px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .rules { font-size: 7.2px; color: #475569; line-height: 1.3; flex: 1; }
+  .url { font-family: ui-monospace, monospace; font-size: 7px; color: #0f766e; margin-top: 1px; word-break: break-all; }
+  .sign { width: 72px; text-align: center; flex-shrink: 0; }
+  .sign-lbl { font-size: 7px; color: #64748b; }
+  .sign-line { border-bottom: 1px dotted #94a3b8; height: 14px; }
+
+  @media print {
+    body { background: #ffffff; }
+    .toolbar { display: none !important; }
+    .sheet { width: auto; margin: 0; padding: 0; box-shadow: none; border-radius: 0; }
+  }
 </style>
 </head>
 <body>
-  <div class="grid">${cardsHtml}</div>
-  <script>window.onload = function(){ window.print(); };</script>
+  <div class="toolbar">
+    <div class="toolbar-meta">
+      Preview Kartu Peserta CBT — <strong>${students.length} siswa</strong> (${pages.length} lembar A4 • 8 kartu/lembar)
+    </div>
+    <button type="button" class="toolbar-btn" onclick="window.print()">Cetak / Simpan PDF</button>
+  </div>
+  ${pagesHtml}
 </body>
 </html>`);
   win.document.close();

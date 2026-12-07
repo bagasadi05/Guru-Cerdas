@@ -105,7 +105,11 @@ const CbtStudentExamPage: React.FC = () => {
   const [cheatCount, setCheatCount] = useState(0);
   const [cheatWarningBanner, setCheatWarningBanner] = useState<string>('');
   const [fullscreenBlocked, setFullscreenBlocked] = useState<boolean>(false);
+  const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
   const initialViewportRef = useRef<{ w: number; h: number } | null>(null);
+  const enteredFullscreenRef = useRef<boolean>(false);
+  const isFlushingRef = useRef<boolean>(false);
+  const jitterTimerRef = useRef<number | null>(null);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'pending'>('idle');
   const [submittedResult, setSubmittedResult] = useState<CbtSubmitExamResponse | null>(null);
@@ -133,8 +137,9 @@ const CbtStudentExamPage: React.FC = () => {
 
   const flushAnswerQueue = useCallback(async () => {
     if (!session?.session_token || !session.participant_id) return;
-    if (dirtyQueueRef.current.size === 0 || !navigator.onLine) return;
+    if (dirtyQueueRef.current.size === 0 || !navigator.onLine || isFlushingRef.current) return;
 
+    isFlushingRef.current = true;
     const batch = Array.from(dirtyQueueRef.current.values());
     setSyncState('syncing');
     try {
@@ -153,18 +158,40 @@ const CbtStudentExamPage: React.FC = () => {
           setRemainingSec(res.remaining_seconds);
         }
         setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
+      } else if (res.code === 'EXAM_CLOSED' || res.code === 'SESSION_EXPIRED' || res.code === 'TIME_EXPIRED') {
+        setErrorMsg(res.message ?? 'Sesi ujian telah ditutup oleh server.');
+        setFullscreenBlocked(false);
+        if (document.fullscreenElement && document.exitFullscreen) {
+          void document.exitFullscreen().catch(() => undefined);
+        }
+        if (res.code === 'EXAM_CLOSED') {
+          safeRemoveStorage(`${QUEUE_KEY_PREFIX}${session.participant_id}`);
+          setSubmittedResult({
+            success: true,
+            message: res.message ?? 'Ujian telah ditutup atau dikumpulkan oleh pengawas.',
+          });
+          setSession(null);
+        } else {
+          setSyncState('pending');
+        }
       } else {
         setSyncState('pending');
       }
     } catch {
       setSyncState('pending');
+    } finally {
+      isFlushingRef.current = false;
     }
   }, [persistDirtyQueue, session]);
 
   const handleSubmitExam = useCallback(
     async (isAuto = false) => {
       if (!session?.session_token || !session.participant_id) return;
-      if (!isAuto && !window.confirm('Yakin ingin mengumpulkan ujian sekarang?')) return;
+      if (!isAuto) {
+        setShowSubmitModal(true);
+        return;
+      }
+      setShowSubmitModal(false);
       setBusy(true);
       setErrorMsg('');
       try {
@@ -172,12 +199,18 @@ const CbtStudentExamPage: React.FC = () => {
         const res = await studentSubmitExam(session.session_token, session.participant_id);
         if (res.success) {
           safeRemoveStorage(`${QUEUE_KEY_PREFIX}${session.participant_id}`);
+          setFullscreenBlocked(false);
+          if (document.fullscreenElement && document.exitFullscreen) {
+            void document.exitFullscreen().catch(() => undefined);
+          }
           setSubmittedResult(res);
           setSession(null);
         } else {
+          autoSubmittedRef.current = false;
           setErrorMsg(res.message ?? 'Gagal mengumpulkan ujian.');
         }
       } catch (err) {
+        autoSubmittedRef.current = false;
         setErrorMsg(err instanceof Error ? err.message : 'Gagal menghubungi server.');
       } finally {
         setBusy(false);
@@ -210,7 +243,7 @@ const CbtStudentExamPage: React.FC = () => {
     return () => window.clearInterval(id);
   }, [flushAnswerQueue, session]);
 
-  // Countdown timer + randomized 1-5s jitter on auto-submit to prevent thundering herd
+  // Countdown timer + randomized 2-15s jitter on auto-submit to prevent 100-student thundering herd
   useEffect(() => {
     if (!session) return;
     const timer = window.setInterval(() => {
@@ -218,8 +251,8 @@ const CbtStudentExamPage: React.FC = () => {
         if (prev <= 1) {
           if (!autoSubmittedRef.current) {
             autoSubmittedRef.current = true;
-            const jitterMs = 1000 + Math.floor(Math.random() * 4000);
-            window.setTimeout(() => {
+            const jitterMs = 2000 + Math.floor(Math.random() * 13000);
+            jitterTimerRef.current = window.setTimeout(() => {
               void handleSubmitExam(true);
             }, jitterMs);
           }
@@ -228,7 +261,13 @@ const CbtStudentExamPage: React.FC = () => {
         return prev - 1;
       });
     }, 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      if (jitterTimerRef.current !== null) {
+        window.clearTimeout(jitterTimerRef.current);
+        jitterTimerRef.current = null;
+      }
+    };
   }, [handleSubmitExam, session]);
 
   // Server-enforced Anti-Cheat listener (visibilitychange + blur with 1.5s debounce)
@@ -276,19 +315,23 @@ const CbtStudentExamPage: React.FC = () => {
     };
     const onBlur = () => triggerCheat('KELUAR_JENDELA_UJIAN');
     const onFullscreenChange = () => {
-      if (document.fullscreenEnabled && !document.fullscreenElement) {
+      if (document.fullscreenElement) {
+        enteredFullscreenRef.current = true;
+        setFullscreenBlocked(false);
+      } else if (enteredFullscreenRef.current) {
         setFullscreenBlocked(true);
         triggerCheat('KELUAR_FULLSCREEN');
-      } else {
-        setFullscreenBlocked(false);
       }
     };
     const onResize = () => {
       const init = initialViewportRef.current;
       if (!init) return;
+      const activeTag = (document.activeElement?.tagName ?? '').toUpperCase();
+      const isMobileOrInput = window.innerWidth < 768 || activeTag === 'TEXTAREA' || activeTag === 'INPUT';
       const wDrop = (init.w - window.innerWidth) / Math.max(1, init.w);
       const hDrop = (init.h - window.innerHeight) / Math.max(1, init.h);
-      if (wDrop > 0.25 || hDrop > 0.25) {
+      // On mobile or while typing in Essay/Input, ignore height-only drop caused by virtual soft keyboard
+      if (wDrop > 0.25 || (!isMobileOrInput && hDrop > 0.25)) {
         triggerCheat('SPLIT_SCREEN_RESIZE');
       }
     };
@@ -380,9 +423,13 @@ const CbtStudentExamPage: React.FC = () => {
       setShowMobileNav(false);
       setCheatWarningBanner('');
       setFullscreenBlocked(false);
+      enteredFullscreenRef.current = false;
       if (document.fullscreenEnabled && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-        void document.documentElement.requestFullscreen().catch(() => {
-          setFullscreenBlocked(true);
+        void document.documentElement.requestFullscreen().then(() => {
+          enteredFullscreenRef.current = true;
+        }).catch(() => {
+          // Graceful fallback on iOS/WebView where fullscreen API rejects after async call
+          setFullscreenBlocked(false);
         });
       }
       setSession(res);
@@ -620,6 +667,36 @@ const CbtStudentExamPage: React.FC = () => {
         </div>
       </header>
 
+      {showSubmitModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-2xl">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              Konfirmasi Pengumpulan Ujian
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Apakah Anda yakin ingin mengumpulkan ujian sekarang? Setelah dikumpulkan, jawaban tidak dapat diubah lagi.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowSubmitModal(false)}
+                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium cursor-pointer"
+              >
+                Kembali Periksa
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleSubmitExam(true)}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {busy ? 'Mengumpulkan...' : 'Ya, Kumpulkan Sekarang'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {fullscreenBlocked && (
         <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-rose-300 dark:border-rose-800 p-6 text-center space-y-4 shadow-2xl">
@@ -635,8 +712,11 @@ const CbtStudentExamPage: React.FC = () => {
               onClick={() => {
                 if (document.documentElement.requestFullscreen) {
                   void document.documentElement.requestFullscreen().then(() => {
+                    enteredFullscreenRef.current = true;
                     setFullscreenBlocked(false);
-                  }).catch(() => undefined);
+                  }).catch(() => {
+                    setFullscreenBlocked(false);
+                  });
                 } else {
                   setFullscreenBlocked(false);
                 }
@@ -1006,7 +1086,6 @@ const CbtStudentExamPage: React.FC = () => {
                   key={q.question_id}
                   type="button"
                   onClick={() => {
-                    void flushAnswerQueue();
                     setCurrentIdx(idx);
                     setShowMobileNav(false);
                   }}
