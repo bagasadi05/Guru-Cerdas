@@ -11,11 +11,14 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ClipboardCopy,
+  FileSpreadsheet,
   FileUp,
   Plus,
+  Printer,
   RefreshCw,
   Send,
   ShieldAlert,
+  StopCircle,
   Trash2,
   Unlock,
 } from 'lucide-react';
@@ -25,6 +28,7 @@ import {
   type CbtEssayAnswerRow,
   type CbtMonitoringRow,
   type CbtResultRow,
+  forceSubmitParticipant,
   generateExamToken,
   getExamMonitoring,
   getExamResults,
@@ -34,6 +38,7 @@ import {
   listExams,
   listQuestionBanks,
   listQuestionsByBank,
+  listStudentsForExamCards,
   resetStudentSession,
   softDeleteExam,
   softDeleteQuestion,
@@ -45,6 +50,7 @@ import {
   upsertQuestionWithOptions,
 } from '@/services/cbtService';
 import { parseDocxQuestions, toUpsertQuestionInput } from './cbtWordImporter';
+import { exportCbtResultsToExcel, printParticipantLoginCards } from './cbtExportUtils';
 import { schoolDate } from '@/utils/reminderDates';
 
 type TabKey = 'banks' | 'exams' | 'monitoring' | 'results';
@@ -72,6 +78,7 @@ const CbtDashboardPage: React.FC = () => {
   // Monitoring & results state
   const [selectedExamId, setSelectedExamId] = useState<string>('');
   const [monitoringRows, setMonitoringRows] = useState<CbtMonitoringRow[]>([]);
+  const [expandedCheatId, setExpandedCheatId] = useState<string | null>(null);
   const [resultRows, setResultRows] = useState<CbtResultRow[]>([]);
   const [essayRows, setEssayRows] = useState<CbtEssayAnswerRow[]>([]);
 
@@ -319,6 +326,57 @@ const CbtDashboardPage: React.FC = () => {
   const copyStudentLink = () => {
     const url = `${window.location.origin}/cbt/ujian`;
     copyText(url, `Link ujian siswa disalin: ${url}`);
+  };
+
+  const handlePrintCards = async (exam: CbtExam) => {
+    setLoading(true);
+    try {
+      const students = await listStudentsForExamCards(exam.target_class_ids);
+      if (students.length === 0) {
+        notify('error', 'Tidak ada siswa aktif pada kelas peserta ujian ini.');
+        return;
+      }
+      printParticipantLoginCards({
+        examTitle: exam.title,
+        subject: exam.subject,
+        examDate: exam.exam_date,
+        examToken: exam.token,
+        examUrl: `${window.location.origin}/cbt/ujian`,
+        students,
+      });
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyiapkan kartu peserta.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForceSubmit = async (row: CbtMonitoringRow) => {
+    if (!window.confirm(`Paksa kumpulkan ujian atas nama "${row.student_name}" sekarang?`)) return;
+    setLoading(true);
+    try {
+      await forceSubmitParticipant(row.id);
+      notify('success', `Ujian ${row.student_name} berhasil dipaksa kumpulkan.`);
+      await loadExamOperationalData(selectedExamId);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memaksa kumpulkan ujian.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleExportExcel = async () => {
+    const activeExam = exams.find((e) => e.id === selectedExamId);
+    if (!activeExam || resultRows.length === 0) return;
+    setLoading(true);
+    try {
+      await exportCbtResultsToExcel(activeExam.title, activeExam.subject, resultRows);
+      notify('success', 'Rekap hasil CBT (.xlsx) berhasil diunduh.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mengekspor Excel.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const activeExamCount = exams.filter((e) => e.status === 'Aktif').length;
@@ -963,7 +1021,16 @@ const CbtDashboardPage: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => void handlePrintCards(ex)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] py-2 rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/70 dark:bg-brand-950/40 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-xs font-semibold text-brand-700 dark:text-brand-300 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Cetak Kartu</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -1035,50 +1102,84 @@ const CbtDashboardPage: React.FC = () => {
                 Belum ada peserta pada ujian ini.
               </div>
             ) : (
-              monitoringRows.map((row) => (
-                <div key={row.id} className={`${CARD_CLASS} p-4 space-y-3`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
-                        {row.student_name}
+              monitoringRows.map((row) => {
+                const isExpanded = expandedCheatId === row.id;
+                return (
+                  <div key={row.id} className={`${CARD_CLASS} p-4 space-y-3`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                          {row.student_name}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          {row.student_nis && row.student_nis !== '-' ? `NIS ${row.student_nis} • ` : ''}
+                          {row.class_name}
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        NIS {row.student_nis} • {row.class_name}
+                      {row.cheat_count > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedCheatId(isExpanded ? null : row.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold shrink-0 cursor-pointer"
+                          title="Klik untuk melihat detail pelanggaran"
+                        >
+                          <ShieldAlert className="w-3.5 h-3.5" /> {row.cheat_count}x
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-xs font-semibold shrink-0">
+                          Aman
+                        </span>
+                      )}
+                    </div>
+                    {isExpanded && row.cheat_details.length > 0 && (
+                      <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900/60 space-y-1 text-xs">
+                        <div className="font-bold text-rose-700 dark:text-rose-300">Riwayat Pelanggaran:</div>
+                        {row.cheat_details.map((d, idx) => (
+                          <div key={`${row.id}-m-${idx}`} className="flex items-center justify-between gap-2 text-rose-800 dark:text-rose-200">
+                            <span className="font-mono text-[11px]">{d.violation_type}</span>
+                            <span className="text-[11px] opacity-80 shrink-0">
+                              {new Date(d.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Status: {row.status}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {row.status === 'IN_PROGRESS' && (
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() => void handleForceSubmit(row)}
+                            className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 text-rose-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                          >
+                            <StopCircle className="w-3.5 h-3.5" /> Paksa Kumpulkan
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void resetStudentSession(row.exam_id, row.student_id)
+                              .then(() => {
+                                notify('success', `Sesi login ${row.student_name} berhasil direset.`);
+                                return loadExamOperationalData(selectedExamId);
+                              })
+                              .catch((err) =>
+                                notify('error', err instanceof Error ? err.message : 'Gagal mereset sesi siswa.')
+                              )
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
+                        >
+                          <Unlock className="w-3.5 h-3.5" /> Reset Login
+                        </button>
                       </div>
                     </div>
-                    {row.cheat_count > 0 ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold shrink-0">
-                        <ShieldAlert className="w-3.5 h-3.5" /> {row.cheat_count}x
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-xs font-semibold shrink-0">
-                        Aman
-                      </span>
-                    )}
                   </div>
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      Status: {row.status}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void resetStudentSession(row.exam_id, row.student_id)
-                          .then(() => {
-                            notify('success', `Sesi login ${row.student_name} berhasil direset.`);
-                            return loadExamOperationalData(selectedExamId);
-                          })
-                          .catch((err) =>
-                            notify('error', err instanceof Error ? err.message : 'Gagal mereset sesi siswa.')
-                          )
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
-                    >
-                      <Unlock className="w-3.5 h-3.5" /> Reset Login
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
@@ -1090,48 +1191,99 @@ const CbtDashboardPage: React.FC = () => {
                   <th className="px-4 py-3.5">Siswa</th>
                   <th className="px-4 py-3.5">Kelas</th>
                   <th className="px-4 py-3.5">Status</th>
-                  <th className="px-4 py-3.5">Pelanggaran Tab</th>
+                  <th className="px-4 py-3.5">Pelanggaran</th>
                   <th className="px-4 py-3.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
-                {monitoringRows.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
-                    <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
-                      {row.student_name}{' '}
-                      <span className="text-xs font-normal text-slate-400">({row.student_nis})</span>
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{row.class_name}</td>
-                    <td className="px-4 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300">{row.status}</td>
-                    <td className="px-4 py-3.5">
-                      {row.cheat_count > 0 ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold">
-                          <ShieldAlert className="w-3.5 h-3.5" /> {row.cheat_count}x
-                        </span>
-                      ) : (
-                        <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Aman</span>
+                {monitoringRows.map((row) => {
+                  const isExpanded = expandedCheatId === row.id;
+                  return (
+                    <React.Fragment key={row.id}>
+                      <tr className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
+                        <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
+                          {row.student_name}
+                          {row.student_nis && row.student_nis !== '-' && (
+                            <span className="text-xs font-normal text-slate-400"> ({row.student_nis})</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{row.class_name}</td>
+                        <td className="px-4 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300">{row.status}</td>
+                        <td className="px-4 py-3.5">
+                          {row.cheat_count > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedCheatId(isExpanded ? null : row.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold transition cursor-pointer"
+                              title="Klik untuk melihat detail log kecurangan"
+                            >
+                              <ShieldAlert className="w-3.5 h-3.5" /> {row.cheat_count}x (Detail)
+                            </button>
+                          ) : (
+                            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Aman</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {row.status === 'IN_PROGRESS' && (
+                              <button
+                                type="button"
+                                disabled={loading}
+                                onClick={() => void handleForceSubmit(row)}
+                                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 text-rose-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                              >
+                                <StopCircle className="w-3.5 h-3.5" /> Paksa Kumpulkan
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void resetStudentSession(row.exam_id, row.student_id)
+                                  .then(() => {
+                                    notify('success', `Sesi login ${row.student_name} berhasil direset.`);
+                                    return loadExamOperationalData(selectedExamId);
+                                  })
+                                  .catch((err) =>
+                                    notify('error', err instanceof Error ? err.message : 'Gagal mereset sesi siswa.')
+                                  )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
+                            >
+                              <Unlock className="w-3.5 h-3.5" /> Reset Login
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {isExpanded && row.cheat_details.length > 0 && (
+                        <tr className="bg-rose-50/50 dark:bg-rose-950/20">
+                          <td colSpan={5} className="px-4 py-3">
+                            <div className="text-xs font-bold text-rose-700 dark:text-rose-300 mb-1.5">
+                              Detail Log Pelanggaran — {row.student_name}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {row.cheat_details.map((d, idx) => (
+                                <span
+                                  key={`${row.id}-d-${idx}`}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 text-[11px] font-medium text-rose-800 dark:text-rose-200"
+                                >
+                                  <span className="font-mono font-bold">{d.violation_type}</span>
+                                  <span className="text-slate-400">•</span>
+                                  <span>
+                                    {new Date(d.created_at).toLocaleTimeString('id-ID', {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                      second: '2-digit',
+                                    })}
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void resetStudentSession(row.exam_id, row.student_id)
-                            .then(() => {
-                              notify('success', `Sesi login ${row.student_name} berhasil direset.`);
-                              return loadExamOperationalData(selectedExamId);
-                            })
-                            .catch((err) =>
-                              notify('error', err instanceof Error ? err.message : 'Gagal mereset sesi siswa.')
-                            )
-                        }
-                        className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
-                      >
-                        <Unlock className="w-3.5 h-3.5" /> Reset Login
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                    </React.Fragment>
+                  );
+                })}
                 {monitoringRows.length === 0 && (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
@@ -1162,15 +1314,26 @@ const CbtDashboardPage: React.FC = () => {
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={handleSyncToAcademicRecords}
-              disabled={loading || resultRows.length === 0}
-              className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
-            >
-              <Send className="w-4 h-4 shrink-0" />
-              <span>Sinkronkan ke Nilai Akademik</span>
-            </button>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleExportExcel()}
+                disabled={loading || resultRows.length === 0}
+                className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/70 dark:bg-brand-950/40 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-700 dark:text-brand-300 text-sm font-semibold disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <span>Ekspor Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSyncToAcademicRecords}
+                disabled={loading || resultRows.length === 0}
+                className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
+              >
+                <Send className="w-4 h-4 shrink-0" />
+                <span>Sinkronkan ke Nilai Akademik</span>
+              </button>
+            </div>
           </div>
 
           {/* Mobile Result Cards */}

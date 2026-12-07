@@ -97,6 +97,7 @@ export interface CbtSanitizedQuestion {
   question_image_url: string;
   weight: number;
   options: CbtSanitizedOption[];
+  pair_choices?: string[];
 }
 
 export interface CbtBatchAnswerItem {

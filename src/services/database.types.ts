@@ -4341,6 +4341,10 @@ export type Database = {
         Args: { p_participant_id: string; p_session_token: string }
         Returns: Json
       }
+      cbt_teacher_force_submit_participant: {
+        Args: { p_participant_id: string }
+        Returns: Json
+      }
       cbt_teacher_grade_essay: {
         Args: { p_answer_id: string; p_score: number }
         Returns: Json

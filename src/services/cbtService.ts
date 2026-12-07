@@ -43,7 +43,16 @@ export interface CbtMonitoringRow {
   server_deadline: string;
   submitted_at: string | null;
   cheat_count: number;
+  cheat_details: Array<{ violation_type: string; created_at: string }>;
   has_active_session: boolean;
+}
+
+export interface CbtStudentCardRow {
+  id: string;
+  name: string;
+  nis: string | null;
+  access_code: string | null;
+  class_name: string;
 }
 
 export interface CbtResultRow extends CbtResult {
@@ -322,6 +331,16 @@ export async function upsertExamWithSnapshot(
 
   const examId = (savedExam as CbtExam).id;
 
+  // Guard: never rebuild frozen question snapshots if students have already started this exam
+  const { count: existingParticipants, error: partCntErr } = await db
+    .from('cbt_participants')
+    .select('id', { count: 'exact', head: true })
+    .eq('exam_id', examId);
+  if (partCntErr) throw partCntErr;
+  if ((existingParticipants ?? 0) > 0) {
+    return savedExam as CbtExam;
+  }
+
   // Rebuild frozen question snapshots so editing the bank later never breaks active exams
   const { error: clearErr } = await db.from('cbt_exam_questions').delete().eq('exam_id', examId);
   if (clearErr) throw clearErr;
@@ -390,7 +409,7 @@ export async function getExamMonitoring(examId: string): Promise<CbtMonitoringRo
       .select('id, exam_id, student_id, status, started_at, server_deadline, submitted_at, students(name, nis), classes(name)')
       .eq('exam_id', examId)
       .order('started_at', { ascending: false }),
-    db.from('cbt_cheat_logs').select('participant_id').eq('exam_id', examId),
+    db.from('cbt_cheat_logs').select('participant_id, violation_type, created_at').eq('exam_id', examId).order('created_at', { ascending: false }),
     db
       .from('cbt_student_sessions')
       .select('student_id, expires_at')
@@ -403,8 +422,12 @@ export async function getExamMonitoring(examId: string): Promise<CbtMonitoringRo
   if (sessRes.error) throw sessRes.error;
 
   const cheatCounts = new Map<string, number>();
-  for (const row of (cheatRes.data ?? []) as Array<{ participant_id: string }>) {
+  const cheatDetailsMap = new Map<string, Array<{ violation_type: string; created_at: string }>>();
+  for (const row of (cheatRes.data ?? []) as Array<{ participant_id: string; violation_type: string; created_at: string }>) {
     cheatCounts.set(row.participant_id, (cheatCounts.get(row.participant_id) ?? 0) + 1);
+    const list = cheatDetailsMap.get(row.participant_id) ?? [];
+    list.push({ violation_type: row.violation_type, created_at: row.created_at });
+    cheatDetailsMap.set(row.participant_id, list);
   }
 
   const activeStudents = new Set<string>(
@@ -428,6 +451,7 @@ export async function getExamMonitoring(examId: string): Promise<CbtMonitoringRo
       server_deadline: String(p.server_deadline),
       submitted_at: p.submitted_at ? String(p.submitted_at) : null,
       cheat_count: cheatCounts.get(pid) ?? 0,
+      cheat_details: cheatDetailsMap.get(pid) ?? [],
       has_active_session: activeStudents.has(sid),
     };
   });
@@ -440,6 +464,37 @@ export async function resetStudentSession(examId: string, studentId: string): Pr
     .eq('exam_id', examId)
     .eq('student_id', studentId);
   if (error) throw error;
+}
+
+export async function forceSubmitParticipant(participantId: string): Promise<CbtSubmitExamResponse> {
+  const { data, error } = await db.rpc('cbt_teacher_force_submit_participant', {
+    p_participant_id: participantId,
+  });
+  if (error) throw error;
+  return data as CbtSubmitExamResponse;
+}
+
+export async function listStudentsForExamCards(targetClassIds: string[]): Promise<CbtStudentCardRow[]> {
+  let query = db
+    .from('students')
+    .select('id, name, nis, access_code, classes(name)')
+    .is('deleted_at', null)
+    .order('name', { ascending: true });
+  if (targetClassIds.length > 0) {
+    query = query.in('class_id', targetClassIds);
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
+    const cls = (row.classes as { name?: string } | null) ?? {};
+    return {
+      id: String(row.id),
+      name: String(row.name ?? '-'),
+      nis: row.nis ? String(row.nis) : null,
+      access_code: row.access_code ? String(row.access_code) : null,
+      class_name: cls.name ?? '-',
+    };
+  });
 }
 
 export async function getExamResults(examId: string): Promise<CbtResultRow[]> {

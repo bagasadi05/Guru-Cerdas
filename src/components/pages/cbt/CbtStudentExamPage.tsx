@@ -15,6 +15,7 @@ import {
   Flag,
   Grid2X2,
   LogIn,
+  Maximize2,
   Send,
   ShieldCheck,
   Wifi,
@@ -102,6 +103,9 @@ const CbtStudentExamPage: React.FC = () => {
   const [answers, setAnswers] = useState<Record<string, { answer: unknown; is_doubt: boolean }>>({});
   const [remainingSec, setRemainingSec] = useState(0);
   const [cheatCount, setCheatCount] = useState(0);
+  const [cheatWarningBanner, setCheatWarningBanner] = useState<string>('');
+  const [fullscreenBlocked, setFullscreenBlocked] = useState<boolean>(false);
+  const initialViewportRef = useRef<{ w: number; h: number } | null>(null);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'pending'>('idle');
   const [submittedResult, setSubmittedResult] = useState<CbtSubmitExamResponse | null>(null);
@@ -233,15 +237,28 @@ const CbtStudentExamPage: React.FC = () => {
     const token = session.session_token;
     const pid = session.participant_id;
 
+    const maxLimit = session.exam?.max_cheat_violations ?? 0;
+    initialViewportRef.current = { w: window.innerWidth, h: window.innerHeight };
+
     const triggerCheat = (reason: string) => {
       const now = Date.now();
       if (now - lastCheatTsRef.current < 1500) return;
       lastCheatTsRef.current = now;
       void studentRecordCheat(token, pid, reason)
         .then((res) => {
-          if (typeof res.cheat_count === 'number') setCheatCount(res.cheat_count);
+          setCheatCount((prev) => {
+            const nextCnt = typeof res.cheat_count === 'number' ? res.cheat_count : prev + 1;
+            setCheatWarningBanner(
+              `Peringatan Pelanggaran #${nextCnt}${maxLimit > 0 ? '/' + maxLimit : ''}: Terdeteksi ${reason.replace(/_/g, ' ')}. Aktivitas ini dicatat ke pengawas.`
+            );
+            return nextCnt;
+          });
           if (res.force_submitted) {
             safeRemoveStorage(`${QUEUE_KEY_PREFIX}${pid}`);
+            setFullscreenBlocked(false);
+            if (document.fullscreenElement && document.exitFullscreen) {
+              void document.exitFullscreen().catch(() => undefined);
+            }
             setSubmittedResult(
               res.submit_result ?? {
                 success: true,
@@ -258,12 +275,64 @@ const CbtStudentExamPage: React.FC = () => {
       if (document.hidden) triggerCheat('PINDAH_TAB_ATAU_MINIMIZE');
     };
     const onBlur = () => triggerCheat('KELUAR_JENDELA_UJIAN');
+    const onFullscreenChange = () => {
+      if (document.fullscreenEnabled && !document.fullscreenElement) {
+        setFullscreenBlocked(true);
+        triggerCheat('KELUAR_FULLSCREEN');
+      } else {
+        setFullscreenBlocked(false);
+      }
+    };
+    const onResize = () => {
+      const init = initialViewportRef.current;
+      if (!init) return;
+      const wDrop = (init.w - window.innerWidth) / Math.max(1, init.w);
+      const hDrop = (init.h - window.innerHeight) / Math.max(1, init.h);
+      if (wDrop > 0.25 || hDrop > 0.25) {
+        triggerCheat('SPLIT_SCREEN_RESIZE');
+      }
+    };
+    const onContextMenu = (ev: MouseEvent) => ev.preventDefault();
+    const onCopyCut = (ev: ClipboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
+      ev.preventDefault();
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const k = ev.key.toLowerCase();
+      const ctrl = ev.ctrlKey || ev.metaKey;
+      if (
+        ev.key === 'F12' ||
+        (ctrl && ev.shiftKey && ['i', 'j', 'c'].includes(k)) ||
+        (ctrl && ['u', 'p', 's'].includes(k))
+      ) {
+        ev.preventDefault();
+      }
+    };
+    const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+      ev.preventDefault();
+      ev.returnValue = '';
+    };
 
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('blur', onBlur);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    window.addEventListener('resize', onResize);
+    document.addEventListener('contextmenu', onContextMenu);
+    document.addEventListener('copy', onCopyCut);
+    document.addEventListener('cut', onCopyCut);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('blur', onBlur);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('contextmenu', onContextMenu);
+      document.removeEventListener('copy', onCopyCut);
+      document.removeEventListener('cut', onCopyCut);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [session]);
 
@@ -309,6 +378,13 @@ const CbtStudentExamPage: React.FC = () => {
       setCheatCount(res.cheat_count ?? 0);
       setCurrentIdx(0);
       setShowMobileNav(false);
+      setCheatWarningBanner('');
+      setFullscreenBlocked(false);
+      if (document.fullscreenEnabled && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+        void document.documentElement.requestFullscreen().catch(() => {
+          setFullscreenBlocked(true);
+        });
+      }
       setSession(res);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal terhubung ke server.');
@@ -544,6 +620,56 @@ const CbtStudentExamPage: React.FC = () => {
         </div>
       </header>
 
+      {fullscreenBlocked && (
+        <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-rose-300 dark:border-rose-800 p-6 text-center space-y-4 shadow-2xl">
+            <AlertTriangle className="w-12 h-12 text-rose-600 mx-auto" />
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              Mode Layar Penuh (Fullscreen) Wajib Aktif
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Anda keluar dari mode layar penuh. Soal disembunyikan sementara dan pelanggaran ini telah dicatat. Klik tombol di bawah untuk kembali ke ujian.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (document.documentElement.requestFullscreen) {
+                  void document.documentElement.requestFullscreen().then(() => {
+                    setFullscreenBlocked(false);
+                  }).catch(() => undefined);
+                } else {
+                  setFullscreenBlocked(false);
+                }
+              }}
+              className="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Maximize2 className="w-4 h-4" /> Masuk Fullscreen & Lanjutkan Ujian
+            </button>
+          </div>
+        </div>
+      )}
+
+      {cheatWarningBanner && (
+        <div className="max-w-6xl w-full mx-auto px-3 sm:px-5 pt-3">
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 text-xs sm:text-sm font-medium border border-amber-300 dark:border-amber-800 flex items-center justify-between gap-3"
+          >
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              {cheatWarningBanner}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCheatWarningBanner('')}
+              className="text-xs underline shrink-0 cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
       {errorMsg && (
         <div
           role="alert"
@@ -610,7 +736,7 @@ const CbtStudentExamPage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="text-base sm:text-[17px] leading-relaxed text-slate-900 dark:text-slate-100 whitespace-pre-line">
+              <div className="text-base sm:text-[17px] leading-relaxed text-slate-900 dark:text-slate-100 whitespace-pre-line select-none">
                 {currentQ.question_text}
               </div>
 
@@ -647,8 +773,15 @@ const CbtStudentExamPage: React.FC = () => {
                         >
                           {opt.option_label}
                         </span>
-                        <span className="text-sm sm:text-base leading-relaxed pt-0.5">
-                          {opt.option_text}
+                        <span className="text-sm sm:text-base leading-relaxed pt-0.5 select-none space-y-2">
+                          <span>{opt.option_text}</span>
+                          {opt.option_image_url && (
+                            <img
+                              src={opt.option_image_url}
+                              alt={`Lampiran opsi ${opt.option_label}`}
+                              className="max-h-44 rounded-lg border border-slate-200 dark:border-slate-700 object-contain mt-1"
+                            />
+                          )}
                         </span>
                       </button>
                     );
@@ -689,8 +822,15 @@ const CbtStudentExamPage: React.FC = () => {
                         >
                           {checked ? '✓' : opt.option_label}
                         </span>
-                        <span className="text-sm sm:text-base leading-relaxed pt-0.5">
-                          {opt.option_text}
+                        <span className="text-sm sm:text-base leading-relaxed pt-0.5 select-none space-y-2">
+                          <span>{opt.option_text}</span>
+                          {opt.option_image_url && (
+                            <img
+                              src={opt.option_image_url}
+                              alt={`Lampiran opsi ${opt.option_label}`}
+                              className="max-h-44 rounded-lg border border-slate-200 dark:border-slate-700 object-contain mt-1"
+                            />
+                          )}
                         </span>
                       </button>
                     );
@@ -750,9 +890,10 @@ const CbtStudentExamPage: React.FC = () => {
               {currentQ.question_type === 'MENJODOHKAN' && (
                 <div className="space-y-2.5">
                   {(() => {
-                    const pairChoices = Array.from(
-                      new Set(currentQ.options.map((o) => o.pair_text).filter(Boolean))
-                    );
+                    const pairChoices =
+                      currentQ.pair_choices && currentQ.pair_choices.length > 0
+                        ? currentQ.pair_choices
+                        : Array.from(new Set(currentQ.options.map((o) => o.pair_text).filter(Boolean)));
                     const ansMap =
                       curAns?.answer && typeof curAns.answer === 'object' && !Array.isArray(curAns.answer)
                         ? (curAns.answer as Record<string, string>)
