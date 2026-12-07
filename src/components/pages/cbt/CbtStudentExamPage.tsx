@@ -401,7 +401,7 @@ const CbtStudentExamPage: React.FC = () => {
               Portal Ujian CBT
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              MI Al Irsyad Kota Madiun • Masuk dengan NIS, Kode Akses, dan Token Ujian
+              MI Al Irsyad Kota Madiun • Masuk dengan Nama Siswa, Kode Akses, dan Token Ujian
             </p>
           </div>
 
@@ -417,13 +417,12 @@ const CbtStudentExamPage: React.FC = () => {
           <div className="space-y-3.5">
             <div>
               <label htmlFor="cbt-nis" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                NIS Siswa
+                Nama Siswa
               </label>
               <input
                 id="cbt-nis"
                 type="text"
-                inputMode="numeric"
-                placeholder="Masukkan NIS"
+                placeholder="Ketik nama lengkap atau panggilan"
                 value={nis}
                 onChange={(e) => setNis(e.target.value)}
                 required
@@ -436,13 +435,18 @@ const CbtStudentExamPage: React.FC = () => {
               </label>
               <input
                 id="cbt-access-code"
-                type="password"
-                placeholder="Masukkan Kode Akses"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Kode 6 karakter dari Wali Kelas"
                 value={accessCode}
-                onChange={(e) => setAccessCode(e.target.value)}
+                onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
                 required
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 font-mono font-semibold uppercase tracking-widest focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
               />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Sama dengan kode akses Portal Siswa (dibuat guru di menu Data Siswa).
+              </p>
             </div>
             <div>
               <label htmlFor="cbt-token" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -500,7 +504,8 @@ const CbtStudentExamPage: React.FC = () => {
               {session.exam?.title}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {session.student?.name} ({session.student?.nis}) • Terjawab {answeredCount}/{questions.length}
+              {session.student?.name}
+              {session.student?.nis ? ` (${session.student.nis})` : ''} • Terjawab {answeredCount}/{questions.length}
             </div>
           </div>
 

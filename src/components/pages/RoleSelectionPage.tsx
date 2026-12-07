@@ -103,7 +103,7 @@ const RoleSelectionPage: React.FC = () => {
                                         </div>
                                     </div>
                                     <h2 className="form-title text-lg sm:text-xl mb-1.5 sm:mb-2">Ujian Online (CBT)</h2>
-                                    <p className="form-subtitle text-xs sm:text-sm !mb-5 sm:!mb-6">Masuk ruang ujian siswa menggunakan NIS, kode akses, dan token ujian.</p>
+                                    <p className="form-subtitle text-xs sm:text-sm !mb-5 sm:!mb-6">Masuk ruang ujian siswa menggunakan nama siswa, kode akses, dan token ujian.</p>
                                 </div>
                                 <Link to="/cbt/ujian" className="form-btn min-h-[44px] flex items-center justify-center font-semibold rounded-xl active:scale-95 transition-all duration-150 cursor-pointer">
                                     Masuk Ujian CBT
