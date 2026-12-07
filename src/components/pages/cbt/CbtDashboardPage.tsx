@@ -1,7 +1,6 @@
 /**
- * Teacher CBT Management Dashboard for Guru-Cerdas (Fase 2)
- * Place at: src/components/pages/cbt/CbtDashboardPage.tsx
- * Route   : /cbt (inside <PrivateRoutes /> in src/App.tsx)
+ * Teacher CBT Management Dashboard for Guru-Cerdas
+ * Route: /cbt (inside <PrivateRoutes /> in src/App.tsx)
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -10,6 +9,7 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  ClipboardCheck,
   ClipboardCopy,
   FileUp,
   Plus,
@@ -48,6 +48,15 @@ import { parseDocxQuestions, toUpsertQuestionInput } from './cbtWordImporter';
 import { schoolDate } from '@/utils/reminderDates';
 
 type TabKey = 'banks' | 'exams' | 'monitoring' | 'results';
+
+const INPUT_CLASS =
+  'w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition';
+
+const LABEL_CLASS =
+  'block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5';
+
+const CARD_CLASS =
+  'rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 shadow-sm';
 
 const CbtDashboardPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabKey>('banks');
@@ -300,38 +309,110 @@ const CbtDashboardPage: React.FC = () => {
     }
   };
 
-  const copyStudentLink = () => {
-    const url = `${window.location.origin}/cbt/ujian`;
+  const copyText = (text: string, successMessage: string) => {
     void navigator.clipboard
-      .writeText(url)
-      .then(() => notify('success', `Link ujian siswa disalin: ${url}`))
-      .catch(() => notify('error', `Gagal menyalin otomatis. Salin manual: ${url}`));
+      .writeText(text)
+      .then(() => notify('success', successMessage))
+      .catch(() => notify('error', `Gagal menyalin otomatis. Salin manual: ${text}`));
   };
 
+  const copyStudentLink = () => {
+    const url = `${window.location.origin}/cbt/ujian`;
+    copyText(url, `Link ujian siswa disalin: ${url}`);
+  };
+
+  const activeExamCount = exams.filter((e) => e.status === 'Aktif').length;
+  const selectedBank = banks.find((b) => b.id === selectedBankId);
+
   return (
-    <div className="w-full max-w-7xl mx-auto p-4 md:p-6 pb-24 lg:pb-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            CBT Ujian Online
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Kelola bank soal, jadwal ujian serentak, monitoring anti-curang, dan sinkronisasi nilai.
-          </p>
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 md:px-6 py-4 md:py-6 pb-24 lg:pb-8 space-y-5 sm:space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white flex items-center justify-center shadow-lg shadow-brand-600/20 shrink-0">
+            <ClipboardCheck className="w-6 h-6" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-serif text-slate-900 dark:text-white leading-tight">
+              CBT Ujian Online
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+              Kelola bank soal, jadwal ujian serentak, monitoring anti-curang, dan sinkronisasi nilai akademik.
+            </p>
+          </div>
         </div>
         <button
           type="button"
           onClick={copyStudentLink}
-          className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium shadow-sm w-full sm:w-auto"
+          className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-md shadow-brand-600/20 active:scale-[0.98] transition-all w-full md:w-auto shrink-0 cursor-pointer"
         >
           <ClipboardCopy className="w-4 h-4 shrink-0" />
-          Salin Link Ujian Siswa (/cbt/ujian)
+          <span>Salin Link Ujian Siswa</span>
         </button>
       </div>
 
+      {/* Compact KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className={`${CARD_CLASS} p-3.5 sm:p-4 flex items-center gap-3`}>
+          <div className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+            <BookOpen className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
+              Bank Soal
+            </div>
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-tight">
+              {banks.length}
+            </div>
+          </div>
+        </div>
+        <div className={`${CARD_CLASS} p-3.5 sm:p-4 flex items-center gap-3`}>
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
+              Ujian Aktif
+            </div>
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-tight">
+              {activeExamCount}
+            </div>
+          </div>
+        </div>
+        <div className={`${CARD_CLASS} p-3.5 sm:p-4 flex items-center gap-3`}>
+          <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <CalendarClock className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
+              Total Jadwal
+            </div>
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-tight">
+              {exams.length}
+            </div>
+          </div>
+        </div>
+        <div className={`${CARD_CLASS} p-3.5 sm:p-4 flex items-center gap-3`}>
+          <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+            <Activity className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
+              Soal Bank Aktif
+            </div>
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-tight">
+              {questions.length}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Feedback Banner */}
       {feedback && (
         <div
-          className={`p-3 rounded-xl text-sm font-medium border ${
+          role="status"
+          aria-live="polite"
+          className={`px-4 py-3 rounded-xl text-sm font-medium border shadow-sm ${
             feedback.type === 'success'
               ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-800'
               : 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/40 dark:text-rose-200 dark:border-rose-800'
@@ -341,14 +422,14 @@ const CbtDashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+      {/* Segmented Navigation Tabs */}
+      <div className="grid grid-cols-2 sm:inline-flex gap-1.5 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-full sm:w-auto">
         {(
           [
             { id: 'banks', label: 'Bank Soal', icon: BookOpen },
             { id: 'exams', label: 'Jadwal Ujian', icon: CalendarClock },
             { id: 'monitoring', label: 'Monitoring Live', icon: Activity },
-            { id: 'results', label: 'Hasil & Sinkron Nilai', icon: CheckCircle2 },
+            { id: 'results', label: 'Hasil & Nilai', icon: CheckCircle2 },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -358,14 +439,14 @@ const CbtDashboardPage: React.FC = () => {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition ${
+              className={`inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 min-h-[44px] py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                 active
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-brand-600 text-white shadow-sm shadow-brand-600/20'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
               }`}
             >
-              <Icon className="w-4 h-4" />
-              {tab.label}
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{tab.label}</span>
             </button>
           );
         })}
@@ -373,204 +454,296 @@ const CbtDashboardPage: React.FC = () => {
 
       {/* TAB 1: BANK SOAL */}
       {activeTab === 'banks' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="space-y-4">
-            <form
-              onSubmit={handleCreateBank}
-              className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
-            >
-              <h2 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                <Plus className="w-4 h-4" /> Buat Bank Soal
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+          <div className="lg:col-span-4 space-y-4">
+            <form onSubmit={handleCreateBank} className={`${CARD_CLASS} p-4 sm:p-5 space-y-3.5`}>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Plus className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+                Buat Bank Soal
               </h2>
-              <input
-                type="text"
-                placeholder="Judul Bank Soal (mis. SAS Seni Budaya)"
-                value={bankTitle}
-                onChange={(e) => setBankTitle(e.target.value)}
-                required
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-              />
-              <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="cbt-bank-title" className={LABEL_CLASS}>
+                  Judul Bank Soal
+                </label>
                 <input
+                  id="cbt-bank-title"
                   type="text"
-                  placeholder="Mata Pelajaran"
-                  value={bankSubject}
-                  onChange={(e) => setBankSubject(e.target.value)}
+                  placeholder="Contoh: SAS Ganjil Matematika"
+                  value={bankTitle}
+                  onChange={(e) => setBankTitle(e.target.value)}
                   required
-                  className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
+                  className={INPUT_CLASS}
                 />
-                <input
-                  type="text"
-                  placeholder="Kelas (mis. 6)"
-                  value={bankGrade}
-                  onChange={(e) => setBankGrade(e.target.value)}
-                  className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="cbt-bank-subject" className={LABEL_CLASS}>
+                    Mata Pelajaran
+                  </label>
+                  <input
+                    id="cbt-bank-subject"
+                    type="text"
+                    placeholder="Contoh: Matematika"
+                    value={bankSubject}
+                    onChange={(e) => setBankSubject(e.target.value)}
+                    required
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cbt-bank-grade" className={LABEL_CLASS}>
+                    Kelas (Opsional)
+                  </label>
+                  <input
+                    id="cbt-bank-grade"
+                    type="text"
+                    placeholder="Contoh: 6"
+                    value={bankGrade}
+                    onChange={(e) => setBankGrade(e.target.value)}
+                    className={INPUT_CLASS}
+                  />
+                </div>
               </div>
               <button
                 type="submit"
-                className="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm shadow-brand-600/20 active:scale-[0.98] transition-all cursor-pointer"
               >
                 Simpan Bank Soal
               </button>
             </form>
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Daftar Bank Soal ({banks.length})
-              </h3>
-              {banks.map((b) => (
-                <div
-                  key={b.id}
-                  onClick={() => setSelectedBankId(b.id)}
-                  className={`p-3 rounded-xl border cursor-pointer flex items-center justify-between ${
-                    selectedBankId === b.id
-                      ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30'
-                      : 'border-slate-200 dark:border-slate-800'
-                  }`}
-                >
-                  <div>
-                    <div className="font-medium text-sm text-slate-900 dark:text-white">{b.title}</div>
-                    <div className="text-xs text-slate-500">
-                      {b.subject} {b.grade_level ? `• Kelas ${b.grade_level}` : ''}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      if (window.confirm(`Hapus bank soal "${b.title}"?`)) {
-                        void softDeleteQuestionBank(b.id)
-                          .then(loadCoreData)
-                          .catch((err) =>
-                            notify('error', err instanceof Error ? err.message : 'Gagal menghapus bank soal.')
-                          );
-                      }
-                    }}
-                    className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
-                    title="Hapus Bank Soal"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+            <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-3`}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Daftar Bank Soal ({banks.length})
+                </h3>
+              </div>
+              {banks.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
+                  Belum ada bank soal. Buat bank soal pertama Anda di atas.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {banks.map((b) => {
+                    const isSelected = selectedBankId === b.id;
+                    return (
+                      <div
+                        key={b.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedBankId(b.id)}
+                        onKeyDown={(ev) => {
+                          if (ev.key === 'Enter' || ev.key === ' ') {
+                            ev.preventDefault();
+                            setSelectedBankId(b.id);
+                          }
+                        }}
+                        className={`p-3.5 rounded-xl border cursor-pointer flex items-center justify-between gap-2 transition-all ${
+                          isSelected
+                            ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-950/35 ring-1 ring-brand-500/30'
+                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                            {b.title}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                            {b.subject}
+                            {b.grade_level ? ` • Kelas ${b.grade_level}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Hapus bank soal ${b.title}`}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            if (window.confirm(`Hapus bank soal "${b.title}"?`)) {
+                              void softDeleteQuestionBank(b.id)
+                                .then(loadCoreData)
+                                .catch((err) =>
+                                  notify('error', err instanceof Error ? err.message : 'Gagal menghapus bank soal.')
+                                );
+                            }
+                          }}
+                          className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg shrink-0 transition-colors cursor-pointer"
+                          title="Hapus Bank Soal"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
+              )}
             </div>
           </div>
 
-          <div className="lg:col-span-2 space-y-4">
+          <div className="lg:col-span-8 space-y-4">
             {selectedBankId ? (
               <>
-                <form
-                  onSubmit={handleCreateQuestion}
-                  className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="font-semibold text-slate-900 dark:text-white">Tambah Butir Soal</h2>
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium cursor-pointer">
-                      <FileUp className="w-3.5 h-3.5" />
-                      Impor Word (.docx)
+                <form onSubmit={handleCreateQuestion} className={`${CARD_CLASS} p-4 sm:p-5 space-y-4`}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                        Tambah Butir Soal
+                      </h2>
+                      {selectedBank && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          Bank aktif: <span className="font-semibold text-brand-600 dark:text-brand-400">{selectedBank.title}</span>
+                        </p>
+                      )}
+                    </div>
+                    <label className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[42px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm cursor-pointer active:scale-[0.98] transition-all">
+                      <FileUp className="w-4 h-4 shrink-0" />
+                      <span>Impor Word (.docx)</span>
                       <input type="file" accept=".docx" onChange={handleImportWord} className="hidden" />
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    <select
-                      value={qType}
-                      onChange={(e) => setQType(e.target.value as CbtQuestionType)}
-                      className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-                    >
-                      <option value="PG">Pilihan Ganda (PG)</option>
-                      <option value="PGK">PG Kompleks (PGK)</option>
-                      <option value="ESSAY">Essay (Koreksi Manual)</option>
-                    </select>
-                    <input
-                      type="number"
-                      min={1}
-                      step={0.5}
-                      value={qWeight}
-                      onChange={(e) => setQWeight(Number(e.target.value))}
-                      placeholder="Bobot"
-                      className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-                    />
-                    <input
-                      type="text"
-                      value={qKey}
-                      onChange={(e) => setQKey(e.target.value)}
-                      placeholder={qType === 'PGK' ? 'Kunci (A,C)' : 'Kunci (A)'}
-                      disabled={qType === 'ESSAY'}
-                      className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm disabled:opacity-50"
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="cbt-q-type" className={LABEL_CLASS}>
+                        Jenis Soal
+                      </label>
+                      <select
+                        id="cbt-q-type"
+                        value={qType}
+                        onChange={(e) => setQType(e.target.value as CbtQuestionType)}
+                        className={INPUT_CLASS}
+                      >
+                        <option value="PG">Pilihan Ganda (PG)</option>
+                        <option value="PGK">PG Kompleks (PGK)</option>
+                        <option value="ESSAY">Essay (Koreksi Manual)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="cbt-q-weight" className={LABEL_CLASS}>
+                        Bobot Nilai
+                      </label>
+                      <input
+                        id="cbt-q-weight"
+                        type="number"
+                        min={1}
+                        step={0.5}
+                        value={qWeight}
+                        onChange={(e) => setQWeight(Number(e.target.value))}
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="cbt-q-key" className={LABEL_CLASS}>
+                        {qType === 'PGK' ? 'Kunci (pisahkan koma)' : 'Kunci Jawaban'}
+                      </label>
+                      <input
+                        id="cbt-q-key"
+                        type="text"
+                        value={qKey}
+                        onChange={(e) => setQKey(e.target.value)}
+                        placeholder={qType === 'PGK' ? 'Contoh: A, C' : 'Contoh: A'}
+                        disabled={qType === 'ESSAY'}
+                        className={`${INPUT_CLASS} disabled:opacity-50`}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="cbt-q-text" className={LABEL_CLASS}>
+                      Pertanyaan
+                    </label>
+                    <textarea
+                      id="cbt-q-text"
+                      rows={3}
+                      placeholder="Tulis teks soal di sini..."
+                      value={qText}
+                      onChange={(e) => setQText(e.target.value)}
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
                     />
                   </div>
 
-                  <textarea
-                    rows={3}
-                    placeholder="Tulis teks soal di sini..."
-                    value={qText}
-                    onChange={(e) => setQText(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-                  />
-
                   {qType !== 'ESSAY' && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input type="text" placeholder="Opsi A" value={optA} onChange={(e) => setOptA(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm" />
-                      <input type="text" placeholder="Opsi B" value={optB} onChange={(e) => setOptB(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm" />
-                      <input type="text" placeholder="Opsi C" value={optC} onChange={(e) => setOptC(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm" />
-                      <input type="text" placeholder="Opsi D" value={optD} onChange={(e) => setOptD(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input type="text" aria-label="Opsi A" placeholder="Opsi A" value={optA} onChange={(e) => setOptA(e.target.value)} className={INPUT_CLASS} />
+                      <input type="text" aria-label="Opsi B" placeholder="Opsi B" value={optB} onChange={(e) => setOptB(e.target.value)} className={INPUT_CLASS} />
+                      <input type="text" aria-label="Opsi C" placeholder="Opsi C" value={optC} onChange={(e) => setOptC(e.target.value)} className={INPUT_CLASS} />
+                      <input type="text" aria-label="Opsi D" placeholder="Opsi D" value={optD} onChange={(e) => setOptD(e.target.value)} className={INPUT_CLASS} />
                     </div>
                   )}
 
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
-                  >
-                    Simpan Soal
-                  </button>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      className="w-full sm:w-auto px-5 min-h-[44px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm shadow-brand-600/20 active:scale-[0.98] transition-all cursor-pointer"
+                    >
+                      Simpan Soal
+                    </button>
+                  </div>
                 </form>
 
-                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-                  <h3 className="font-semibold text-sm text-slate-900 dark:text-white">
+                <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-3`}>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                     Daftar Soal ({questions.length})
                   </h3>
-                  {questions.map((q, idx) => (
-                    <div
-                      key={q.id}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3"
-                    >
-                      <div className="space-y-1 text-sm">
-                        <div className="font-medium text-slate-900 dark:text-white">
-                          {idx + 1}. [{q.question_type}] {q.question_text}
-                        </div>
-                        {q.options && q.options.length > 0 && (
-                          <div className="text-xs text-slate-500 flex flex-wrap gap-3">
-                            {q.options.map((o) => (
-                              <span key={o.id} className={o.is_correct ? 'font-bold text-emerald-600' : ''}>
-                                {o.option_label}. {o.option_text}
+                  {questions.length === 0 ? (
+                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
+                      Belum ada butir soal di bank ini. Tambahkan manual atau impor dari file Word (`.docx`).
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {questions.map((q, idx) => (
+                        <div
+                          key={q.id}
+                          className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-start justify-between gap-3"
+                        >
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 text-[11px] font-bold">
+                                #{idx + 1} • {q.question_type}
                               </span>
-                            ))}
+                              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                Bobot {q.weight}
+                              </span>
+                            </div>
+                            <div className="text-sm font-medium text-slate-900 dark:text-white leading-relaxed whitespace-pre-line">
+                              {q.question_text}
+                            </div>
+                            {q.options && q.options.length > 0 && (
+                              <div className="text-xs text-slate-600 dark:text-slate-400 flex flex-wrap gap-x-4 gap-y-1 pt-0.5">
+                                {q.options.map((o) => (
+                                  <span
+                                    key={o.id}
+                                    className={o.is_correct ? 'font-bold text-emerald-600 dark:text-emerald-400' : ''}
+                                  >
+                                    {o.option_label}. {o.option_text}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void softDeleteQuestion(q.id)
-                            .then(() => listQuestionsByBank(selectedBankId).then(setQuestions))
-                            .catch((err) =>
-                              notify('error', err instanceof Error ? err.message : 'Gagal menghapus soal.')
-                            );
-                        }}
-                        className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg shrink-0"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                          <button
+                            type="button"
+                            aria-label={`Hapus soal nomor ${idx + 1}`}
+                            onClick={() => {
+                              void softDeleteQuestion(q.id)
+                                .then(() => listQuestionsByBank(selectedBankId).then(setQuestions))
+                                .catch((err) =>
+                                  notify('error', err instanceof Error ? err.message : 'Gagal menghapus soal.')
+                                );
+                            }}
+                            className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg shrink-0 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </div>
               </>
             ) : (
-              <div className="p-8 text-center text-sm text-slate-500 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700">
-                Buat atau pilih Bank Soal di sebelah kiri terlebih dahulu.
+              <div className="p-8 sm:p-10 text-center text-sm text-slate-500 dark:text-slate-400 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/50">
+                Buat atau pilih Bank Soal di sebelah kiri terlebih dahulu untuk mulai menambah soal.
               </div>
             )}
           </div>
@@ -579,39 +752,50 @@ const CbtDashboardPage: React.FC = () => {
 
       {/* TAB 2: JADWAL UJIAN */}
       {activeTab === 'exams' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <form
-            onSubmit={handleCreateExam}
-            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
-          >
-            <h2 className="font-semibold text-slate-900 dark:text-white">Buat Jadwal Ujian Baru</h2>
-            <input
-              type="text"
-              placeholder="Judul Ujian (mis. SAS Ganjil Matematika)"
-              value={examTitle}
-              onChange={(e) => setExamTitle(e.target.value)}
-              required
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-            />
-            <select
-              value={examBankId}
-              onChange={(e) => setExamBankId(e.target.value)}
-              required
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-            >
-              <option value="">-- Pilih Bank Soal --</option>
-              {banks.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.title} ({b.subject})
-                </option>
-              ))}
-            </select>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+          <form onSubmit={handleCreateExam} className={`lg:col-span-4 ${CARD_CLASS} p-4 sm:p-5 space-y-3.5 h-fit`}>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              Buat Jadwal Ujian Baru
+            </h2>
+            <div>
+              <label htmlFor="cbt-exam-title" className={LABEL_CLASS}>
+                Judul Ujian
+              </label>
+              <input
+                id="cbt-exam-title"
+                type="text"
+                placeholder="Contoh: SAS Ganjil Matematika"
+                value={examTitle}
+                onChange={(e) => setExamTitle(e.target.value)}
+                required
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div>
+              <label htmlFor="cbt-exam-bank" className={LABEL_CLASS}>
+                Bank Soal Sumber
+              </label>
+              <select
+                id="cbt-exam-bank"
+                value={examBankId}
+                onChange={(e) => setExamBankId(e.target.value)}
+                required
+                className={INPUT_CLASS}
+              >
+                <option value="">-- Pilih Bank Soal --</option>
+                {banks.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title} ({b.subject})
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <div>
-              <div className="text-xs font-medium text-slate-500 mb-1">
-                Kelas Peserta (kosongkan = semua kelas)
+              <div className={LABEL_CLASS}>
+                Kelas Peserta <span className="font-normal text-slate-400">(kosongkan = semua kelas)</span>
               </div>
-              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-1">
                 {classes.map((c) => {
                   const checked = examClassIds.includes(c.id);
                   return (
@@ -623,10 +807,10 @@ const CbtDashboardPage: React.FC = () => {
                           checked ? prev.filter((id) => id !== c.id) : [...prev, c.id]
                         )
                       }
-                      className={`px-2.5 py-1 rounded-lg text-xs border ${
+                      className={`px-3 min-h-[36px] py-1 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                         checked
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       {c.name}
@@ -636,96 +820,183 @@ const CbtDashboardPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input type="date" value={examDate} onChange={(e) => setExamDate(e.target.value)} required className="px-2.5 min-h-[42px] py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs" />
-              <div className="grid grid-cols-2 sm:contents gap-2">
-                <input type="time" value={examStart} onChange={(e) => setExamStart(e.target.value)} required className="px-2.5 min-h-[42px] py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs" />
-                <input type="time" value={examEnd} onChange={(e) => setExamEnd(e.target.value)} required className="px-2.5 min-h-[42px] py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs" />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label htmlFor="cbt-exam-date" className={LABEL_CLASS}>
+                  Tanggal
+                </label>
+                <input
+                  id="cbt-exam-date"
+                  type="date"
+                  value={examDate}
+                  onChange={(e) => setExamDate(e.target.value)}
+                  required
+                  className="w-full px-2.5 min-h-[44px] py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                />
+              </div>
+              <div className="grid grid-cols-2 sm:contents gap-2.5">
+                <div>
+                  <label htmlFor="cbt-exam-start" className={LABEL_CLASS}>
+                    Mulai
+                  </label>
+                  <input
+                    id="cbt-exam-start"
+                    type="time"
+                    value={examStart}
+                    onChange={(e) => setExamStart(e.target.value)}
+                    required
+                    className="w-full px-2.5 min-h-[44px] py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cbt-exam-end" className={LABEL_CLASS}>
+                    Selesai
+                  </label>
+                  <input
+                    id="cbt-exam-end"
+                    type="time"
+                    value={examEnd}
+                    onChange={(e) => setExamEnd(e.target.value)}
+                    required
+                    className="w-full px-2.5 min-h-[44px] py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="text-[11px] text-slate-500">Durasi (mnt)</label>
-                <input type="number" min={5} value={examDuration} onChange={(e) => setExamDuration(Number(e.target.value))} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm" />
+                <label htmlFor="cbt-exam-duration" className={LABEL_CLASS}>
+                  Durasi (mnt)
+                </label>
+                <input
+                  id="cbt-exam-duration"
+                  type="number"
+                  min={5}
+                  value={examDuration}
+                  onChange={(e) => setExamDuration(Number(e.target.value))}
+                  className={INPUT_CLASS}
+                />
               </div>
               <div>
-                <label className="text-[11px] text-slate-500">Maks. Curang</label>
-                <input type="number" min={0} value={examMaxCheat} onChange={(e) => setExamMaxCheat(Number(e.target.value))} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm" />
+                <label htmlFor="cbt-exam-cheat" className={LABEL_CLASS}>
+                  Maks. Curang
+                </label>
+                <input
+                  id="cbt-exam-cheat"
+                  type="number"
+                  min={0}
+                  value={examMaxCheat}
+                  onChange={(e) => setExamMaxCheat(Number(e.target.value))}
+                  className={INPUT_CLASS}
+                />
               </div>
               <div>
-                <label className="text-[11px] text-slate-500">Token</label>
-                <input type="text" value={examToken} onChange={(e) => setExamToken(e.target.value.toUpperCase())} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm font-mono uppercase" />
+                <label htmlFor="cbt-exam-token" className={LABEL_CLASS}>
+                  Token
+                </label>
+                <input
+                  id="cbt-exam-token"
+                  type="text"
+                  value={examToken}
+                  onChange={(e) => setExamToken(e.target.value.toUpperCase())}
+                  className={`${INPUT_CLASS} font-mono font-bold uppercase tracking-wider text-center`}
+                />
               </div>
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full min-h-[44px] py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-50"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm shadow-brand-600/20 disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
             >
               Terbitkan Ujian
             </button>
           </form>
 
-          <div className="lg:col-span-2 space-y-3">
-            {exams.map((ex) => (
-              <div
-                key={ex.id}
-                className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-900 dark:text-white">{ex.title}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        ex.status === 'Aktif'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : ex.status === 'Selesai'
-                            ? 'bg-slate-200 text-slate-700'
-                            : 'bg-amber-100 text-amber-700'
-                      }`}
-                    >
-                      {ex.status}
-                    </span>
+          <div className="lg:col-span-8 space-y-3">
+            {exams.length === 0 ? (
+              <div className="p-8 sm:p-10 text-center text-sm text-slate-500 dark:text-slate-400 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/50">
+                Belum ada jadwal ujian. Buat jadwal ujian baru di sebelah kiri.
+              </div>
+            ) : (
+              exams.map((ex) => (
+                <div
+                  key={ex.id}
+                  className={`${CARD_CLASS} p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-base text-slate-900 dark:text-white">
+                        {ex.title}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                          ex.status === 'Aktif'
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : ex.status === 'Selesai'
+                              ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                        }`}
+                      >
+                        {ex.status}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-medium text-slate-700 dark:text-slate-300">{ex.subject}</span>
+                      <span>•</span>
+                      <span>
+                        {ex.exam_date} ({ex.start_time.slice(0, 5)}–{ex.end_time.slice(0, 5)} WIB)
+                      </span>
+                      <span>•</span>
+                      <span>{ex.duration_minutes} menit</span>
+                    </div>
+                    <div className="pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => copyText(ex.token, `Token ujian disalin: ${ex.token}`)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand-50 dark:bg-brand-950/50 text-brand-700 dark:text-brand-300 border border-brand-200/80 dark:border-brand-800/70 text-xs font-mono font-bold tracking-wider hover:bg-brand-100 dark:hover:bg-brand-900/60 transition cursor-pointer"
+                        title="Klik untuk menyalin token"
+                      >
+                        <span>TOKEN: {ex.token}</span>
+                        <ClipboardCopy className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-500">
-                    {ex.subject} • {ex.exam_date} ({ex.start_time.slice(0, 5)}–{ex.end_time.slice(0, 5)}) • {ex.duration_minutes} menit • Token:{' '}
-                    <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">{ex.token}</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void updateExamStatus(ex.id, ex.status === 'Aktif' ? 'Selesai' : 'Aktif')
-                        .then(loadCoreData)
-                        .catch((err) =>
-                          notify('error', err instanceof Error ? err.message : 'Gagal mengubah status ujian.')
-                        )
-                    }
-                    className="px-3 min-h-[40px] py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium"
-                  >
-                    {ex.status === 'Aktif' ? 'Tutup Ujian' : 'Aktifkan'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (window.confirm(`Hapus ujian "${ex.title}"?`)) {
-                        void softDeleteExam(ex.id)
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void updateExamStatus(ex.id, ex.status === 'Aktif' ? 'Selesai' : 'Aktif')
                           .then(loadCoreData)
                           .catch((err) =>
-                            notify('error', err instanceof Error ? err.message : 'Gagal menghapus ujian.')
-                          );
+                            notify('error', err instanceof Error ? err.message : 'Gagal mengubah status ujian.')
+                          )
                       }
-                    }}
-                    className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-rose-500 hover:bg-rose-50 rounded-lg"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                      className="flex-1 sm:flex-none px-3.5 min-h-[40px] py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
+                    >
+                      {ex.status === 'Aktif' ? 'Tutup Ujian' : 'Aktifkan'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Hapus ujian ${ex.title}`}
+                      onClick={() => {
+                        if (window.confirm(`Hapus ujian "${ex.title}"?`)) {
+                          void softDeleteExam(ex.id)
+                            .then(loadCoreData)
+                            .catch((err) =>
+                              notify('error', err instanceof Error ? err.message : 'Gagal menghapus ujian.')
+                            );
+                        }
+                      }}
+                      className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}
@@ -733,12 +1004,14 @@ const CbtDashboardPage: React.FC = () => {
       {/* TAB 3: MONITORING LIVE */}
       {activeTab === 'monitoring' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <select
+              aria-label="Pilih ujian untuk monitoring"
               value={selectedExamId}
               onChange={(e) => setSelectedExamId(e.target.value)}
-              className="px-3 min-h-[42px] py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
+              className={`${INPUT_CLASS} sm:max-w-md`}
             >
+              {exams.length === 0 && <option value="">Belum ada ujian</option>}
               {exams.map((ex) => (
                 <option key={ex.id} value={ex.id}>
                   {ex.title} ({ex.token})
@@ -748,41 +1021,98 @@ const CbtDashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => void loadExamOperationalData(selectedExamId)}
-              className="inline-flex items-center gap-1.5 px-3 min-h-[42px] py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm"
+              className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
             >
-              <RefreshCw className="w-4 h-4" /> Refresh
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              <span>Segarkan Data</span>
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          {/* Mobile Cards */}
+          <div className="space-y-3 md:hidden">
+            {monitoringRows.length === 0 ? (
+              <div className={`${CARD_CLASS} p-6 text-center text-sm text-slate-500 dark:text-slate-400`}>
+                Belum ada peserta pada ujian ini.
+              </div>
+            ) : (
+              monitoringRows.map((row) => (
+                <div key={row.id} className={`${CARD_CLASS} p-4 space-y-3`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                        {row.student_name}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        NIS {row.student_nis} • {row.class_name}
+                      </div>
+                    </div>
+                    {row.cheat_count > 0 ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold shrink-0">
+                        <ShieldAlert className="w-3.5 h-3.5" /> {row.cheat_count}x
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-xs font-semibold shrink-0">
+                        Aman
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Status: {row.status}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void resetStudentSession(row.exam_id, row.student_id)
+                          .then(() => {
+                            notify('success', `Sesi login ${row.student_name} berhasil direset.`);
+                            return loadExamOperationalData(selectedExamId);
+                          })
+                          .catch((err) =>
+                            notify('error', err instanceof Error ? err.message : 'Gagal mereset sesi siswa.')
+                          )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
+                    >
+                      <Unlock className="w-3.5 h-3.5" /> Reset Login
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Table */}
+          <div className={`hidden md:block overflow-x-auto ${CARD_CLASS}`}>
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase text-slate-500">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <tr>
-                  <th className="px-4 py-3">Siswa</th>
-                  <th className="px-4 py-3">Kelas</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Pelanggaran Tab</th>
-                  <th className="px-4 py-3">Aksi</th>
+                  <th className="px-4 py-3.5">Siswa</th>
+                  <th className="px-4 py-3.5">Kelas</th>
+                  <th className="px-4 py-3.5">Status</th>
+                  <th className="px-4 py-3.5">Pelanggaran Tab</th>
+                  <th className="px-4 py-3.5 text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {monitoringRows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="px-4 py-3 font-medium">
-                      {row.student_name} <span className="text-xs text-slate-400">({row.student_nis})</span>
+                  <tr key={row.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
+                      {row.student_name}{' '}
+                      <span className="text-xs font-normal text-slate-400">({row.student_nis})</span>
                     </td>
-                    <td className="px-4 py-3">{row.class_name}</td>
-                    <td className="px-4 py-3">{row.status}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{row.class_name}</td>
+                    <td className="px-4 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300">{row.status}</td>
+                    <td className="px-4 py-3.5">
                       {row.cheat_count > 0 ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-xs font-semibold">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold">
                           <ShieldAlert className="w-3.5 h-3.5" /> {row.cheat_count}x
                         </span>
                       ) : (
-                        <span className="text-xs text-emerald-600">Aman</span>
+                        <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Aman</span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3.5 text-right">
                       <button
                         type="button"
                         onClick={() =>
@@ -795,7 +1125,7 @@ const CbtDashboardPage: React.FC = () => {
                               notify('error', err instanceof Error ? err.message : 'Gagal mereset sesi siswa.')
                             )
                         }
-                        className="inline-flex items-center gap-1 px-2.5 min-h-[36px] py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-medium"
+                        className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
                       >
                         <Unlock className="w-3.5 h-3.5" /> Reset Login
                       </button>
@@ -804,7 +1134,7 @@ const CbtDashboardPage: React.FC = () => {
                 ))}
                 {monitoringRows.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
                       Belum ada peserta pada ujian ini.
                     </td>
                   </tr>
@@ -817,13 +1147,15 @@ const CbtDashboardPage: React.FC = () => {
 
       {/* TAB 4: HASIL & SINKRONISASI NILAI */}
       {activeTab === 'results' && (
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <select
+              aria-label="Pilih ujian untuk hasil nilai"
               value={selectedExamId}
               onChange={(e) => setSelectedExamId(e.target.value)}
-              className="px-3 min-h-[42px] py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
+              className={`${INPUT_CLASS} sm:max-w-md`}
             >
+              {exams.length === 0 && <option value="">Belum ada ujian</option>}
               {exams.map((ex) => (
                 <option key={ex.id} value={ex.id}>
                   {ex.title} ({ex.subject})
@@ -834,89 +1166,159 @@ const CbtDashboardPage: React.FC = () => {
               type="button"
               onClick={handleSyncToAcademicRecords}
               disabled={loading || resultRows.length === 0}
-              className="inline-flex items-center gap-2 px-4 min-h-[44px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
             >
-              <Send className="w-4 h-4" /> Sinkronkan ke Nilai Akademik Guru-Cerdas
+              <Send className="w-4 h-4 shrink-0" />
+              <span>Sinkronkan ke Nilai Akademik</span>
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          {/* Mobile Result Cards */}
+          <div className="space-y-3 md:hidden">
+            {resultRows.length === 0 ? (
+              <div className={`${CARD_CLASS} p-6 text-center text-sm text-slate-500 dark:text-slate-400`}>
+                Belum ada hasil ujian yang masuk.
+              </div>
+            ) : (
+              resultRows.map((r) => (
+                <div key={r.id} className={`${CARD_CLASS} p-4 flex items-center justify-between gap-3`}>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                      {r.student_name}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      NIS {r.student_nis} • {r.class_name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      B: {r.correct_count} / S: {r.wrong_count} / K: {r.unanswered_count} •{' '}
+                      <span className={r.synced_to_academic_records ? 'text-emerald-600 font-semibold' : ''}>
+                        {r.synced_to_academic_records ? 'Sudah Sinkron' : 'Belum Sinkron'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div
+                      className={`text-2xl font-extrabold leading-none ${
+                        r.is_passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {r.final_grade}
+                    </div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mt-1">
+                      {r.is_passed ? 'Tuntas' : 'Remidi'}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Result Table */}
+          <div className={`hidden md:block overflow-x-auto ${CARD_CLASS}`}>
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase text-slate-500">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <tr>
-                  <th className="px-4 py-3">Siswa</th>
-                  <th className="px-4 py-3">Kelas</th>
-                  <th className="px-4 py-3">Benar / Salah / Kosong</th>
-                  <th className="px-4 py-3">Nilai Akhir</th>
-                  <th className="px-4 py-3">Sinkron</th>
+                  <th className="px-4 py-3.5">Siswa</th>
+                  <th className="px-4 py-3.5">Kelas</th>
+                  <th className="px-4 py-3.5">Benar / Salah / Kosong</th>
+                  <th className="px-4 py-3.5">Nilai Akhir</th>
+                  <th className="px-4 py-3.5">Status Sinkron</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {resultRows.map((r) => (
-                  <tr key={r.id}>
-                    <td className="px-4 py-3 font-medium">
-                      {r.student_name} <span className="text-xs text-slate-400">({r.student_nis})</span>
+                  <tr key={r.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
+                      {r.student_name}{' '}
+                      <span className="text-xs font-normal text-slate-400">({r.student_nis})</span>
                     </td>
-                    <td className="px-4 py-3">{r.class_name}</td>
-                    <td className="px-4 py-3 text-xs">
+                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{r.class_name}</td>
+                    <td className="px-4 py-3.5 text-xs font-medium text-slate-600 dark:text-slate-300">
                       {r.correct_count} / {r.wrong_count} / {r.unanswered_count}
                     </td>
-                    <td className="px-4 py-3 font-bold">
-                      <span className={r.is_passed ? 'text-emerald-600' : 'text-rose-600'}>
+                    <td className="px-4 py-3.5 font-extrabold">
+                      <span className={r.is_passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
                         {r.final_grade}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs">
-                      {r.synced_to_academic_records ? 'Sudah Sinkron' : 'Belum'}
+                    <td className="px-4 py-3.5 text-xs">
+                      <span
+                        className={`inline-flex px-2.5 py-0.5 rounded-full font-semibold ${
+                          r.synced_to_academic_records
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                        }`}
+                      >
+                        {r.synced_to_academic_records ? 'Sudah Sinkron' : 'Belum'}
+                      </span>
                     </td>
                   </tr>
                 ))}
+                {resultRows.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
+                      Belum ada hasil ujian yang masuk.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
 
           {essayRows.length > 0 && (
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-              <h3 className="font-semibold text-sm text-slate-900 dark:text-white">
+            <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-3`}>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                 Koreksi Jawaban Essay ({essayRows.length})
               </h3>
-              {essayRows.map((er) => (
-                <div key={er.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-                  <div className="text-xs text-slate-500">
-                    {er.student_name} ({er.student_nis}) — {er.question_text}
-                  </div>
-                  <div className="text-sm bg-slate-50 dark:bg-slate-800 p-2 rounded-lg">
-                    {er.student_answer || '(Tidak dijawab)'}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={0}
-                      max={er.max_score}
-                      step={0.5}
-                      defaultValue={er.score_obtained}
-                      onBlur={(e) => {
-                        const val = Number(e.target.value);
-                        if (!Number.isNaN(val)) {
-                          void gradeEssayAnswer(er.id, val)
-                            .then((res) => {
-                              notify(
-                                'success',
-                                `Skor essay ${er.student_name} disimpan (Nilai akhir: ${res.final_grade ?? '-'}).`
+              <div className="space-y-3">
+                {essayRows.map((er) => (
+                  <div
+                    key={er.id}
+                    className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 space-y-2.5"
+                  >
+                    <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      {er.student_name} <span className="font-normal text-slate-400">({er.student_nis})</span>
+                      <div className="font-normal text-slate-500 dark:text-slate-400 mt-0.5">
+                        {er.question_text}
+                      </div>
+                    </div>
+                    <div className="text-sm text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/80 dark:border-slate-700 whitespace-pre-line">
+                      {er.student_answer || '(Tidak dijawab)'}
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <label htmlFor={`essay-score-${er.id}`} className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Skor:
+                      </label>
+                      <input
+                        id={`essay-score-${er.id}`}
+                        type="number"
+                        min={0}
+                        max={er.max_score}
+                        step={0.5}
+                        defaultValue={er.score_obtained}
+                        onBlur={(e) => {
+                          const val = Number(e.target.value);
+                          if (!Number.isNaN(val)) {
+                            void gradeEssayAnswer(er.id, val)
+                              .then((res) => {
+                                notify(
+                                  'success',
+                                  `Skor essay ${er.student_name} disimpan (Nilai akhir: ${res.final_grade ?? '-'}).`
+                                );
+                                return loadExamOperationalData(selectedExamId);
+                              })
+                              .catch((err) =>
+                                notify('error', err instanceof Error ? err.message : 'Gagal menyimpan skor essay.')
                               );
-                              return loadExamOperationalData(selectedExamId);
-                            })
-                            .catch((err) =>
-                              notify('error', err instanceof Error ? err.message : 'Gagal menyimpan skor essay.')
-                            );
-                        }
-                      }}
-                      className="w-24 px-2 py-1.5 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-                    />
-                    <span className="text-xs text-slate-500">/ maks {er.max_score}</span>
+                          }
+                        }}
+                        className="w-24 px-3 py-1.5 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      />
+                      <span className="text-xs text-slate-500 dark:text-slate-400">/ maks {er.max_score}</span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
         </div>

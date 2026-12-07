@@ -1,17 +1,22 @@
 /**
- * Lightweight, Offline-Resilient Student Exam Runner for 100+ Concurrent Students (Fase 3)
- * Place at: src/components/pages/cbt/CbtStudentExamPage.tsx
- * Route   : /cbt/ujian (public standalone route in src/App.tsx, outside teacher sidebar)
+ * Lightweight, Offline-Resilient Student Exam Runner for 100+ Concurrent Students
+ * Route: /cbt/ujian (public standalone route in src/App.tsx)
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Flag,
+  Grid2X2,
   LogIn,
   Send,
+  ShieldCheck,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -71,6 +76,17 @@ function formatClock(totalSeconds: number): string {
   return [h, m, sec].map((v) => String(v).padStart(2, '0')).join(':');
 }
 
+function isAnswerFilled(ans: unknown): boolean {
+  if (ans === undefined || ans === null || ans === '') return false;
+  if (Array.isArray(ans)) return ans.length > 0;
+  if (typeof ans === 'object') {
+    return Object.values(ans as Record<string, unknown>).some(
+      (v) => v !== undefined && v !== null && String(v).trim() !== ''
+    );
+  }
+  return true;
+}
+
 const CbtStudentExamPage: React.FC = () => {
   // Login state
   const [nis, setNis] = useState('');
@@ -82,6 +98,7 @@ const CbtStudentExamPage: React.FC = () => {
   // Active exam state
   const [session, setSession] = useState<CbtStartExamResponse | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
+  const [showMobileNav, setShowMobileNav] = useState(false);
   const [answers, setAnswers] = useState<Record<string, { answer: unknown; is_doubt: boolean }>>({});
   const [remainingSec, setRemainingSec] = useState(0);
   const [cheatCount, setCheatCount] = useState(0);
@@ -98,6 +115,11 @@ const CbtStudentExamPage: React.FC = () => {
     [session]
   );
   const currentQ = questions[currentIdx];
+
+  const answeredCount = useMemo(
+    () => questions.filter((q) => isAnswerFilled(answers[q.question_id]?.answer)).length,
+    [answers, questions]
+  );
 
   // Persist offline queue to localStorage so reload/signal drop never loses answers
   const persistDirtyQueue = useCallback((participantId: string) => {
@@ -286,6 +308,7 @@ const CbtStudentExamPage: React.FC = () => {
       setRemainingSec(res.remaining_seconds ?? 0);
       setCheatCount(res.cheat_count ?? 0);
       setCurrentIdx(0);
+      setShowMobileNav(false);
       setSession(res);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal terhubung ke server.');
@@ -311,29 +334,50 @@ const CbtStudentExamPage: React.FC = () => {
   // SCREEN 1: SUBMITTED RESULT
   if (submittedResult) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-800 p-6 text-center space-y-4">
-          <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Ujian Selesai Dikumpulkan</h1>
-          {submittedResult.show_score && submittedResult.result?.final_grade !== undefined ? (
-            <div className="p-4 rounded-xl bg-indigo-50 dark:bg-indigo-950/40">
-              <div className="text-xs text-slate-500 uppercase">Nilai Akhir</div>
-              <div className="text-4xl font-extrabold text-indigo-600 dark:text-indigo-400">
+      <div className="min-h-[100svh] bg-gradient-to-br from-brand-950 via-brand-900 to-emerald-950 flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-9 h-9" />
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold font-serif text-slate-900 dark:text-white">
+              Ujian Selesai Dikumpulkan
+            </h1>
+            {submittedResult.message && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">{submittedResult.message}</p>
+            )}
+          </div>
+          {submittedResult.show_score &&
+          submittedResult.result?.final_grade !== undefined &&
+          submittedResult.result?.final_grade !== null ? (
+            <div className="p-5 rounded-2xl bg-brand-50 dark:bg-brand-950/40 border border-brand-200/70 dark:border-brand-800/60 space-y-1">
+              <div className="text-xs font-bold uppercase tracking-wider text-brand-700 dark:text-brand-300">
+                Nilai Akhir
+              </div>
+              <div className="text-5xl font-extrabold text-brand-700 dark:text-brand-300 tracking-tight">
                 {submittedResult.result.final_grade}
               </div>
             </div>
           ) : (
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Jawaban Anda sudah tersimpan aman. Nilai akan diumumkan oleh guru.
+            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Jawaban Anda sudah tersimpan aman di server. Nilai akan diumumkan oleh guru.
             </p>
           )}
-          <button
-            type="button"
-            onClick={() => setSubmittedResult(null)}
-            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
-          >
-            Kembali ke Halaman Login Ujian
-          </button>
+          <div className="space-y-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setSubmittedResult(null)}
+              className="w-full min-h-[48px] py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-md shadow-brand-600/20 active:scale-[0.98] transition-all cursor-pointer"
+            >
+              Kembali ke Halaman Login Ujian
+            </button>
+            <Link
+              to="/"
+              className="w-full min-h-[44px] py-2.5 rounded-xl inline-flex items-center justify-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-brand-600 dark:hover:text-brand-400 transition"
+            >
+              <ArrowLeft className="w-4 h-4" /> Kembali ke Beranda Portal
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -342,56 +386,101 @@ const CbtStudentExamPage: React.FC = () => {
   // SCREEN 2: STUDENT LOGIN
   if (!session) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-indigo-900 via-blue-800 to-sky-700 flex items-center justify-center p-4">
+      <div className="min-h-[100svh] bg-gradient-to-br from-brand-950 via-brand-900 to-emerald-950 flex items-center justify-center p-4">
         <form
           onSubmit={handleStartExam}
-          className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-xl p-6 space-y-4"
+          className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-white/10 p-6 sm:p-8 space-y-5"
         >
-          <div className="text-center space-y-1">
-            <h1 className="text-xl font-bold text-slate-900 dark:text-white">Portal Ujian CBT</h1>
-            <p className="text-xs text-slate-500">Masukkan NIS, Kode Akses Siswa, dan Token Ujian</p>
+          <div className="text-center space-y-2">
+            <img
+              src="/logo_sekolah.png"
+              alt="Logo MI Al Irsyad"
+              className="w-16 h-16 mx-auto object-contain drop-shadow"
+            />
+            <h1 className="text-2xl font-bold font-serif text-slate-900 dark:text-white">
+              Portal Ujian CBT
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              MI Al Irsyad Kota Madiun • Masuk dengan NIS, Kode Akses, dan Token Ujian
+            </p>
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs font-medium border border-rose-200">
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-medium border border-rose-200 dark:border-rose-800"
+            >
               {errorMsg}
             </div>
           )}
 
-          <div className="space-y-3">
-            <input
-              type="text"
-              placeholder="NIS Siswa"
-              value={nis}
-              onChange={(e) => setNis(e.target.value)}
-              required
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-            />
-            <input
-              type="password"
-              placeholder="Kode Akses Siswa"
-              value={accessCode}
-              onChange={(e) => setAccessCode(e.target.value)}
-              required
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
-            />
-            <input
-              type="text"
-              placeholder="Token Ujian (6 huruf)"
-              value={examToken}
-              onChange={(e) => setExamToken(e.target.value.toUpperCase())}
-              required
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-sm font-mono uppercase tracking-widest"
-            />
+          <div className="space-y-3.5">
+            <div>
+              <label htmlFor="cbt-nis" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                NIS Siswa
+              </label>
+              <input
+                id="cbt-nis"
+                type="text"
+                inputMode="numeric"
+                placeholder="Masukkan NIS"
+                value={nis}
+                onChange={(e) => setNis(e.target.value)}
+                required
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
+              />
+            </div>
+            <div>
+              <label htmlFor="cbt-access-code" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Kode Akses Siswa
+              </label>
+              <input
+                id="cbt-access-code"
+                type="password"
+                placeholder="Masukkan Kode Akses"
+                value={accessCode}
+                onChange={(e) => setAccessCode(e.target.value)}
+                required
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
+              />
+            </div>
+            <div>
+              <label htmlFor="cbt-token" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Token Ujian
+              </label>
+              <input
+                id="cbt-token"
+                type="text"
+                placeholder="Contoh: A7K9P2"
+                value={examToken}
+                onChange={(e) => setExamToken(e.target.value.toUpperCase())}
+                required
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-base text-slate-900 dark:text-white placeholder:text-slate-400 font-mono font-bold uppercase tracking-[0.25em] text-center focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
+              />
+            </div>
           </div>
 
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            className="w-full min-h-[48px] py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-brand-600/25 disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
           >
-            <LogIn className="w-4 h-4" /> {busy ? 'Memverifikasi...' : 'Mulai Ujian'}
+            <LogIn className="w-4 h-4" />
+            <span>{busy ? 'Memverifikasi...' : 'Mulai Ujian'}</span>
           </button>
+
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col items-center gap-1">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Jawaban tersimpan otomatis & tahan sinyal putus</span>
+            </div>
+            <Link
+              to="/"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-brand-600 dark:hover:text-brand-400 transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke pemilihan peran
+            </Link>
+          </div>
         </form>
       </div>
     );
@@ -402,62 +491,101 @@ const CbtStudentExamPage: React.FC = () => {
   const maxCheat = session.exam?.max_cheat_violations ?? 0;
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-[100svh] bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Top Sticky Bar */}
-      <header className="sticky top-0 z-20 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="font-bold text-sm sm:text-base">{session.exam?.title}</div>
-          <div className="text-xs text-slate-500">
-            {session.student?.name} ({session.student?.nis})
+      <header className="sticky top-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 py-3">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+          <div className="min-w-0">
+            <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">
+              {session.exam?.title}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              {session.student?.name} ({session.student?.nis}) • Terjawab {answeredCount}/{questions.length}
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          {cheatCount > 0 && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-semibold">
-              <AlertTriangle className="w-3.5 h-3.5" />
-              {maxCheat > 0 ? `${cheatCount}/${maxCheat}` : `${cheatCount}x`}
+          <div className="flex items-center gap-2 shrink-0">
+            {cheatCount > 0 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {maxCheat > 0 ? `${cheatCount}/${maxCheat}` : `${cheatCount}x`}
+              </span>
+            )}
+            <span
+              className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                isOnline
+                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+              }`}
+            >
+              {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+              {syncState === 'syncing'
+                ? 'Menyimpan...'
+                : syncState === 'pending'
+                  ? 'Antre Lokal'
+                  : 'Tersimpan'}
             </span>
-          )}
-          <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
-              isOnline ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
-            }`}
-          >
-            {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-            {syncState === 'syncing'
-              ? 'Menyimpan...'
-              : syncState === 'pending'
-                ? 'Antre Lokal'
-                : 'Tersimpan'}
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono font-bold text-sm ${
-              remainingSec <= 300
-                ? 'bg-rose-600 text-white animate-pulse'
-                : 'bg-indigo-600 text-white'
-            }`}
-          >
-            <Clock className="w-4 h-4" /> {formatClock(remainingSec)}
-          </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-mono font-bold text-xs sm:text-sm shadow-sm ${
+                remainingSec <= 300
+                  ? 'bg-rose-600 text-white animate-pulse'
+                  : 'bg-brand-600 text-white'
+              }`}
+            >
+              <Clock className="w-4 h-4 shrink-0" />
+              {formatClock(remainingSec)}
+            </span>
+          </div>
         </div>
       </header>
 
       {errorMsg && (
-        <div className="mx-4 mt-3 p-3 rounded-xl bg-rose-50 text-rose-700 text-xs border border-rose-200">
-          {errorMsg}
+        <div
+          role="alert"
+          className="max-w-6xl w-full mx-auto px-3 sm:px-5 pt-3"
+        >
+          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs sm:text-sm border border-rose-200 dark:border-rose-800">
+            {errorMsg}
+          </div>
         </div>
       )}
 
-      <main className="flex-1 max-w-6xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-4">
+      {/* Mobile Compact Navigator Toggle */}
+      <div className="lg:hidden max-w-6xl w-full mx-auto px-3 sm:px-5 pt-3 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setShowMobileNav((v) => !v)}
+          className="inline-flex items-center gap-2 px-3.5 min-h-[40px] py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-sm cursor-pointer"
+        >
+          <Grid2X2 className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+          <span>{showMobileNav ? 'Tutup Daftar Soal' : `Daftar Soal (${answeredCount}/${questions.length})`}</span>
+        </button>
+        <span
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+            isOnline
+              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+          }`}
+        >
+          {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+          {syncState === 'syncing' ? 'Menyimpan...' : syncState === 'pending' ? 'Antre Lokal' : 'Tersimpan'}
+        </span>
+      </div>
+
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-5 py-3 sm:py-5 grid grid-cols-1 lg:grid-cols-4 gap-4 sm:gap-5">
         {/* Question Card */}
-        <section className="lg:col-span-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5">
+        <section className="lg:col-span-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-4 sm:p-6 space-y-5 flex flex-col justify-between">
           {currentQ && (
-            <>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
-                  Soal No. {currentIdx + 1} dari {questions.length} ({currentQ.question_type})
-                </span>
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 text-xs font-bold">
+                    Soal {currentIdx + 1} / {questions.length}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                    {currentQ.question_type}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -467,17 +595,17 @@ const CbtStudentExamPage: React.FC = () => {
                       !(curAns?.is_doubt ?? false)
                     )
                   }
-                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium border ${
+                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                     curAns?.is_doubt
-                      ? 'bg-amber-100 text-amber-800 border-amber-300'
-                      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      ? 'bg-amber-100 text-amber-900 border-amber-400 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
                   <Flag className="w-3.5 h-3.5" /> Ragu-ragu
                 </button>
               </div>
 
-              <div className="text-base leading-relaxed whitespace-pre-line">
+              <div className="text-base sm:text-[17px] leading-relaxed text-slate-900 dark:text-slate-100 whitespace-pre-line">
                 {currentQ.question_text}
               </div>
 
@@ -499,14 +627,24 @@ const CbtStudentExamPage: React.FC = () => {
                         key={opt.option_label}
                         type="button"
                         onClick={() => updateAnswer(currentQ.question_id, opt.option_label)}
-                        className={`w-full text-left p-3.5 rounded-xl border transition flex items-start gap-3 ${
+                        className={`w-full min-h-[52px] text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
                           selected
-                            ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/40 font-medium'
-                            : 'border-slate-200 dark:border-slate-800 hover:border-indigo-300'
+                            ? 'border-brand-600 bg-brand-50/80 dark:bg-brand-950/40 ring-1 ring-brand-500/30 font-medium'
+                            : 'border-slate-200 dark:border-slate-800 hover:border-brand-300 dark:hover:border-brand-700'
                         }`}
                       >
-                        <span className="font-bold text-indigo-600">{opt.option_label}.</span>
-                        <span>{opt.option_text}</span>
+                        <span
+                          className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                            selected
+                              ? 'bg-brand-600 text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {opt.option_label}
+                        </span>
+                        <span className="text-sm sm:text-base leading-relaxed pt-0.5">
+                          {opt.option_text}
+                        </span>
                       </button>
                     );
                   })}
@@ -515,6 +653,9 @@ const CbtStudentExamPage: React.FC = () => {
 
               {currentQ.question_type === 'PGK' && (
                 <div className="space-y-2.5">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Pilih lebih dari satu jawaban yang benar:
+                  </p>
                   {currentQ.options.map((opt) => {
                     const arr = Array.isArray(curAns?.answer) ? (curAns.answer as string[]) : [];
                     const checked = arr.includes(opt.option_label);
@@ -528,16 +669,24 @@ const CbtStudentExamPage: React.FC = () => {
                             : [...arr, opt.option_label];
                           updateAnswer(currentQ.question_id, next);
                         }}
-                        className={`w-full text-left p-3.5 rounded-xl border transition flex items-start gap-3 ${
+                        className={`w-full min-h-[52px] text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
                           checked
-                            ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/40 font-medium'
-                            : 'border-slate-200 dark:border-slate-800'
+                            ? 'border-brand-600 bg-brand-50/80 dark:bg-brand-950/40 ring-1 ring-brand-500/30 font-medium'
+                            : 'border-slate-200 dark:border-slate-800 hover:border-brand-300 dark:hover:border-brand-700'
                         }`}
                       >
-                        <span className="font-bold text-indigo-600">
-                          [{checked ? '✓' : ' '}] {opt.option_label}.
+                        <span
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${
+                            checked
+                              ? 'bg-brand-600 text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {checked ? '✓' : opt.option_label}
                         </span>
-                        <span>{opt.option_text}</span>
+                        <span className="text-sm sm:text-base leading-relaxed pt-0.5">
+                          {opt.option_text}
+                        </span>
                       </button>
                     );
                   })}
@@ -557,8 +706,8 @@ const CbtStudentExamPage: React.FC = () => {
                         key={opt.option_label}
                         className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
-                        <div className="flex items-start gap-2.5 text-sm">
-                          <span className="font-bold text-indigo-600">{opt.option_label}.</span>
+                        <div className="flex items-start gap-2.5 text-sm sm:text-base">
+                          <span className="font-bold text-brand-600 dark:text-brand-400">{opt.option_label}.</span>
                           <span>{opt.option_text}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 shrink-0">
@@ -574,7 +723,7 @@ const CbtStudentExamPage: React.FC = () => {
                                     [opt.option_label]: val,
                                   })
                                 }
-                                className={`px-3.5 min-h-[40px] py-1.5 rounded-lg text-xs font-semibold border transition ${
+                                className={`px-3.5 min-h-[42px] py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                                   active
                                     ? val === 'BENAR'
                                       ? 'bg-emerald-600 text-white border-emerald-600'
@@ -608,11 +757,12 @@ const CbtStudentExamPage: React.FC = () => {
                         key={opt.option_label}
                         className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
-                        <div className="flex items-start gap-2.5 text-sm">
-                          <span className="font-bold text-indigo-600">{opt.option_label}.</span>
+                        <div className="flex items-start gap-2.5 text-sm sm:text-base">
+                          <span className="font-bold text-brand-600 dark:text-brand-400">{opt.option_label}.</span>
                           <span>{opt.option_text}</span>
                         </div>
                         <select
+                          aria-label={`Pasangan untuk ${opt.option_label}`}
                           value={ansMap[opt.option_label] ?? ''}
                           onChange={(e) =>
                             updateAnswer(currentQ.question_id, {
@@ -620,7 +770,7 @@ const CbtStudentExamPage: React.FC = () => {
                               [opt.option_label]: e.target.value,
                             })
                           }
-                          className="sm:w-56 px-3 min-h-[42px] py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
+                          className="sm:w-56 px-3 min-h-[44px] py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                         >
                           <option value="">-- Pilih Pasangan --</option>
                           {pairChoices.map((choice) => (
@@ -638,65 +788,73 @@ const CbtStudentExamPage: React.FC = () => {
               {currentQ.question_type === 'ESSAY' && (
                 <textarea
                   rows={5}
-                  placeholder="Tulis jawaban Anda di sini..."
+                  placeholder="Tulis jawaban Anda dengan jelas di sini..."
                   value={typeof curAns?.answer === 'string' ? curAns.answer : ''}
                   onChange={(e) => updateAnswer(currentQ.question_id, e.target.value)}
-                  className="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
+                  className="w-full p-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/70 text-sm sm:text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
                 />
               )}
-
-              {/* Prev / Next Navigation */}
-              <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  disabled={currentIdx === 0}
-                  onClick={() => {
-                    void flushAnswerQueue();
-                    setCurrentIdx((i) => Math.max(0, i - 1));
-                  }}
-                  className="px-4 min-h-[44px] py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm disabled:opacity-40"
-                >
-                  Sebelumnya
-                </button>
-                {currentIdx < questions.length - 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void flushAnswerQueue();
-                      setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
-                    }}
-                    className="px-4 min-h-[44px] py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
-                  >
-                    Selanjutnya
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleSubmitExam(false)}
-                    className="inline-flex items-center gap-1.5 px-4 min-h-[44px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
-                  >
-                    <Send className="w-4 h-4" /> Kumpulkan Ujian
-                  </button>
-                )}
-              </div>
-            </>
+            </div>
           )}
+
+          {/* Prev / Next Navigation */}
+          <div className="flex items-center justify-between gap-3 pt-4 mt-5 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={currentIdx === 0}
+              onClick={() => {
+                void flushAnswerQueue();
+                setCurrentIdx((i) => Math.max(0, i - 1));
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[46px] py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold disabled:opacity-40 transition cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>Sebelumnya</span>
+            </button>
+            {currentIdx < questions.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void flushAnswerQueue();
+                  setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-5 min-h-[46px] py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm shadow-brand-600/20 active:scale-[0.98] transition cursor-pointer"
+              >
+                <span>Selanjutnya</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleSubmitExam(false)}
+                className="inline-flex items-center justify-center gap-2 px-5 min-h-[46px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50 active:scale-[0.98] transition cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>Kumpulkan Ujian</span>
+              </button>
+            )}
+          </div>
         </section>
 
-        {/* Navigator Sidebar */}
-        <aside className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-4 h-fit">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Navigasi Soal
+        {/* Navigator Sidebar (always visible on lg+, toggleable on mobile) */}
+        <aside
+          className={`${
+            showMobileNav ? 'block' : 'hidden lg:block'
+          } bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-4 sm:p-5 space-y-4 h-fit lg:sticky lg:top-20`}
+        >
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Navigasi Soal
+            </div>
+            <span className="text-xs font-semibold text-brand-600 dark:text-brand-400">
+              {answeredCount}/{questions.length}
+            </span>
           </div>
           <div className="grid grid-cols-5 gap-2">
             {questions.map((q, idx) => {
               const st = answers[q.question_id];
-              const answered =
-                st?.answer !== undefined &&
-                st?.answer !== null &&
-                st?.answer !== '' &&
-                (!Array.isArray(st.answer) || st.answer.length > 0);
+              const answered = isAnswerFilled(st?.answer);
               return (
                 <button
                   key={q.question_id}
@@ -704,17 +862,16 @@ const CbtStudentExamPage: React.FC = () => {
                   onClick={() => {
                     void flushAnswerQueue();
                     setCurrentIdx(idx);
+                    setShowMobileNav(false);
                   }}
-                  className={`h-9 rounded-lg text-xs font-bold border transition ${
-                    idx === currentIdx
-                      ? 'ring-2 ring-indigo-500 border-indigo-600'
-                      : ''
+                  className={`h-10 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    idx === currentIdx ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-slate-900 border-brand-600' : ''
                   } ${
                     st?.is_doubt
-                      ? 'bg-amber-400 text-slate-900 border-amber-500'
+                      ? 'bg-amber-400 text-slate-950 border-amber-500'
                       : answered
                         ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   {idx + 1}
@@ -722,13 +879,25 @@ const CbtStudentExamPage: React.FC = () => {
               );
             })}
           </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" /> Terjawab
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> Ragu
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700" /> Kosong
+            </span>
+          </div>
           <button
             type="button"
             disabled={busy}
             onClick={() => void handleSubmitExam(false)}
-            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+            className="w-full min-h-[46px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 active:scale-[0.98] transition cursor-pointer"
           >
-            <Send className="w-4 h-4" /> Selesai & Kumpulkan
+            <Send className="w-4 h-4" />
+            <span>Selesai & Kumpulkan</span>
           </button>
         </aside>
       </main>

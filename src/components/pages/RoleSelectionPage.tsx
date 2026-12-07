@@ -95,11 +95,11 @@ const RoleSelectionPage: React.FC = () => {
 
                         {/* CBT Student Exam Card */}
                         <div className="group">
-                            <div className="login-card !m-0 mx-auto h-full p-5 sm:p-7 transition-all duration-200 group-hover:border-indigo-500 dark:group-hover:border-indigo-400 dark:group-hover:shadow-indigo-500/30 active:scale-[0.99] flex flex-col justify-between">
+                            <div className="login-card !m-0 mx-auto h-full p-5 sm:p-7 transition-all duration-200 group-hover:border-brand-500 dark:group-hover:border-brand-400 dark:group-hover:shadow-brand-500/30 active:scale-[0.99] flex flex-col justify-between">
                                 <div>
                                     <div className="flex justify-center mb-4 sm:mb-6">
-                                        <div className="w-14 h-14 sm:w-18 sm:h-18 md:w-20 md:h-20 bg-gradient-to-br from-indigo-500 to-indigo-600 dark:from-indigo-500/20 dark:to-indigo-600/20 rounded-2xl flex items-center justify-center border border-gray-200 dark:border-white/10 transition-transform group-hover:scale-110 shadow-md">
-                                            <ClipboardCheck className="w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 text-white dark:text-indigo-400" />
+                                        <div className="w-14 h-14 sm:w-18 sm:h-18 md:w-20 md:h-20 bg-gradient-to-br from-brand-500 to-teal-600 dark:from-brand-500/20 dark:to-teal-600/20 rounded-2xl flex items-center justify-center border border-gray-200 dark:border-white/10 transition-transform group-hover:scale-110 shadow-md">
+                                            <ClipboardCheck className="w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 text-white dark:text-brand-400" />
                                         </div>
                                     </div>
                                     <h2 className="form-title text-lg sm:text-xl mb-1.5 sm:mb-2">Ujian Online (CBT)</h2>
