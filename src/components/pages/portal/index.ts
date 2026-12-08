@@ -23,6 +23,13 @@ export { PortalAttendanceTab } from './PortalAttendanceTab';
 export { PortalCommunicationPanel } from './PortalCommunicationPanel';
 export { PortalCommunicationTab } from './PortalCommunicationTab';
 export { PortalMoreTab } from './PortalMoreTab';
-export { PortalNavigation } from './PortalNavigation';
+export {
+    PortalNavigation,
+    PortalSidebar,
+    PortalMobileBottomNav,
+    PortalMoreBottomSheet,
+    PortalLogoutConfirmModal,
+    getPortalPageMeta,
+} from './PortalNavigation';
 export { PortalAchievementsPanel } from './PortalAchievementsPanel';
 export { PortalBintangTab } from './PortalBintangTab';

@@ -83,8 +83,18 @@ const getTodayLabel = () => new Intl.DateTimeFormat('id-ID', { weekday: 'long' }
 
 const toDate = (value: string | null | undefined): Date | null => {
     if (!value) return null;
-    const date = new Date(`${value}T00:00:00`);
+    const trimmed = value.trim();
+    const date = trimmed.includes('T') ? new Date(trimmed) : new Date(`${trimmed}T00:00:00`);
     return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const formatSafeDate = (
+    value: string | null | undefined,
+    formatter: Intl.DateTimeFormat = dateFormatter,
+    fallback = '-'
+): string => {
+    const parsed = toDate(value);
+    return parsed ? formatter.format(parsed) : fallback;
 };
 
 const isOverdueTask = (task: PortalTask): boolean => {
@@ -179,9 +189,18 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
             .sort((left, right) => left.start_time.localeCompare(right.start_time)),
     })), [schedules]);
 
-    const selectedDaySchedules = schedulesByDay.find((item) => item.day === selectedDay)?.items ?? [];
-    const totalViolationPoints = violations.reduce((sum, violation) => sum + violation.points, 0);
-    const latestViolation = [...violations].sort((left, right) => (toDate(right.date)?.getTime() ?? 0) - (toDate(left.date)?.getTime() ?? 0))[0];
+    const selectedDaySchedules = useMemo(
+        () => schedulesByDay.find((item) => item.day === selectedDay)?.items ?? [],
+        [schedulesByDay, selectedDay]
+    );
+    const totalViolationPoints = useMemo(
+        () => violations.reduce((sum, violation) => sum + violation.points, 0),
+        [violations]
+    );
+    const latestViolation = useMemo(
+        () => [...violations].sort((left, right) => (toDate(right.date)?.getTime() ?? 0) - (toDate(left.date)?.getTime() ?? 0))[0],
+        [violations]
+    );
     const violationGroups = useMemo(() => {
         const grouped = violations.reduce((acc, violation) => {
             acc[violation.type] = (acc[violation.type] || 0) + violation.points;
@@ -210,7 +229,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
         <div className="space-y-6 p-4 sm:p-6">
             <section className="overflow-hidden rounded-[32px] border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
                 <div className="bg-[radial-gradient(circle_at_top_right,rgba(251,191,36,0.18),transparent_30%),linear-gradient(135deg,#fff7ed_0%,#ffffff_48%,#f8fafc_100%)] p-5 dark:bg-[radial-gradient(circle_at_top_right,rgba(251,191,36,0.12),transparent_32%),linear-gradient(135deg,#0f172a_0%,#111827_52%,#020617_100%)] sm:p-6">
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">Layanan Tambahan</p>
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">Layanan Tambahan</p>
                     <div className="mt-2 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                         <div>
                             <h3 className="text-2xl font-bold text-slate-900 dark:text-white">Pusat informasi praktis untuk wali murid</h3>
@@ -219,7 +238,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                             </p>
                         </div>
                         <button type="button"
-                            className="inline-flex items-center justify-center rounded-2xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-100"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 min-h-[44px] px-4 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 font-semibold text-white shadow-sm shadow-emerald-500/20 transition hover:from-emerald-600 hover:to-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
                             onClick={onDownloadPdf}
                         >
                             <DownloadIcon className="mr-2 h-4 w-4" />
@@ -235,9 +254,10 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                 <button
                                     key={section}
                                     type="button"
-                                    className={`group relative overflow-hidden rounded-3xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${isActive
-                                        ? 'border-transparent bg-slate-950 text-white shadow-[0_18px_40px_-28px_rgba(15,23,42,0.8)] dark:bg-white dark:text-slate-950'
-                                        : 'border-slate-200 bg-white/75 text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200 dark:hover:border-slate-600'
+                                    aria-pressed={isActive}
+                                    className={`group relative overflow-hidden min-h-[44px] rounded-3xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer ${isActive
+                                        ? 'border-transparent bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/25'
+                                        : 'border-slate-200 bg-white/80 text-slate-700 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200 dark:hover:border-emerald-700'
                                         }`}
                                     onClick={() => onSectionChange(section)}
                                 >
@@ -251,7 +271,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                         </span>
                                     </div>
                                     <p className="mt-4 text-sm font-bold">{sectionLabels[section]}</p>
-                                    <p className={`mt-2 text-xs leading-5 ${isActive ? 'text-white/75 dark:text-slate-700' : 'text-slate-500 dark:text-slate-400'}`}>
+                                    <p className={`mt-2 text-xs leading-5 ${isActive ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'}`}>
                                         {sectionDescriptions[section]}
                                     </p>
                                 </button>
@@ -304,7 +324,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                         key={filter.value}
                                         type="button"
                                         onClick={() => setTaskView(filter.value)}
-                                        className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${taskView === filter.value
+                                        className={`rounded-full min-h-[44px] px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 font-semibold transition ${taskView === filter.value
                                             ? 'bg-slate-950 text-white dark:bg-white dark:text-slate-950'
                                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                                             }`}
@@ -335,7 +355,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                                 <div className="shrink-0 rounded-2xl bg-white px-3 py-2 text-sm shadow-sm dark:bg-slate-900">
                                                     <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
                                                         <ClockIcon className="h-4 w-4 text-amber-500" />
-                                                        {dateFormatter.format(toDate(task.due_date)!)}
+                                                        {formatSafeDate(task.due_date, dateFormatter)}
                                                     </div>
                                                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                                                         {daysUntilDue === null ? 'Tanpa deadline' : daysUntilDue < 0 ? `${Math.abs(daysUntilDue)} hari lewat` : daysUntilDue === 0 ? 'Hari ini' : `${daysUntilDue} hari lagi`}
@@ -507,7 +527,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                             <div className="mt-4 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/70">
                                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Catatan Terbaru</p>
                                 <p className="mt-2 font-semibold text-slate-900 dark:text-white">{latestViolation.type}</p>
-                                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{dateFormatter.format(toDate(latestViolation.date)!)} - {latestViolation.description || 'Tidak ada deskripsi tambahan.'}</p>
+                                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{formatSafeDate(latestViolation.date, dateFormatter)} - {latestViolation.description || 'Tidak ada deskripsi tambahan.'}</p>
                             </div>
                         )}
                     </div>
@@ -579,7 +599,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                             <p className="font-semibold text-slate-900 dark:text-white">{report.title}</p>
                                             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{report.type}</p>
                                             <p className="mt-2 text-xs font-medium uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
-                                                {dateFormatter.format(toDate(report.date || report.created_at)!)}
+                                                {formatSafeDate(report.date || report.created_at, dateFormatter)}
                                             </p>
                                         </div>
                                     </div>
@@ -597,7 +617,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                 <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
                                     {selectedReport.content || 'Dokumen ini tersedia sebagai arsip portal. Unduh PDF ringkasan jika ingin menyimpan salinan.'}
                                 </p>
-                                <button type="button" className="mt-5 inline-flex items-center rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-950" onClick={onDownloadPdf}>
+                                <button type="button" className="mt-5 inline-flex items-center rounded-2xl bg-slate-950 min-h-[44px] px-4 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-950" onClick={onDownloadPdf}>
                                     <DownloadIcon className="mr-2 h-4 w-4" />
                                     Unduh Ringkasan
                                 </button>
@@ -623,8 +643,8 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                 Pastikan data wali dan nomor WhatsApp aktif agar informasi dari sekolah mudah diterima.
                             </p>
                             <div className="mt-5 flex flex-wrap gap-3">
-                                <button type="button" className="rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-950" onClick={onOpenSettings}>Buka Pengaturan</button>
-                                <button type="button" className="rounded-2xl bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700" onClick={onDownloadPdf}>Unduh PDF</button>
+                                <button type="button" className="rounded-2xl bg-slate-950 min-h-[44px] px-4 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-950" onClick={onOpenSettings}>Buka Pengaturan</button>
+                                <button type="button" className="rounded-2xl bg-slate-100 min-h-[44px] px-4 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 font-semibold text-slate-700 transition hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700" onClick={onDownloadPdf}>Unduh PDF</button>
                             </div>
                         </div>
 

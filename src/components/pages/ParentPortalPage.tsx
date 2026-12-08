@@ -1,19 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../services/supabase';
 import { logger } from '../../services/logger';
 import { useToast } from '../../hooks/useToast';
-import { Tabs, TabsContent } from '../ui/Tabs';
 import { Select } from '../ui/Select';
+import ThemeToggle from '../ui/ThemeToggle';
+import { SkipLinks } from '../AccessibilityComponents';
 import { ChildDevelopmentAnalytics } from '../ui/ChildDevelopmentAnalytics';
 import { generateReportCardPDF } from '../exports/generateReportCardPDF';
 import { generateGuardianSummaryPDF } from '../exports/generateGuardianSummaryPDF';
 import { useSemester } from '../../contexts/SemesterContext';
 import { getSemesterTerm } from '../../utils/semesterUtils';
-import { CalendarIcon } from '../Icons';
-import { AlertCircle } from 'lucide-react';
+import { CalendarIcon, SettingsIcon } from '../Icons';
+import { AlertCircle, ClipboardCheck } from 'lucide-react';
 import {
+    AnnouncementsTicker,
     GlassCard,
     getAttentionItems,
     getAttendanceSummary,
@@ -27,14 +29,17 @@ import {
     PortalAttendanceTab,
     PortalCommunicationPanel,
     PortalCommunicationTab,
-    PortalHeader,
     PortalHomeTab,
+    PortalLogoutConfirmModal,
+    PortalMobileBottomNav,
+    PortalMoreBottomSheet,
     PortalMoreTab,
-    PortalNavigation,
     PortalProgressTab,
+    PortalSidebar,
     SettingsModal,
     PortalAchievementsPanel,
     PortalBintangTab,
+    getPortalPageMeta,
     type PortalAcademicRecord,
     type PortalAnnouncement,
     type PortalAttendance,
@@ -184,10 +189,13 @@ const fetchPortalBintangEvaluations = async (studentId: string, accessCode: stri
 
 const fetchPortalData = async (studentId: string, accessCode: string): Promise<PortalData> => {
     try {
-        const { data, error } = await supabase.rpc('get_student_portal_data', {
-            student_id_param: studentId,
-            access_code_param: accessCode,
-        });
+        const [{ data, error }, bintangData] = await Promise.all([
+            supabase.rpc('get_student_portal_data', {
+                student_id_param: studentId,
+                access_code_param: accessCode,
+            }),
+            fetchPortalBintangEvaluations(studentId, accessCode),
+        ]);
 
         if (error) {
             console.error('Portal access RPC failed:', error);
@@ -213,8 +221,6 @@ const fetchPortalData = async (studentId: string, accessCode: string): Promise<P
             parent_phone: null,
             classes: { name: '-' },
         });
-
-        const bintangData = await fetchPortalBintangEvaluations(studentId, accessCode);
 
         return {
             student: { ...student, access_code: accessCode || null },
@@ -242,17 +248,65 @@ const fetchPortalData = async (studentId: string, accessCode: string): Promise<P
 export const ParentPortalPage: React.FC = () => {
     const { studentId } = useParams<{ studentId: string }>();
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const accessCode = sessionStorage.getItem('portal_access_code');
     const toast = useToast();
     const queryClient = useQueryClient();
     const { activeAcademicYear, semesters } = useSemester();
 
-    const [settingsOpen, setSettingsOpen] = useState(false);
-    const [activeTab, setActiveTab] = useState<PortalPrimaryTab>('beranda');
-    const [activeMoreSection, setActiveMoreSection] = useState<PortalMoreSection>('tugas');
-    const [selectedSemesterFilter, setSelectedSemesterFilter] = useState<PortalSemesterFilter>('all');
+    const validTabs: PortalPrimaryTab[] = ['beranda', 'perkembangan', 'kehadiran', 'bintang', 'komunikasi', 'lainnya'];
+    const validSections: PortalMoreSection[] = ['tugas', 'jadwal', 'perilaku', 'dokumen', 'pengaturan'];
+    const paramTab = searchParams.get('tab') as PortalPrimaryTab | null;
+    const paramSection = searchParams.get('section') as PortalMoreSection | null;
 
-    const { mutate: updateParentInfo } = useMutation({
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+    const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+    const [activeTab, setActiveTabState] = useState<PortalPrimaryTab>(
+        paramTab && validTabs.includes(paramTab) ? paramTab : 'beranda'
+    );
+    const [activeMoreSection, setActiveMoreSectionState] = useState<PortalMoreSection>(
+        paramSection && validSections.includes(paramSection) ? paramSection : 'tugas'
+    );
+    const [selectedSemesterFilter, setSelectedSemesterFilter] = useState<PortalSemesterFilter>('all');
+    const [isMobile, setIsMobile] = useState(() =>
+        typeof window !== 'undefined' ? window.matchMedia('(max-width: 1023px)').matches : false
+    );
+
+    useEffect(() => {
+        const mq = window.matchMedia('(max-width: 1023px)');
+        const onChange = (e: MediaQueryListEvent | MediaQueryList) => setIsMobile(e.matches);
+        onChange(mq);
+        if (mq.addEventListener) {
+            mq.addEventListener('change', onChange);
+            return () => mq.removeEventListener('change', onChange);
+        }
+        mq.addListener(onChange);
+        return () => mq.removeListener(onChange);
+    }, []);
+
+    const setActiveTab = (tab: PortalPrimaryTab) => {
+        setActiveTabState(tab);
+        setIsMoreMenuOpen(false);
+        setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('tab', tab);
+            if (tab !== 'lainnya') next.delete('section');
+            return next;
+        }, { replace: true });
+    };
+
+    const setActiveMoreSection = (section: PortalMoreSection) => {
+        setActiveMoreSectionState(section);
+        setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('tab', 'lainnya');
+            next.set('section', section);
+            return next;
+        }, { replace: true });
+    };
+
+    const { mutateAsync: updateParentInfoAsync } = useMutation({
         mutationFn: async ({ name, phone }: { name: string; phone: string }) => {
             if (!data?.student.access_code) throw new Error('Kode akses hilang.');
             const { data: result, error } = await supabase.rpc('update_parent_info', {
@@ -293,6 +347,9 @@ export const ParentPortalPage: React.FC = () => {
 
     const handleLogout = () => {
         sessionStorage.removeItem('portal_access_code');
+        queryClient.removeQueries({ queryKey: ['portalData'] });
+        setLogoutConfirmOpen(false);
+        setIsMoreMenuOpen(false);
         navigate('/', { replace: true });
     };
 
@@ -430,6 +487,8 @@ export const ParentPortalPage: React.FC = () => {
             communications: filteredCommunications,
             tasks: filteredTasks,
             announcements: filteredAnnouncements,
+            achievements: filteredAchievements,
+            phSchedules: filteredPhSchedules,
             schoolInfo: {
                 ...data.schoolInfo,
                 semester: selectedSemesterFilter === 'ganjil'
@@ -449,6 +508,8 @@ export const ParentPortalPage: React.FC = () => {
         filteredReports,
         filteredTasks,
         filteredViolations,
+        filteredAchievements,
+        filteredPhSchedules,
         selectedSemesterFilter,
     ]);
 
@@ -532,129 +593,219 @@ export const ParentPortalPage: React.FC = () => {
         setActiveTab('lainnya');
     };
 
-    return (
-        <div className="fixed inset-0 overflow-y-auto overscroll-contain bg-[linear-gradient(180deg,#e2e8f0_0%,#f8fafc_18%,#f8fafc_100%)] font-sans text-slate-900 dark:bg-[linear-gradient(180deg,#020617_0%,#0f172a_18%,#020617_100%)] dark:text-slate-100">
-            <PortalHeader
-                student={student}
-                announcements={filteredAnnouncements}
-                onLogout={handleLogout}
-                onSettingsClick={() => setSettingsOpen(true)}
-            />
+    const pageMeta = getPortalPageMeta(activeTab, activeMoreSection);
 
+    return (
+        <div className="flex h-[100svh] overflow-hidden bg-slate-50 dark:bg-slate-950/50 font-sans text-slate-900 dark:text-slate-100">
+            <SkipLinks />
+
+            {/* Desktop Sidebar — Exact Portal Guru w-72 Glass Sidebar (lg+) */}
+            {!isMobile && (
+                <div id="main-navigation" role="navigation" aria-label="Navigasi Portal Siswa" className="hidden lg:block">
+                    <PortalSidebar
+                        student={student}
+                        activeTab={activeTab}
+                        activeMoreSection={activeMoreSection}
+                        unreadMessagesCount={unreadMessagesCount}
+                        attentionCount={attentionItems.length}
+                        onSelectTab={setActiveTab}
+                        onSelectMoreSection={handleOpenMoreSection}
+                        onOpenCbt={() => navigate('/cbt/ujian')}
+                        onOpenSettings={() => setSettingsOpen(true)}
+                        onRequestLogout={() => setLogoutConfirmOpen(true)}
+                    />
+                </div>
+            )}
+
+            {/* Main Content Column — Mirrors Portal Guru Layout.tsx */}
+            <div className="flex flex-col flex-1 w-full overflow-hidden relative z-10">
+                {/* Sticky Top Header (h-16 lg:h-20) */}
+                <header
+                    className="shrink-0 flex items-center justify-between px-4 lg:px-8 sticky top-0 z-20 transition-all duration-300"
+                    style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+                    role="banner"
+                >
+                    <div className="absolute inset-0 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/5 shadow-sm" />
+
+                    <div className="relative z-10 flex items-center justify-between gap-3 w-full h-16 lg:h-20">
+                        {/* Left: Active Page Title + Student Context */}
+                        <div className="min-w-0 flex-1">
+                            <h2 className="truncate text-base lg:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+                                {pageMeta.label}
+                            </h2>
+                            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                                {student.name} • Kelas {student.classes?.name || '-'}
+                                {activeAcademicYear?.name ? ` • ${activeAcademicYear.name}` : ''}
+                            </p>
+                        </div>
+
+                        {/* Right: Semester Filter + CBT + ThemeToggle + Settings */}
+                        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                            <div className="relative w-36 sm:w-44">
+                                <CalendarIcon className="pointer-events-none absolute left-2.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-emerald-500" />
+                                <Select
+                                    value={selectedSemesterFilter}
+                                    onChange={(event) => setSelectedSemesterFilter(event.target.value as PortalSemesterFilter)}
+                                    aria-label="Filter semester portal siswa"
+                                    className="h-11 min-h-[44px] w-full rounded-xl border-slate-200 bg-white/90 pl-8 pr-7 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800/90 dark:text-white"
+                                >
+                                    <option value="all">Semua Smt</option>
+                                    <option value="ganjil">Smt Ganjil</option>
+                                    <option value="genap">Smt Genap</option>
+                                </Select>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => navigate('/cbt/ujian')}
+                                className="hidden sm:inline-flex min-h-[44px] items-center gap-2 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm shadow-emerald-600/20 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                            >
+                                <ClipboardCheck className="w-4 h-4" />
+                                <span>Ujian CBT</span>
+                            </button>
+
+                            <div className="hidden sm:block">
+                                <ThemeToggle />
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => setSettingsOpen(true)}
+                                aria-label="Pengaturan orang tua"
+                                title="Pengaturan Data Orang Tua"
+                                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-200/80 bg-white/70 hover:bg-white text-slate-600 dark:border-white/10 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                            >
+                                <SettingsIcon className="w-5 h-5" />
+                            </button>
+                        </div>
+                    </div>
+                </header>
+
+                {/* Announcements Ticker Banner */}
+                <AnnouncementsTicker announcements={filteredAnnouncements} />
+
+                {/* Scrollable Main Area */}
+                <main
+                    id="main-content"
+                    role="main"
+                    className="flex-1 overflow-y-auto overscroll-contain px-4 lg:px-8 pt-4 lg:pt-6 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-8"
+                >
+                    <div className="max-w-7xl mx-auto">
+                        <GlassCard>
+                            {activeTab === 'beranda' && (
+                                <PortalHomeTab
+                                    student={student}
+                                    attentionItems={attentionItems}
+                                    guardianSummary={guardianSummary}
+                                    weeklySummary={weeklySummary}
+                                    quickSummary={quickSummary}
+                                    recentActivities={recentActivities}
+                                    recentAnnouncements={recentAnnouncements}
+                                    onOpenTab={setActiveTab}
+                                    onOpenMoreSection={handleOpenMoreSection}
+                                    onOpenSettings={() => setSettingsOpen(true)}
+                                    onDownloadPdf={handleDownloadGuardianSummaryPDF}
+                                />
+                            )}
+
+                            {activeTab === 'perkembangan' && (
+                                <div className="space-y-6">
+                                    <PortalProgressTab
+                                        academicRecords={filteredAcademicRecords}
+                                        quizPoints={filteredQuizPoints}
+                                        averageScore={averageScore}
+                                        schoolInfo={data.schoolInfo}
+                                        onDownloadPdf={handleDownloadPDF}
+                                        analyticsContent={
+                                            <ChildDevelopmentAnalytics
+                                                academicRecords={filteredAcademicRecords}
+                                                attendanceRecords={filteredAttendance}
+                                                violations={filteredViolations}
+                                                studentName={student.name}
+                                            />
+                                        }
+                                    />
+                                    <PortalAchievementsPanel achievements={filteredAchievements} />
+                                </div>
+                            )}
+
+                            {activeTab === 'kehadiran' && (
+                                <PortalAttendanceTab
+                                    attendance={filteredAttendance}
+                                    summary={attendanceSummary}
+                                />
+                            )}
+
+                            {activeTab === 'bintang' && (
+                                <PortalBintangTab evaluations={data.bintangEvaluations || []} />
+                            )}
+
+                            {activeTab === 'komunikasi' && (
+                                <PortalCommunicationTab communications={filteredCommunications} student={student} teacher={teacher}>
+                                    <PortalCommunicationPanel communications={filteredCommunications} student={student} teacher={teacher} />
+                                </PortalCommunicationTab>
+                            )}
+
+                            {activeTab === 'lainnya' && (
+                                <PortalMoreTab
+                                    activeSection={activeMoreSection}
+                                    onSectionChange={setActiveMoreSection}
+                                    tasks={filteredTasks}
+                                    schedules={schedules}
+                                    phSchedules={filteredPhSchedules}
+                                    violations={filteredViolations}
+                                    reports={filteredReports}
+                                    schoolInfo={data.schoolInfo}
+                                    onDownloadPdf={handleDownloadPDF}
+                                    onOpenSettings={() => setSettingsOpen(true)}
+                                />
+                            )}
+                        </GlassCard>
+                    </div>
+                </main>
+            </div>
+
+            {/* Mobile Navigation (Rendered via createPortal to document.body, only when isMobile) */}
+            {isMobile && (
+                <>
+                    <PortalMobileBottomNav
+                        activeTab={activeTab}
+                        unreadMessagesCount={unreadMessagesCount}
+                        attentionCount={attentionItems.length}
+                        isMoreMenuOpen={isMoreMenuOpen}
+                        onSelectTab={setActiveTab}
+                        onToggleMoreMenu={() => setIsMoreMenuOpen((prev) => !prev)}
+                    />
+                    <PortalMoreBottomSheet
+                        isOpen={isMoreMenuOpen}
+                        activeTab={activeTab}
+                        activeMoreSection={activeMoreSection}
+                        onClose={() => setIsMoreMenuOpen(false)}
+                        onSelectTab={setActiveTab}
+                        onSelectMoreSection={handleOpenMoreSection}
+                        onOpenCbt={() => navigate('/cbt/ujian')}
+                        onOpenSettings={() => setSettingsOpen(true)}
+                        onConfirmLogout={handleLogout}
+                    />
+                </>
+            )}
+
+            {/* Modals */}
             <SettingsModal
                 isOpen={settingsOpen}
                 onClose={() => setSettingsOpen(false)}
                 student={student}
                 accessCode={accessCode ?? ''}
-                onSave={async (name, phone) => updateParentInfo({ name: name || '', phone: phone || '' })}
+                onSave={async (name, phone) => {
+                    await updateParentInfoAsync({ name, phone });
+                }}
             />
 
-            <main className="relative z-10 -mt-8 sm:-mt-14 mx-auto max-w-7xl px-3.5 sm:px-6 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:pb-14">
-                <div className="absolute inset-x-4 top-8 -z-10 h-48 rounded-[36px] bg-slate-900/8 blur-3xl dark:bg-slate-100/5 sm:inset-x-10" />
-
-                <div className="mb-4 sm:mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl sm:rounded-[24px] border border-white/70 bg-white/88 p-3.5 sm:p-4 shadow-[0_16px_40px_-28px_rgba(15,23,42,0.35)] backdrop-blur-xl animate-fade-in-up dark:border-white/10 dark:bg-slate-900/82">
-                    <div>
-                        <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Filter Data</p>
-                        <span className="mt-0.5 block text-xs sm:text-sm text-slate-600 dark:text-slate-300">Tampilkan ringkasan sesuai semester yang ingin ditinjau.</span>
-                        {activeAcademicYear?.name && (
-                            <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
-                                Tahun ajaran aktif: {activeAcademicYear.name}
-                            </span>
-                        )}
-                    </div>
-
-                    <div className="relative w-full sm:w-auto sm:min-w-[240px]">
-                        <CalendarIcon className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-emerald-500" />
-                        <Select
-                            value={selectedSemesterFilter}
-                            onChange={(event) => setSelectedSemesterFilter(event.target.value as PortalSemesterFilter)}
-                            aria-label="Filter semester portal wali murid"
-                            className="h-11 min-h-[44px] w-full rounded-xl border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                        >
-                            <option value="all">Semua Semester</option>
-                            <option value="ganjil">Semester Ganjil</option>
-                            <option value="genap">Semester Genap</option>
-                        </Select>
-                    </div>
-                </div>
-
-                <GlassCard className="animate-fade-in-up delay-100">
-                    <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as PortalPrimaryTab)} className="w-full">
-                        <PortalNavigation
-                            activeTab={activeTab}
-                            unreadMessagesCount={unreadMessagesCount}
-                            attentionCount={attentionItems.length}
-                        />
-
-                        <TabsContent value="beranda">
-                            <PortalHomeTab
-                                student={student}
-                                attentionItems={attentionItems}
-                                guardianSummary={guardianSummary}
-                                weeklySummary={weeklySummary}
-                                quickSummary={quickSummary}
-                                recentActivities={recentActivities}
-                                recentAnnouncements={recentAnnouncements}
-                                onOpenTab={setActiveTab}
-                                onOpenMoreSection={handleOpenMoreSection}
-                                onOpenSettings={() => setSettingsOpen(true)}
-                                onDownloadPdf={handleDownloadGuardianSummaryPDF}
-                            />
-                        </TabsContent>
-
-                        <TabsContent value="perkembangan" className="space-y-6">
-                            <PortalProgressTab
-                                academicRecords={filteredAcademicRecords}
-                                quizPoints={filteredQuizPoints}
-                                averageScore={averageScore}
-                                schoolInfo={data.schoolInfo}
-                                onDownloadPdf={handleDownloadPDF}
-                                analyticsContent={
-                                    <ChildDevelopmentAnalytics
-                                        academicRecords={filteredAcademicRecords}
-                                        attendanceRecords={filteredAttendance}
-                                        violations={filteredViolations}
-                                        studentName={student.name}
-                                    />
-                                }
-                            />
-                            <PortalAchievementsPanel achievements={filteredAchievements} />
-                        </TabsContent>
-
-                        <TabsContent value="kehadiran">
-                            <PortalAttendanceTab
-                                attendance={filteredAttendance}
-                                summary={attendanceSummary}
-                            />
-                        </TabsContent>
-
-                        <TabsContent value="bintang">
-                            <PortalBintangTab evaluations={data.bintangEvaluations || []} />
-                        </TabsContent>
-
-                        <TabsContent value="komunikasi">
-                            <PortalCommunicationTab communications={filteredCommunications} student={student} teacher={teacher}>
-                                <PortalCommunicationPanel communications={filteredCommunications} student={student} teacher={teacher} />
-                            </PortalCommunicationTab>
-                        </TabsContent>
-
-                        <TabsContent value="lainnya">
-                            <PortalMoreTab
-                                activeSection={activeMoreSection}
-                                onSectionChange={setActiveMoreSection}
-                                tasks={filteredTasks}
-                                schedules={schedules}
-                                phSchedules={filteredPhSchedules}
-                                violations={filteredViolations}
-                                reports={filteredReports}
-                                schoolInfo={data.schoolInfo}
-                                onDownloadPdf={handleDownloadPDF}
-                                onOpenSettings={() => setSettingsOpen(true)}
-                            />
-                        </TabsContent>
-                    </Tabs>
-                </GlassCard>
-            </main>
+            <PortalLogoutConfirmModal
+                isOpen={logoutConfirmOpen}
+                onCancel={() => setLogoutConfirmOpen(false)}
+                onConfirm={handleLogout}
+            />
         </div>
     );
 };

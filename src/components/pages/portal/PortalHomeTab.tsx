@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertTriangle, ShieldAlert } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { AlertTriangle, ClipboardCheck, ShieldAlert } from 'lucide-react';
 import { BellIcon, BookOpenIcon, BrainCircuitIcon, CalendarIcon, CheckCircleIcon, DownloadIcon, SendIcon, SparklesIcon } from '../../Icons';
 import type {
     PortalActivityItem,
@@ -33,6 +34,12 @@ const dateFormatter = new Intl.DateTimeFormat('id-ID', {
     year: 'numeric',
 });
 
+const formatSafeDate = (val?: string | null): string => {
+    if (!val) return '-';
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? '-' : dateFormatter.format(d);
+};
+
 export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
     student: _student,
     attentionItems,
@@ -46,6 +53,8 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
     onOpenSettings: _onOpenSettings,
     onDownloadPdf,
 }) => {
+    const navigate = useNavigate();
+
     const summaryCards = [
         {
             label: 'Rata-rata Nilai',
@@ -75,6 +84,12 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
 
     const quickActions = [
         {
+            label: 'Ujian Online (CBT)',
+            description: 'Masuk ruang ujian CBT siswa menggunakan NIS dan token.',
+            icon: ClipboardCheck,
+            action: () => navigate('/cbt/ujian'),
+        },
+        {
             label: 'Komunikasi Guru',
             description: 'Buka pesan masuk dan kirim tindak lanjut ke guru kelas.',
             icon: SendIcon,
@@ -85,12 +100,6 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
             description: 'Periksa presensi siswa pada semester yang sedang dipilih.',
             icon: CalendarIcon,
             action: () => onOpenTab('kehadiran'),
-        },
-        {
-            label: 'Periksa Tugas',
-            description: 'Tinjau tugas yang masih aktif dan tenggat terdekat.',
-            icon: BookOpenIcon,
-            action: () => onOpenMoreSection('tugas'),
         },
         {
             label: 'Unduh Ringkasan',
@@ -153,7 +162,7 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
                                          card.label === 'Tugas Aktif' ? 'Tugas Berjalan' :
                                          card.label === 'Pesan Belum Dibaca' ? 'Pesan Baru' : card.label}
                                     </span>
-                                    <span className={`inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-white/80 dark:bg-white/10 shadow-sm transition-transform duration-300 group-hover:scale-110 ${isNewMessage ? 'animate-bounce bg-rose-100 text-rose-700' : ''}`}>
+                                    <span className={`inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-white/80 dark:bg-white/10 shadow-sm transition-transform duration-300 group-hover:scale-110 ${isNewMessage ? 'animate-bounce motion-reduce:animate-none bg-rose-100 text-rose-700' : ''}`}>
                                         <card.icon className="h-4.5 w-4.5" />
                                     </span>
                                 </div>
@@ -343,10 +352,10 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
                             ) : (
                                 attentionItems.map((item) => {
                                     const toneClass = item.severity === 'critical'
-                                        ? 'border-rose-200 bg-rose-50/50 text-rose-850 hover:bg-rose-50 dark:border-rose-900/30 dark:bg-rose-950/20 dark:text-rose-250 dark:hover:bg-rose-950/30'
+                                        ? 'border-rose-200 bg-rose-50/50 text-rose-800 hover:bg-rose-50 dark:border-rose-900/30 dark:bg-rose-950/20 dark:text-rose-200 dark:hover:bg-rose-950/30'
                                         : item.severity === 'warning'
-                                            ? 'border-amber-200 bg-amber-50/50 text-amber-850 hover:bg-amber-50 dark:border-amber-900/30 dark:bg-amber-950/20 dark:text-amber-250 dark:hover:bg-amber-950/30'
-                                            : 'border-sky-200 bg-sky-50/50 text-sky-850 hover:bg-sky-50 dark:border-sky-900/30 dark:bg-sky-950/20 dark:text-sky-250 dark:hover:bg-sky-950/30';
+                                            ? 'border-amber-200 bg-amber-50/50 text-amber-800 hover:bg-amber-50 dark:border-amber-900/30 dark:bg-amber-950/20 dark:text-amber-200 dark:hover:bg-amber-950/30'
+                                            : 'border-sky-200 bg-sky-50/50 text-sky-800 hover:bg-sky-50 dark:border-sky-900/30 dark:bg-sky-950/20 dark:text-sky-200 dark:hover:bg-sky-950/30';
 
                                     return (
                                         <button
@@ -376,7 +385,7 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
                     {/* B. School Announcements (Pengumuman Sekolah) */}
                     <div className="rounded-[32px] border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 transition-all duration-300 hover:shadow-md">
                         <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3.5">
-                            <BellIcon className="h-5 w-5 text-amber-500 animate-pulse" />
+                            <BellIcon className="h-5 w-5 text-amber-500 animate-pulse motion-reduce:animate-none" />
                             <h4 className="text-lg font-bold text-slate-900 dark:text-white">Pengumuman Sekolah</h4>
                         </div>
                         
@@ -389,7 +398,7 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
                                         <div className="flex items-start justify-between gap-3">
                                             <p className="font-bold text-sm text-slate-900 dark:text-white leading-relaxed">{announcement.title}</p>
                                             {announcement.date && (
-                                                <span className="text-xxs font-medium text-slate-400 whitespace-nowrap">{dateFormatter.format(new Date(announcement.date))}</span>
+                                                <span className="text-xxs font-medium text-slate-400 whitespace-nowrap">{formatSafeDate(announcement.date)}</span>
                                             )}
                                         </div>
                                         <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{announcement.content}</p>
@@ -404,7 +413,7 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
                         <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3.5">
                             <h4 className="text-lg font-bold text-slate-900 dark:text-white">Aktivitas Terbaru Siswa</h4>
                             <button type="button"
-                                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-350 dark:hover:bg-slate-800 transition-all"
+                                className="min-h-[44px] inline-flex items-center rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 transition-all cursor-pointer"
                                 onClick={onDownloadPdf}
                             >
                                 📥 Ekspor PDF
@@ -423,7 +432,7 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
                                             <p className="font-bold text-sm text-slate-900 dark:text-white">{activity.title}</p>
                                             <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{activity.description}</p>
                                             <p className="mt-2 text-xxs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                                                {dateFormatter.format(new Date(activity.createdAt))}
+                                                {formatSafeDate(activity.createdAt)}
                                             </p>
                                         </div>
                                     </div>

@@ -32,34 +32,48 @@ interface AnnouncementsTickerProps {
     announcements: PortalAnnouncement[];
 }
 
+function formatTickerDate(value?: string | null): string {
+    if (!value) return '-';
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID');
+}
+
 export const AnnouncementsTicker: React.FC<AnnouncementsTickerProps> = ({ announcements }) => {
     const [currentIndex, setCurrentIndex] = useState(0);
 
     useEffect(() => {
         if (announcements.length <= 1) return;
+        const prefersReduced =
+            typeof window !== 'undefined' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (prefersReduced) return;
+
         const interval = setInterval(() => {
-            setCurrentIndex(prev => (prev + 1) % announcements.length);
+            if (typeof document !== 'undefined' && document.hidden) return;
+            setCurrentIndex((prev) => (prev + 1) % announcements.length);
         }, 5000);
         return () => clearInterval(interval);
     }, [announcements.length]);
 
     if (!announcements.length) return null;
+    const activeIdx = currentIndex % announcements.length;
 
     return (
-        <div className="border-b border-white/10 bg-slate-950/50 backdrop-blur-md">
-            <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2 text-slate-100 sm:px-6">
-                <BellIcon className="h-4 w-4 text-amber-300" />
+        <div className="border-b border-emerald-200/60 dark:border-emerald-900/40 bg-emerald-50/90 dark:bg-emerald-950/40 backdrop-blur-md">
+            <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2 text-emerald-950 dark:text-emerald-100 lg:px-8">
+                <BellIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <div className="flex-1 overflow-hidden relative h-5">
                     {announcements.map((ann, idx) => (
                         <div
                             key={ann.id}
-                            className={`absolute inset-0 flex items-center transition-all duration-500 transform ${idx === currentIndex ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0'
-                                }`}
+                            className={`absolute inset-0 flex items-center transition-all duration-500 motion-reduce:transition-none transform ${
+                                idx === activeIdx ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none'
+                            }`}
                         >
-                            <span className="mr-2 truncate text-xs font-semibold uppercase tracking-[0.18em] text-amber-200/90">
-                                [{new Date(ann.date || '').toLocaleDateString('id-ID')}]
+                            <span className="mr-2 shrink-0 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-300">
+                                [{formatTickerDate(ann.date)}]
                             </span>
-                            <span className="truncate text-sm text-slate-100/90">
+                            <span className="truncate text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100">
                                 {ann.title}: {ann.content}
                             </span>
                         </div>
@@ -85,6 +99,7 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, student, accessCode, onSave }) => {
     const [name, setName] = useState(student.parent_name || '');
     const [phone, setPhone] = useState(student.parent_phone || '');
+    const [formError, setFormError] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
 
     // Push notification state
@@ -104,6 +119,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
         if (!isOpen) return;
         setName(student.parent_name || '');
         setPhone(student.parent_phone || '');
+        setFormError(null);
         setPushError(null);
         const supported = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
         setPushSupported(supported);
@@ -129,12 +145,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        const trimmedName = name.trim();
+        const normalizedPhone = phone.replace(/[\s-]+/g, '').trim();
+        if (trimmedName.length < 2) {
+            setFormError('Nama orang tua / wali minimal 2 karakter.');
+            return;
+        }
+        if (!/^(\+?62|0)8[1-9][0-9]{6,11}$/.test(normalizedPhone)) {
+            setFormError('Format nomor WhatsApp tidak valid. Gunakan awalan 08 atau +628.');
+            return;
+        }
+        setFormError(null);
         setIsSaving(true);
         try {
-            await onSave(name, phone);
+            await onSave(trimmedName, normalizedPhone);
             onClose();
         } catch (error) {
-            console.error(error);
+            setFormError(error instanceof Error ? error.message : 'Gagal menyimpan perubahan. Silakan coba lagi.');
         } finally {
             setIsSaving(false);
         }
@@ -215,6 +242,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
                             <p className="text-xs text-red-500">{pushError}</p>
                         )}
                     </div>
+                )}
+
+                {formError && (
+                    <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                        {formError}
+                    </p>
                 )}
 
                 <div className="flex justify-end gap-2 mt-6">
