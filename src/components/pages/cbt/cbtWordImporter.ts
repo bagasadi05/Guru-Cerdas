@@ -18,7 +18,12 @@
 
 import JSZip from 'jszip';
 import type { CbtQuestionType } from '@/types/cbt';
-import type { UpsertQuestionInput } from '@/services/cbtService';
+import { sanitizeCbtImageUrl, type UpsertQuestionInput } from '@/services/cbtService';
+
+const MAX_DOCX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
+const MAX_DOCX_XML_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_DOCX_IMAGES = 60;
+const MAX_DOCX_TOTAL_IMAGE_BYTES = 40 * 1024 * 1024; // 40 MB
 
 export interface ParsedWordOption {
   option_label: string;
@@ -69,12 +74,19 @@ function parseRelationshipsXml(relsXml: string): Map<string, string> {
   const map = new Map<string, string>();
   const relMatches = relsXml.match(/<Relationship\b[^>]*>/g) ?? [];
   for (const tag of relMatches) {
+    if (/\bTargetMode="External"/i.test(tag)) continue;
+    const typeMatch = tag.match(/\bType="([^"]+)"/);
+    if (typeMatch && !typeMatch[1].toLowerCase().includes('/image')) continue;
     const idMatch = tag.match(/\bId="([^"]+)"/);
     const targetMatch = tag.match(/\bTarget="([^"]+)"/);
     if (idMatch && targetMatch) {
       const normalized = targetMatch[1].replace(/^\/+/, '');
-      const fullPath = normalized.startsWith('word/') ? normalized : `word/${normalized.replace(/^\.\.\//, '')}`;
-      map.set(idMatch[1], fullPath);
+      if (normalized.includes('..')) {
+        const cleaned = normalized.replace(/^(?:\.\.\/)+/, '');
+        map.set(idMatch[1], cleaned.startsWith('word/') ? cleaned : `word/${cleaned}`);
+      } else {
+        map.set(idMatch[1], normalized.startsWith('word/') ? normalized : `word/${normalized}`);
+      }
     }
   }
   return map;
@@ -82,18 +94,23 @@ function parseRelationshipsXml(relsXml: string): Map<string, string> {
 
 function extractParagraphsFromDocumentXml(xml: string): DocxParagraph[] {
   const paragraphs: DocxParagraph[] = [];
-  const pMatches = xml.match(/<w:p[\s\S]*?<\/w:p>/g) ?? [];
+  // Remove mc:Fallback blocks to prevent duplicate text/images from alternate DrawingML shapes
+  const cleanedXml = xml.replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, '');
+  // Match strictly <w:p> or <w:p ...>, never <w:pPr> or <w:pStyle>
+  const pMatches = cleanedXml.match(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g) ?? [];
   for (const pXml of pMatches) {
-    const texts = pXml.match(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g) ?? [];
+    const texts = pXml.match(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g) ?? [];
     const text = texts
       .map((t) => decodeXmlEntities(t.replace(/<[^>]+>/g, '')))
       .join('')
       .trim();
 
     const imageRids: string[] = [];
-    const embedMatches = pXml.matchAll(/\br:(?:embed|id)="(rId\d+)"/g);
-    for (const m of embedMatches) {
-      if (m[1] && !imageRids.includes(m[1])) imageRids.push(m[1]);
+    // Only extract image relationships inside DrawingML (<a:blip>) or VML (<v:imagedata>), supporting non-numeric rIds
+    const imgTags = pXml.match(/<(?:a:blip|v:imagedata)\b[^>]*>/g) ?? [];
+    for (const tag of imgTags) {
+      const m = tag.match(/\br:(?:embed|id)="([^"]+)"/);
+      if (m?.[1] && !imageRids.includes(m[1])) imageRids.push(m[1]);
     }
 
     if (text || imageRids.length > 0) {
@@ -114,22 +131,31 @@ async function resolveImageBlobs(
   }
 
   const blobMap = new Map<string, Blob>();
+  let totalBytes = 0;
+  let count = 0;
   for (const rid of neededRids) {
+    if (count >= MAX_DOCX_IMAGES) break;
     const mediaPath = relsMap.get(rid);
     if (!mediaPath) continue;
     const mime = guessMimeFromPath(mediaPath);
     if (!mime) continue;
     const entry = zip.file(mediaPath);
     if (!entry) continue;
-    const bytes = await entry.async('uint8array');
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    blobMap.set(rid, new Blob([copy], { type: mime }));
+    const ab = await entry.async('arraybuffer');
+    totalBytes += ab.byteLength;
+    if (totalBytes > MAX_DOCX_TOTAL_IMAGE_BYTES) {
+      throw new Error('Total ukuran gambar di dalam file Word terlalu besar (maksimal 40 MB).');
+    }
+    blobMap.set(rid, new Blob([ab], { type: mime }));
+    count += 1;
   }
   return blobMap;
 }
 
 export async function parseDocxQuestions(file: File): Promise<ParsedWordQuestion[]> {
+  if (file.size > MAX_DOCX_FILE_BYTES) {
+    throw new Error('Ukuran file Word terlalu besar (maksimal 25 MB).');
+  }
   const buffer = await file.arrayBuffer();
   const zip = await JSZip.loadAsync(buffer);
   const docFile = zip.file('word/document.xml');
@@ -138,6 +164,9 @@ export async function parseDocxQuestions(file: File): Promise<ParsedWordQuestion
   }
 
   const xml = await docFile.async('string');
+  if (xml.length > MAX_DOCX_XML_BYTES) {
+    throw new Error('Konten XML file Word terlalu besar (maksimal 10 MB).');
+  }
   const paragraphs = extractParagraphsFromDocumentXml(xml);
 
   const relsFile = zip.file('word/_rels/document.xml.rels');
@@ -179,11 +208,11 @@ function parseSingleBlock(
     const firstBlob = para.imageRids.map((rid) => imageBlobMap.get(rid)).find(Boolean);
 
     if (!line && firstBlob) {
-      // Standalone image paragraph: attach to latest option if options started, else question image
+      // Standalone image paragraph: attach to latest option if options started, else question image (ignore post-KUNCI images)
       if (options.length > 0 && !keyRaw) {
         const lastOpt = options[options.length - 1];
         if (!lastOpt.option_image_blob) lastOpt.option_image_blob = firstBlob;
-      } else if (!questionImageBlob) {
+      } else if (options.length === 0 && !keyRaw && !questionImageBlob) {
         questionImageBlob = firstBlob;
       }
       continue;
@@ -198,7 +227,7 @@ function parseSingleBlock(
       const parsed = Number(line.replace(/^BOBOT\s*:/i, '').trim());
       if (!Number.isNaN(parsed) && parsed > 0) weight = parsed;
     } else if (/^GAMBAR\s*:/i.test(line)) {
-      questionImageUrl = line.replace(/^GAMBAR\s*:/i, '').trim();
+      questionImageUrl = sanitizeCbtImageUrl(line.replace(/^GAMBAR\s*:/i, '').trim()) ?? '';
     } else if (/^TANYA\s*:/i.test(line)) {
       questionText = line.replace(/^TANYA\s*:/i, '').trim();
       if (firstBlob && !questionImageBlob) questionImageBlob = firstBlob;
@@ -206,9 +235,9 @@ function parseSingleBlock(
       keyRaw = line.replace(/^KUNCI\s*:/i, '').trim().toUpperCase();
     } else if (/^PEMBAHASAN\s*:/i.test(line)) {
       discussion = line.replace(/^PEMBAHASAN\s*:/i, '').trim();
-    } else if (/^[A-E][.)]\s*/i.test(line)) {
+    } else if (/^[A-E][.)]\s+/i.test(line) && !/^(?:e\.g\.|a\.m\.|a\.n\.)/i.test(line)) {
       const label = line.charAt(0).toUpperCase();
-      const rawText = line.replace(/^[A-E][.)]\s*/i, '').trim();
+      const rawText = line.replace(/^[A-E][.)]\s+/i, '').trim();
       if (qType === 'MENJODOHKAN' && rawText.includes('=>')) {
         const [left, right] = rawText.split('=>').map((s) => s.trim());
         options.push({

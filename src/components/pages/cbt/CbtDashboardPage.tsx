@@ -301,6 +301,10 @@ const CbtDashboardPage: React.FC = () => {
   const handleCreateQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBankId || !qText.trim()) return;
+    if (uploadingImageTarget !== null) {
+      notify('error', 'Tunggu proses unggah gambar selesai sebelum menyimpan soal.');
+      return;
+    }
     try {
       const rawItems = [
         { lbl: 'A', text: optA, pair: pairA, bs: bsA, img: preservedOptImages.A ?? '' },
@@ -315,7 +319,7 @@ const CbtDashboardPage: React.FC = () => {
         return;
       }
 
-      let options: Array<{ option_label: string; option_text: string; pair_text?: string; is_correct: boolean }> = [];
+      let options: Array<{ option_label: string; option_text: string; option_image_url?: string; pair_text?: string; is_correct: boolean }> = [];
       let answerKey: unknown = null;
 
       if (qType === 'PG') {
@@ -330,14 +334,14 @@ const CbtDashboardPage: React.FC = () => {
         const map: Record<string, string> = {};
         options = rawItems.map((i) => {
           map[i.lbl] = i.bs;
-          return { option_label: i.lbl, option_text: i.text, is_correct: i.bs === 'BENAR' };
+          return { option_label: i.lbl, option_text: i.text, option_image_url: i.img, is_correct: i.bs === 'BENAR' };
         });
         answerKey = map;
       } else if (qType === 'MENJODOHKAN') {
         const map: Record<string, string> = {};
         options = rawItems.map((i) => {
           map[i.lbl] = i.pair.trim();
-          return { option_label: i.lbl, option_text: i.text, pair_text: i.pair.trim(), is_correct: true };
+          return { option_label: i.lbl, option_text: i.text, option_image_url: i.img, pair_text: i.pair.trim(), is_correct: true };
         });
         answerKey = map;
       }
@@ -415,38 +419,58 @@ const CbtDashboardPage: React.FC = () => {
     e.target.value = '';
     if (!file || !selectedBankId) return;
     setLoading(true);
+    let importedCount = 0;
+    let uploadedImages = 0;
+    let failedCount = 0;
+    let lastErrorMsg = '';
     try {
       const parsed = await parseDocxQuestions(file);
       const validItems = parsed.filter((p) => p.valid);
+      const skippedInvalid = parsed.length - validItems.length;
       if (validItems.length === 0) {
-        notify('error', 'Tidak ada soal valid ditemukan. Pastikan setiap soal diawali [SOAL].');
+        notify('error', 'Tidak ada soal valid ditemukan. Pastikan setiap soal diawali [SOAL] dan memiliki teks/opsi/KUNCI lengkap.');
         return;
       }
-      let uploadedImages = 0;
       for (const item of validItems) {
-        if (item.question_image_blob && !item.question_image_url) {
-          item.question_image_url = await uploadCbtImage(item.question_image_blob, 'question');
-          uploadedImages += 1;
-        }
-        for (const opt of item.options) {
-          if (opt.option_image_blob && !opt.option_image_url) {
-            opt.option_image_url = await uploadCbtImage(opt.option_image_blob, 'option');
+        try {
+          if (item.question_image_blob && !item.question_image_url) {
+            item.question_image_url = await uploadCbtImage(item.question_image_blob, 'question');
             uploadedImages += 1;
           }
+          for (const opt of item.options) {
+            if (opt.option_image_blob && !opt.option_image_url) {
+              opt.option_image_url = await uploadCbtImage(opt.option_image_blob, 'option');
+              uploadedImages += 1;
+            }
+          }
+          await upsertQuestionWithOptions(toUpsertQuestionInput(selectedBankId, item));
+          importedCount += 1;
+        } catch (itemErr) {
+          failedCount += 1;
+          lastErrorMsg = itemErr instanceof Error ? itemErr.message : 'Gagal menyimpan salah satu soal.';
         }
-        await upsertQuestionWithOptions(toUpsertQuestionInput(selectedBankId, item));
       }
-      const updated = await listQuestionsByBank(selectedBankId);
-      setQuestions(updated);
-      notify(
-        'success',
-        uploadedImages > 0
-          ? `Berhasil mengimpor ${validItems.length} soal dan ${uploadedImages} gambar dari Word.`
-          : `Berhasil mengimpor ${validItems.length} soal dari Word.`
-      );
+      const imgNote = uploadedImages > 0 ? ` dan ${uploadedImages} gambar` : '';
+      const skipNote = skippedInvalid > 0 ? ` (${skippedInvalid} blok tidak valid dilewati)` : '';
+      if (failedCount > 0) {
+        notify(
+          'error',
+          `Impor parsial: ${importedCount} soal${imgNote} tersimpan, ${failedCount} gagal${skipNote}. Detail: ${lastErrorMsg}`
+        );
+      } else {
+        notify('success', `Berhasil mengimpor ${importedCount} soal${imgNote} dari Word${skipNote}.`);
+      }
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal membaca file .docx.');
     } finally {
+      if (importedCount > 0 && selectedBankId) {
+        try {
+          const updated = await listQuestionsByBank(selectedBankId);
+          setQuestions(updated);
+        } catch {
+          // Ignore refresh error on partial recovery
+        }
+      }
       setLoading(false);
     }
   };
@@ -1108,9 +1132,14 @@ const CbtDashboardPage: React.FC = () => {
                     )}
                     <button
                       type="submit"
-                      className="w-full sm:w-auto px-5 min-h-[44px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-sm shadow-brand-600/20 active:scale-[0.98] transition-all cursor-pointer"
+                      disabled={uploadingImageTarget !== null}
+                      className="w-full sm:w-auto px-5 min-h-[44px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm shadow-brand-600/20 active:scale-[0.98] transition-all cursor-pointer"
                     >
-                      {editingQuestionId ? 'Simpan Perubahan' : 'Simpan Soal'}
+                      {uploadingImageTarget !== null
+                        ? 'Mengunggah gambar...'
+                        : editingQuestionId
+                          ? 'Simpan Perubahan'
+                          : 'Simpan Soal'}
                     </button>
                   </div>
                 </form>
@@ -2048,8 +2077,19 @@ const CbtDashboardPage: React.FC = () => {
                     <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
                       {q.options.map((o) => (
                         <li key={o.id} className={o.is_correct ? 'font-bold text-emerald-600 dark:text-emerald-400' : ''}>
-                          {o.option_label}. {o.option_text}
-                          {o.pair_text ? ` ↔ ${o.pair_text}` : ''}
+                          <div>
+                            {o.option_label}. {o.option_text}
+                            {o.pair_text ? ` ↔ ${o.pair_text}` : ''}
+                          </div>
+                          {o.option_image_url && (
+                            <img
+                              src={o.option_image_url}
+                              alt={`Gambar opsi ${o.option_label}`}
+                              loading="lazy"
+                              decoding="async"
+                              className="max-h-28 rounded-lg border border-slate-200 dark:border-slate-700 object-contain mt-1"
+                            />
+                          )}
                         </li>
                       ))}
                     </ul>

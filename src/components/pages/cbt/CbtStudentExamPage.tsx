@@ -114,6 +114,7 @@ const CbtStudentExamPage: React.FC = () => {
   const [cheatWarningBanner, setCheatWarningBanner] = useState<string>('');
   const [fullscreenBlocked, setFullscreenBlocked] = useState<boolean>(false);
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
+  const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
   const initialViewportRef = useRef<{ w: number; h: number } | null>(null);
   const enteredFullscreenRef = useRef<boolean>(false);
   const isFlushingRef = useRef<boolean>(false);
@@ -883,11 +884,25 @@ const CbtStudentExamPage: React.FC = () => {
               </div>
 
               {currentQ.question_image_url && (
-                <img
-                  src={currentQ.question_image_url}
-                  alt="Lampiran soal"
-                  className="max-h-72 rounded-xl border border-slate-200 dark:border-slate-700 object-contain"
-                />
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setZoomedImageUrl(currentQ.question_image_url ?? null)}
+                    className="group relative inline-block text-left cursor-zoom-in focus:outline-none"
+                    title="Ketuk untuk memperbesar gambar"
+                  >
+                    <img
+                      src={currentQ.question_image_url}
+                      alt="Lampiran soal"
+                      loading="eager"
+                      decoding="async"
+                      className="max-h-72 rounded-xl border border-slate-200 dark:border-slate-700 object-contain transition group-hover:opacity-95"
+                    />
+                  </button>
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                    Ketuk gambar untuk memperbesar
+                  </p>
+                </div>
               )}
 
               {/* Answer Input by Question Type */}
@@ -921,7 +936,13 @@ const CbtStudentExamPage: React.FC = () => {
                             <img
                               src={opt.option_image_url}
                               alt={`Lampiran opsi ${opt.option_label}`}
-                              className="max-h-44 rounded-lg border border-slate-200 dark:border-slate-700 object-contain mt-1"
+                              decoding="async"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setZoomedImageUrl(opt.option_image_url ?? null);
+                              }}
+                              title="Ketuk gambar untuk memperbesar"
+                              className="max-h-44 rounded-lg border border-slate-200 dark:border-slate-700 object-contain mt-1 cursor-zoom-in"
                             />
                           )}
                         </span>
@@ -970,7 +991,13 @@ const CbtStudentExamPage: React.FC = () => {
                             <img
                               src={opt.option_image_url}
                               alt={`Lampiran opsi ${opt.option_label}`}
-                              className="max-h-44 rounded-lg border border-slate-200 dark:border-slate-700 object-contain mt-1"
+                              decoding="async"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setZoomedImageUrl(opt.option_image_url ?? null);
+                              }}
+                              title="Ketuk gambar untuk memperbesar"
+                              className="max-h-44 rounded-lg border border-slate-200 dark:border-slate-700 object-contain mt-1 cursor-zoom-in"
                             />
                           )}
                         </span>
@@ -995,7 +1022,19 @@ const CbtStudentExamPage: React.FC = () => {
                       >
                         <div className="flex items-start gap-2.5 text-sm sm:text-base">
                           <span className="font-bold text-brand-600 dark:text-brand-400">{opt.option_label}.</span>
-                          <span>{opt.option_text}</span>
+                          <div className="space-y-1.5">
+                            <span>{opt.option_text}</span>
+                            {opt.option_image_url && (
+                              <img
+                                src={opt.option_image_url}
+                                alt={`Lampiran pernyataan ${opt.option_label}`}
+                                decoding="async"
+                                onClick={() => setZoomedImageUrl(opt.option_image_url ?? null)}
+                                title="Ketuk gambar untuk memperbesar"
+                                className="max-h-40 rounded-lg border border-slate-200 dark:border-slate-700 object-contain cursor-zoom-in"
+                              />
+                            )}
+                          </div>
                         </div>
                         <div className="grid grid-cols-2 gap-2 shrink-0">
                           {(['BENAR', 'SALAH'] as const).map((val) => {
@@ -1047,7 +1086,19 @@ const CbtStudentExamPage: React.FC = () => {
                       >
                         <div className="flex items-start gap-2.5 text-sm sm:text-base">
                           <span className="font-bold text-brand-600 dark:text-brand-400">{opt.option_label}.</span>
-                          <span>{opt.option_text}</span>
+                          <div className="space-y-1.5">
+                            <span>{opt.option_text}</span>
+                            {opt.option_image_url && (
+                              <img
+                                src={opt.option_image_url}
+                                alt={`Lampiran item ${opt.option_label}`}
+                                decoding="async"
+                                onClick={() => setZoomedImageUrl(opt.option_image_url ?? null)}
+                                title="Ketuk gambar untuk memperbesar"
+                                className="max-h-40 rounded-lg border border-slate-200 dark:border-slate-700 object-contain cursor-zoom-in"
+                              />
+                            )}
+                          </div>
                         </div>
                         <select
                           aria-label={`Pasangan untuk ${opt.option_label}`}
@@ -1188,6 +1239,31 @@ const CbtStudentExamPage: React.FC = () => {
           </button>
         </aside>
       </main>
+
+      {zoomedImageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Perbesar gambar soal"
+          onClick={() => setZoomedImageUrl(null)}
+          className="fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-4"
+        >
+          <div className="max-w-4xl w-full flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
+            <img
+              src={zoomedImageUrl}
+              alt="Tampilan diperbesar"
+              className="max-h-[82vh] max-w-full rounded-xl object-contain bg-white dark:bg-slate-900 shadow-2xl"
+            />
+            <button
+              type="button"
+              onClick={() => setZoomedImageUrl(null)}
+              className="px-5 min-h-[42px] py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold shadow hover:bg-slate-100 cursor-pointer"
+            >
+              Tutup Gambar
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

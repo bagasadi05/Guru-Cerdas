@@ -200,7 +200,7 @@ export async function upsertQuestionWithOptions(input: UpsertQuestionInput): Pro
     user_id: userId,
     question_type: input.question_type,
     question_text: input.question_text.trim(),
-    question_image_url: input.question_image_url?.trim() ?? '',
+    question_image_url: sanitizeCbtImageUrl(input.question_image_url),
     difficulty: input.difficulty ?? 'Sedang',
     weight: Number(input.weight ?? 1),
     answer_key_json: input.answer_key_json ?? null,
@@ -230,7 +230,7 @@ export async function upsertQuestionWithOptions(input: UpsertQuestionInput): Pro
       question_id: questionId,
       option_label: o.option_label.trim(),
       option_text: o.option_text.trim(),
-      option_image_url: o.option_image_url?.trim() ?? '',
+      option_image_url: sanitizeCbtImageUrl(o.option_image_url),
       pair_text: o.pair_text?.trim() ?? '',
       is_correct: Boolean(o.is_correct),
       sort_order: idx + 1,
@@ -702,7 +702,21 @@ export async function extendParticipantDeadline(
 const CBT_MEDIA_BUCKET = 'cbt_media';
 const ALLOWED_CBT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const MAX_CBT_RAW_BYTES = 10 * 1024 * 1024; // 10 MB before compression
-const MAX_CBT_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB bucket limit
+const MAX_CBT_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB bucket limit (egress-friendly for 100+ students)
+const MAX_CBT_GIF_BYTES = 512 * 1024; // 512 KB cap for animated GIFs
+
+export function sanitizeCbtImageUrl(raw?: string | null): string {
+  const val = (raw ?? '').trim();
+  if (!val) return '';
+  if (val.startsWith('/assets-r2/') || val.startsWith('/')) return val;
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:') return parsed.toString();
+  } catch {
+    return '';
+  }
+  return '';
+}
 
 async function compressCbtImageBlob(
   blob: Blob,
@@ -724,7 +738,7 @@ async function compressCbtImageBlob(
       el.src = objectUrl;
     });
 
-    const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+    const scale = Math.min(1, maxWidth / Math.max(1, img.width), maxWidth / Math.max(1, img.height));
     const width = Math.max(1, Math.round(img.width * scale));
     const height = Math.max(1, Math.round(img.height * scale));
 
@@ -733,16 +747,24 @@ async function compressCbtImageBlob(
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      return { blob, contentType: rawType, ext: rawType === 'image/png' ? 'png' : 'jpg' };
+      const ext = rawType === 'image/png' ? 'png' : rawType === 'image/webp' ? 'webp' : 'jpg';
+      return { blob, contentType: rawType, ext };
+    }
+
+    // Preserve transparency for PNG/WebP via WebP; fill white background before JPEG encode
+    const preferType = rawType === 'image/png' || rawType === 'image/webp' ? 'image/webp' : 'image/jpeg';
+    if (preferType === 'image/jpeg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
     }
     ctx.drawImage(img, 0, 0, width, height);
 
-    const preferType = rawType === 'image/png' ? 'image/webp' : 'image/jpeg';
     const compressed = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((res) => resolve(res), preferType, 0.82)
+      canvas.toBlob((res) => resolve(res), preferType, 0.75)
     );
 
-    if (!compressed || compressed.size >= blob.size) {
+    // Prefer canvas-reencoded output to strip EXIF metadata & shrink egress for 100+ students
+    if (!compressed) {
       const ext = rawType === 'image/png' ? 'png' : rawType === 'image/webp' ? 'webp' : 'jpg';
       return { blob, contentType: rawType, ext };
     }
@@ -772,14 +794,21 @@ export async function uploadCbtImage(
     throw new Error('Sesi guru tidak ditemukan. Silakan login ulang.');
   }
 
-  const maxWidth = scope === 'question' ? 1280 : 720;
-  const prepared = await compressCbtImageBlob(fileOrBlob, maxWidth);
-  if (prepared.blob.size > MAX_CBT_UPLOAD_BYTES) {
-    throw new Error('Ukuran gambar setelah kompresi masih melebihi 5 MB. Pilih gambar yang lebih kecil.');
+  if (mime === 'image/gif' && fileOrBlob.size > MAX_CBT_GIF_BYTES) {
+    throw new Error('Ukuran GIF maksimal 512 KB agar hemat bandwidth ujian serentak.');
   }
 
-  const rand = Math.random().toString(36).slice(2, 10);
-  const path = `${uid}/${scope}/${Date.now()}-${rand}.${prepared.ext}`;
+  const maxWidth = scope === 'question' ? 960 : 480;
+  const prepared = await compressCbtImageBlob(fileOrBlob, maxWidth);
+  if (prepared.blob.size > MAX_CBT_UPLOAD_BYTES) {
+    throw new Error('Ukuran gambar setelah kompresi masih melebihi 2 MB. Pilih gambar yang lebih kecil.');
+  }
+
+  const uniqueId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const path = `${uid}/${scope}/${uniqueId}.${prepared.ext}`;
 
   const { error: uploadErr } = await supabase.storage
     .from(CBT_MEDIA_BUCKET)
