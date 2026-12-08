@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ClipboardCheck, Star, X } from 'lucide-react';
+import { ClipboardCheck, HelpCircle, Star, X } from 'lucide-react';
 import {
     BarChartIcon,
     BookOpenIcon,
@@ -80,6 +80,7 @@ interface PortalSidebarProps {
     onSelectMoreSection: (section: PortalMoreSection) => void;
     onOpenCbt: () => void;
     onOpenSettings: () => void;
+    onOpenTutorial?: () => void;
     onRequestLogout: () => void;
 }
 
@@ -93,6 +94,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     onSelectMoreSection,
     onOpenCbt,
     onOpenSettings,
+    onOpenTutorial,
     onRequestLogout,
 }) => {
     const avatarSrc = getStudentAvatar(student.avatar_url, student.gender, student.id, student.name);
@@ -285,6 +287,19 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
                                         Pengaturan Akun
                                     </span>
                                 </button>
+
+                                {onOpenTutorial && (
+                                    <button
+                                        type="button"
+                                        onClick={onOpenTutorial}
+                                        className="relative flex items-center w-full gap-3 px-4 py-3 min-h-[44px] rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 transition-all duration-200 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                                    >
+                                        <HelpCircle className="w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110 group-hover:text-emerald-600 dark:group-hover:text-emerald-400" />
+                                        <span className="text-sm font-medium tracking-wide truncate">
+                                            Panduan Wali Murid
+                                        </span>
+                                    </button>
+                                )}
                             </div>
                         </div>
                     </nav>
@@ -464,6 +479,7 @@ interface PortalMoreBottomSheetProps {
     onSelectMoreSection: (section: PortalMoreSection) => void;
     onOpenCbt: () => void;
     onOpenSettings: () => void;
+    onOpenTutorial?: () => void;
     onConfirmLogout: () => void;
 }
 
@@ -476,6 +492,7 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
     onSelectMoreSection,
     onOpenCbt,
     onOpenSettings,
+    onOpenTutorial,
     onConfirmLogout,
 }) => {
     const [confirmingLogout, setConfirmingLogout] = useState(false);
@@ -617,6 +634,20 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
                             })}
                         </div>
                     </div>
+
+                    {onOpenTutorial && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                onClose();
+                                onOpenTutorial();
+                            }}
+                            className="flex items-center justify-center w-full gap-2 min-h-[46px] rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                        >
+                            <HelpCircle className="w-4 h-4" />
+                            Panduan Penggunaan Portal
+                        </button>
+                    )}
 
                     {/* 2-Step Logout Confirmation */}
                     <div className="pt-3 border-t border-slate-200 dark:border-slate-800">

@@ -13,7 +13,7 @@ import { generateGuardianSummaryPDF } from '../exports/generateGuardianSummaryPD
 import { useSemester } from '../../contexts/SemesterContext';
 import { getSemesterTerm } from '../../utils/semesterUtils';
 import { CalendarIcon, SettingsIcon } from '../Icons';
-import { AlertCircle, ClipboardCheck } from 'lucide-react';
+import { AlertCircle, ClipboardCheck, HelpCircle } from 'lucide-react';
 import {
     AnnouncementsTicker,
     GlassCard,
@@ -39,6 +39,8 @@ import {
     SettingsModal,
     PortalAchievementsPanel,
     PortalBintangTab,
+    PortalOnboardingModal,
+    PORTAL_TUTORIAL_STORAGE_KEY,
     getPortalPageMeta,
     type PortalAcademicRecord,
     type PortalAnnouncement,
@@ -151,24 +153,8 @@ const filterRecordsBySemesterTerm = <T extends PortalFilterableRecord>(
     return records.filter((record) => getRecordSemesterTerm(record, semesterTermsById) === selectedFilter);
 };
 
-// Portal sessions run as `anon`, which RLS blocks from reading
-// bintang_monthly_evaluations directly; the RPC validates the access code instead.
-const fetchPortalPhSchedules = async (classId: string | undefined | null): Promise<PortalPhSchedule[]> => {
-    if (!classId) return [];
-    try {
-        const { data, error } = await supabase
-            .from('ph_schedules')
-            .select('id, subject, date, period_label, semester_id')
-            .eq('class_id', classId)
-            .is('deleted_at', null)
-            .order('date', { ascending: true });
-        if (error || !data) return [];
-        return toArray<PortalPhSchedule>(data);
-    } catch {
-        return [];
-    }
-};
-
+// Portal sessions run as `anon`, so all sensitive tables must be fetched through
+// access_code-validated SECURITY DEFINER RPCs (never direct anon table queries).
 const fetchPortalBintangEvaluations = async (studentId: string, accessCode: string): Promise<any[]> => {
     const { data, error } = await supabase.rpc('get_student_portal_bintang' as any, {
         student_id_param: studentId,
@@ -176,15 +162,8 @@ const fetchPortalBintangEvaluations = async (studentId: string, accessCode: stri
     } as any);
 
     if (!error) return toArray<any>(data);
-
-    console.warn('Portal bintang RPC failed, falling back to direct query:', error);
-    const { data: directData } = await supabase
-        .from('bintang_monthly_evaluations')
-        .select('*')
-        .eq('student_id', studentId)
-        .eq('is_published', true)
-        .order('month', { ascending: false });
-    return toArray<any>(directData);
+    console.warn('Portal bintang RPC unavailable:', error.message);
+    return [];
 };
 
 const fetchPortalData = async (studentId: string, accessCode: string): Promise<PortalData> => {
@@ -235,7 +214,7 @@ const fetchPortalData = async (studentId: string, accessCode: string): Promise<P
             announcements: toArray<PortalAnnouncement>(portalResult.announcements),
             achievements: toArray<PortalStudentAchievement>(portalResult.achievements),
             bintangEvaluations: toArray<any>(bintangData),
-        phSchedules: await fetchPortalPhSchedules(student.class_id),
+            phSchedules: toArray<PortalPhSchedule>(portalResult.phSchedules),
             teacher: toObject<TeacherInfo>(portalResult.teacher, null),
             schoolInfo: toObject<PortalSchoolInfo>(portalResult.schoolInfo, { school_name: 'Sekolah' }),
         };
@@ -262,6 +241,7 @@ export const ParentPortalPage: React.FC = () => {
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
     const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+    const [tutorialOpen, setTutorialOpen] = useState(false);
     const [activeTab, setActiveTabState] = useState<PortalPrimaryTab>(
         paramTab && validTabs.includes(paramTab) ? paramTab : 'beranda'
     );
@@ -344,6 +324,20 @@ export const ParentPortalPage: React.FC = () => {
             navigate('/portal-login', { replace: true });
         }
     }, [accessCode, isError, error, navigate]);
+
+    // Auto-show parent onboarding tutorial once on first visit
+    useEffect(() => {
+        if (!data?.student?.id) return;
+        let shouldShow = false;
+        try {
+            shouldShow = !localStorage.getItem(PORTAL_TUTORIAL_STORAGE_KEY);
+        } catch {
+            // Ignore storage access errors
+        }
+        if (!shouldShow) return;
+        const timer = window.setTimeout(() => setTutorialOpen(true), 0);
+        return () => window.clearTimeout(timer);
+    }, [data?.student?.id]);
 
     const handleLogout = () => {
         sessionStorage.removeItem('portal_access_code');
@@ -612,6 +606,7 @@ export const ParentPortalPage: React.FC = () => {
                         onSelectMoreSection={handleOpenMoreSection}
                         onOpenCbt={() => navigate('/cbt/ujian')}
                         onOpenSettings={() => setSettingsOpen(true)}
+                        onOpenTutorial={() => setTutorialOpen(true)}
                         onRequestLogout={() => setLogoutConfirmOpen(true)}
                     />
                 </div>
@@ -664,6 +659,16 @@ export const ParentPortalPage: React.FC = () => {
                                 <span>Ujian CBT</span>
                             </button>
 
+                            <button
+                                type="button"
+                                onClick={() => setTutorialOpen(true)}
+                                aria-label="Panduan penggunaan portal wali murid"
+                                title="Panduan Wali Murid"
+                                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-200/80 bg-white/70 hover:bg-white text-emerald-600 dark:border-white/10 dark:bg-slate-800/60 dark:text-emerald-400 dark:hover:bg-slate-800 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                            >
+                                <HelpCircle className="w-5 h-5" />
+                            </button>
+
                             <div className="hidden sm:block">
                                 <ThemeToggle />
                             </div>
@@ -704,6 +709,7 @@ export const ParentPortalPage: React.FC = () => {
                                     onOpenTab={setActiveTab}
                                     onOpenMoreSection={handleOpenMoreSection}
                                     onOpenSettings={() => setSettingsOpen(true)}
+                                    onOpenTutorial={() => setTutorialOpen(true)}
                                     onDownloadPdf={handleDownloadGuardianSummaryPDF}
                                 />
                             )}
@@ -785,6 +791,7 @@ export const ParentPortalPage: React.FC = () => {
                         onSelectMoreSection={handleOpenMoreSection}
                         onOpenCbt={() => navigate('/cbt/ujian')}
                         onOpenSettings={() => setSettingsOpen(true)}
+                        onOpenTutorial={() => setTutorialOpen(true)}
                         onConfirmLogout={handleLogout}
                     />
                 </>
@@ -805,6 +812,14 @@ export const ParentPortalPage: React.FC = () => {
                 isOpen={logoutConfirmOpen}
                 onCancel={() => setLogoutConfirmOpen(false)}
                 onConfirm={handleLogout}
+            />
+
+            <PortalOnboardingModal
+                isOpen={tutorialOpen}
+                studentName={student.name}
+                onClose={() => setTutorialOpen(false)}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onOpenCbt={() => navigate('/cbt/ujian')}
             />
         </div>
     );

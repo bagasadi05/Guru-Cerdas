@@ -33,3 +33,4 @@ export {
 } from './PortalNavigation';
 export { PortalAchievementsPanel } from './PortalAchievementsPanel';
 export { PortalBintangTab } from './PortalBintangTab';
+export { PortalOnboardingModal, PORTAL_TUTORIAL_STORAGE_KEY } from './PortalOnboardingModal';

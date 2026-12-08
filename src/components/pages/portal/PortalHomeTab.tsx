@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ClipboardCheck, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ClipboardCheck, HelpCircle, PhoneCall, ShieldAlert } from 'lucide-react';
 import { BellIcon, BookOpenIcon, BrainCircuitIcon, CalendarIcon, CheckCircleIcon, DownloadIcon, SendIcon, SparklesIcon } from '../../Icons';
 import type {
     PortalActivityItem,
@@ -25,6 +25,7 @@ interface PortalHomeTabProps {
     onOpenTab: (tab: PortalPrimaryTab) => void;
     onOpenMoreSection: (section: PortalMoreSection) => void;
     onOpenSettings: () => void;
+    onOpenTutorial?: () => void;
     onDownloadPdf: () => void;
 }
 
@@ -41,7 +42,7 @@ const formatSafeDate = (val?: string | null): string => {
 };
 
 export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
-    student: _student,
+    student,
     attentionItems,
     guardianSummary,
     weeklySummary,
@@ -50,7 +51,8 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
     recentAnnouncements,
     onOpenTab,
     onOpenMoreSection,
-    onOpenSettings: _onOpenSettings,
+    onOpenSettings,
+    onOpenTutorial,
     onDownloadPdf,
 }) => {
     const navigate = useNavigate();
@@ -143,8 +145,49 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
         }
     };
 
+    const parentGreeting = student.parent_name?.trim()
+        ? `Bapak/Ibu ${student.parent_name.trim()}`
+        : 'Bapak/Ibu Wali Murid';
+    const isPhoneMissing = !student.parent_phone || student.parent_phone.trim().length < 8;
+
     return (
         <div className="space-y-6 p-4 sm:p-6 animate-fade-in">
+            {/* Warm Parent Welcome Strip + Quick Guide / WA Completion CTA */}
+            <section className="rounded-3xl border border-emerald-200/70 dark:border-emerald-800/40 bg-gradient-to-r from-emerald-50 via-white to-teal-50/70 dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+                <div className="space-y-1">
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-400">
+                        Assalamu&apos;alaikum, {parentGreeting}
+                    </p>
+                    <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-snug">
+                        Ringkasan Perkembangan {student.name}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                        Kelas {student.classes?.name || '-'} • Pantau nilai, kehadiran, tugas, dan ujian online dari satu tempat.
+                    </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isPhoneMissing && (
+                        <button
+                            type="button"
+                            onClick={onOpenSettings}
+                            className="inline-flex min-h-[44px] items-center gap-2 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+                        >
+                            <PhoneCall className="w-4 h-4" />
+                            <span>Lengkapi Nomor WA</span>
+                        </button>
+                    )}
+                    {onOpenTutorial && (
+                        <button
+                            type="button"
+                            onClick={onOpenTutorial}
+                            className="inline-flex min-h-[44px] items-center gap-2 px-3.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                        >
+                            <HelpCircle className="w-4 h-4" />
+                            <span>Panduan Singkat</span>
+                        </button>
+                    )}
+                </div>
+            </section>
             {/* 1. Sleek Top Summary Grid with Parent-Centric Terminology */}
             <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {summaryCards.map((card) => {

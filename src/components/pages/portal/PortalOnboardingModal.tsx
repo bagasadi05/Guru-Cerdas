@@ -1,0 +1,288 @@
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+    BarChart3,
+    Bell,
+    ChevronLeft,
+    ChevronRight,
+    ClipboardCheck,
+    MessageSquare,
+    Sparkles,
+    X,
+} from 'lucide-react';
+
+export const PORTAL_TUTORIAL_STORAGE_KEY = 'portal_wali_tutorial_seen_v1';
+
+interface PortalOnboardingModalProps {
+    isOpen: boolean;
+    studentName: string;
+    onClose: () => void;
+    onOpenSettings?: () => void;
+    onOpenCbt?: () => void;
+}
+
+interface TutorialStep {
+    title: string;
+    subtitle: string;
+    description: string;
+    tips: string[];
+    icon: React.ElementType;
+    accentClass: string;
+    actionLabel?: string;
+    actionType?: 'settings' | 'cbt';
+}
+
+const STEPS: TutorialStep[] = [
+    {
+        title: 'Selamat Datang di Portal Wali Murid',
+        subtitle: 'Langkah 1 dari 5 • Kenalan Singkat',
+        description:
+            'Semua informasi belajar putra/putri Anda kini tersusun rapi di satu tempat—mulai dari nilai, kehadiran harian, tugas, hingga pengumuman resmi MI Al Irsyad Kota Madiun.',
+        tips: [
+            'Di laptop/komputer, semua menu ada di bilah samping kiri.',
+            'Di HP, gunakan 4 menu utama di bagian bawah dan ketuk "Lainnya" untuk fitur tambahan.',
+        ],
+        icon: Sparkles,
+        accentClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+    },
+    {
+        title: 'Pantau Nilai, Absen, & Rapor BINTANG',
+        subtitle: 'Langkah 2 dari 5 • Perkembangan Belajar',
+        description:
+            'Buka menu Perkembangan untuk melihat grafik nilai & prestasi, Kehadiran untuk rekap masuk/izin/sakit, serta Rapor BINTANG untuk catatan karakter & kedisiplinan bulanan.',
+        tips: [
+            'Gunakan pilihan "Semua Smt / Smt Ganjil / Smt Genap" di pojok kanan atas untuk menyaring data sesuai semester.',
+        ],
+        icon: BarChart3,
+        accentClass: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+    },
+    {
+        title: 'Ujian Online (CBT) & Jadwal ASH',
+        subtitle: 'Langkah 3 dari 5 • Ujian & Jadwal',
+        description:
+            'Saat sekolah mengadakan ujian berbasis komputer, siswa cukup menekan tombol "Ujian Online (CBT)" lalu memasukkan NIS/Nama dan Token Ujian dari guru.',
+        tips: [
+            'Jadwal pelajaran mingguan dan jadwal Asesmen Sumatif Harian (ASH) tersedia di menu Jadwal & ASH.',
+        ],
+        icon: ClipboardCheck,
+        accentClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+        actionLabel: 'Lihat Halaman Ujian CBT',
+        actionType: 'cbt',
+    },
+    {
+        title: 'Komunikasi Wali Kelas & Unduh PDF',
+        subtitle: 'Langkah 4 dari 5 • Hubungi Guru',
+        description:
+            'Ingin menanyakan perkembangan anak atau mengirim catatan izin? Gunakan menu Komunikasi untuk berkirim pesan langsung dengan wali kelas.',
+        tips: [
+            'Anda juga dapat mengunduh ringkasan perkembangan siswa dalam format PDF lewat tombol "Unduh Ringkasan" di Beranda atau Dokumen & Rapor.',
+        ],
+        icon: MessageSquare,
+        accentClass: 'bg-violet-500/15 text-violet-600 dark:text-violet-400',
+    },
+    {
+        title: 'Simpan Nomor WA & Aktifkan Notifikasi',
+        subtitle: 'Langkah 5 dari 5 • Pengaturan Penting',
+        description:
+            'Agar informasi kehadiran, nilai baru, dan pengumuman penting langsung masuk ke HP Anda, pastikan nama & nomor WhatsApp aktif sudah tersimpan di menu Pengaturan.',
+        tips: [
+            'Ketuk ikon Pengaturan (roda gigi) di pojok kanan atas untuk memperbarui nomor WA dan menyalakan Notifikasi Push.',
+            'Anda bisa membuka panduan ini kapan saja lewat tombol tanda tanya (?) di bagian atas.',
+        ],
+        icon: Bell,
+        accentClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+        actionLabel: 'Buka Pengaturan Sekarang',
+        actionType: 'settings',
+    },
+];
+
+export const PortalOnboardingModal: React.FC<PortalOnboardingModalProps> = ({
+    isOpen,
+    studentName,
+    onClose,
+    onOpenSettings,
+    onOpenCbt,
+}) => {
+    const [stepIdx, setStepIdx] = useState(0);
+
+    const handleDismiss = React.useCallback(() => {
+        setStepIdx(0);
+        onClose();
+    }, [onClose]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const handleKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                handleDismiss();
+            } else if (e.key === 'ArrowRight') {
+                setStepIdx((prev) => Math.min(STEPS.length - 1, prev + 1));
+            } else if (e.key === 'ArrowLeft') {
+                setStepIdx((prev) => Math.max(0, prev - 1));
+            }
+        };
+        document.addEventListener('keydown', handleKey);
+        return () => document.removeEventListener('keydown', handleKey);
+    }, [isOpen, handleDismiss]);
+
+    if (!isOpen) return null;
+
+    const current = STEPS[stepIdx];
+    const StepIcon = current.icon;
+    const isFirst = stepIdx === 0;
+    const isLast = stepIdx === STEPS.length - 1;
+
+    const handleFinish = () => {
+        try {
+            localStorage.setItem(PORTAL_TUTORIAL_STORAGE_KEY, 'true');
+        } catch {
+            // Ignore storage errors in private browsing
+        }
+        setStepIdx(0);
+        onClose();
+    };
+
+    const handleStepAction = () => {
+        handleFinish();
+        if (current.actionType === 'settings' && onOpenSettings) onOpenSettings();
+        if (current.actionType === 'cbt' && onOpenCbt) onOpenCbt();
+    };
+
+    const modal = (
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="portal-onboarding-title"
+            onClick={handleFinish}
+        >
+            <div
+                className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+            >
+                {/* Top Progress Bar */}
+                <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800">
+                    <div
+                        className="h-full bg-gradient-to-r from-emerald-500 to-emerald-600 transition-all duration-300"
+                        style={{ width: `${((stepIdx + 1) / STEPS.length) * 100}%` }}
+                    />
+                </div>
+
+                {/* Header */}
+                <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-2">
+                    <div className="flex items-center gap-3">
+                        <div className={`h-11 w-11 rounded-2xl flex items-center justify-center shrink-0 ${current.accentClass}`}>
+                            <StepIcon className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-600 dark:text-emerald-400">
+                                {current.subtitle}
+                            </p>
+                            <h3 id="portal-onboarding-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug">
+                                {current.title}
+                            </h3>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleFinish}
+                        aria-label="Tutup panduan"
+                        className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+
+                {/* Body */}
+                <div className="px-6 py-4 space-y-4">
+                    {isFirst && (
+                        <div className="rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50 px-4 py-3 text-xs sm:text-sm text-emerald-900 dark:text-emerald-200">
+                            Assalamu&apos;alaikum! Ini adalah panduan singkat penggunaan portal untuk memantau perkembangan <strong>{studentName}</strong>.
+                        </div>
+                    )}
+
+                    <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                        {current.description}
+                    </p>
+
+                    <ul className="space-y-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 p-4">
+                        {current.tips.map((tip, i) => (
+                            <li key={i} className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                                <span className="mt-1 h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+                                <span>{tip}</span>
+                            </li>
+                        ))}
+                    </ul>
+
+                    {current.actionLabel && (
+                        <button
+                            type="button"
+                            onClick={handleStepAction}
+                            className="w-full min-h-[44px] rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs sm:text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                        >
+                            {current.actionLabel}
+                        </button>
+                    )}
+                </div>
+
+                {/* Step Dots + Footer Controls */}
+                <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/80 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-1.5" aria-hidden="true">
+                        {STEPS.map((_, idx) => (
+                            <span
+                                key={idx}
+                                className={`h-2 rounded-full transition-all duration-300 ${
+                                    idx === stepIdx
+                                        ? 'w-6 bg-emerald-600 dark:bg-emerald-400'
+                                        : 'w-2 bg-slate-300 dark:bg-slate-700'
+                                }`}
+                            />
+                        ))}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                        {!isFirst ? (
+                            <button
+                                type="button"
+                                onClick={() => setStepIdx((prev) => Math.max(0, prev - 1))}
+                                className="inline-flex min-h-[44px] items-center gap-1 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                            >
+                                <ChevronLeft className="w-4 h-4" />
+                                Kembali
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={handleFinish}
+                                className="min-h-[44px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 transition cursor-pointer"
+                            >
+                                Lewati
+                            </button>
+                        )}
+
+                        {!isLast ? (
+                            <button
+                                type="button"
+                                onClick={() => setStepIdx((prev) => Math.min(STEPS.length - 1, prev + 1))}
+                                className="inline-flex min-h-[44px] items-center gap-1 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm shadow-emerald-500/20 transition cursor-pointer"
+                            >
+                                Lanjut
+                                <ChevronRight className="w-4 h-4" />
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={handleFinish}
+                                className="inline-flex min-h-[44px] items-center px-5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm shadow-emerald-500/20 transition cursor-pointer"
+                            >
+                                Selesai & Mulai
+                            </button>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+
+    return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal;
+};

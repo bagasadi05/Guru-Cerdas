@@ -4593,6 +4593,7 @@ export type Database = {
           announcements: Json
           attendanceRecords: Json
           communications: Json
+          phSchedules: Json
           quizPoints: Json
           reports: Json
           schedules: Json
