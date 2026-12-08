@@ -115,6 +115,48 @@ describe('CBT Module', () => {
       expect(parsed[0].valid).toBe(false);
       expect(parsed[0].error).toBeTruthy();
     });
+
+    it('extracts embedded question and option images from .docx media relationships', async () => {
+      const zip = new JSZip();
+      zip.file(
+        'word/_rels/document.xml.rels',
+        `<?xml version="1.0" encoding="UTF-8"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/q1.png"/>
+          <Relationship Id="rId11" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/optA.jpg"/>
+        </Relationships>`
+      );
+      zip.file('word/media/q1.png', new Uint8Array([137, 80, 78, 71]));
+      zip.file('word/media/optA.jpg', new Uint8Array([255, 216, 255, 224]));
+      zip.file(
+        'word/document.xml',
+        `<?xml version="1.0" encoding="UTF-8"?><w:document><w:body>
+          <w:p><w:r><w:t>[SOAL]</w:t></w:r></w:p>
+          <w:p><w:r><w:t>JENIS: PG</w:t></w:r></w:p>
+          <w:p><w:r><w:t>TANYA: Perhatikan bangun berikut:</w:t></w:r></w:p>
+          <w:p><w:r><w:drawing><a:blip r:embed="rId10"/></w:drawing></w:r></w:p>
+          <w:p><w:r><w:t>A. Segitiga</w:t><w:drawing><a:blip r:embed="rId11"/></w:drawing></w:r></w:p>
+          <w:p><w:r><w:t>B. Persegi</w:t></w:r></w:p>
+          <w:p><w:r><w:t>KUNCI: A</w:t></w:r></w:p>
+        </w:body></w:document>`
+      );
+      const buffer = await zip.generateAsync({ type: 'arraybuffer' });
+      const file = new File([buffer], 'soal-gambar.docx', {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+      Object.defineProperty(file, 'arrayBuffer', {
+        value: () => Promise.resolve(buffer),
+      });
+
+      const parsed = await parseDocxQuestions(file);
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0].valid).toBe(true);
+      expect(parsed[0].question_image_blob).toBeInstanceOf(Blob);
+      expect(parsed[0].question_image_blob?.type).toBe('image/png');
+      expect(parsed[0].options[0].option_image_blob).toBeInstanceOf(Blob);
+      expect(parsed[0].options[0].option_image_blob?.type).toBe('image/jpeg');
+      expect(parsed[0].options[1].option_image_blob).toBeUndefined();
+    });
   });
 
   describe('gradeEssayAnswer', () => {

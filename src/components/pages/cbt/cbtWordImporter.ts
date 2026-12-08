@@ -4,10 +4,11 @@
  *
  * Format supported in .docx:
  * [SOAL]
- * JENIS: PG | PGK | BENAR_SALAH | ESSAY
+ * JENIS: PG | PGK | BENAR_SALAH | MENJODOHKAN | ESSAY
  * BOBOT: 1
- * TANYA: Teks pertanyaan...
- * A. Opsi A
+ * TANYA: Teks pertanyaan... (gambar tertanam di bawah/dalam paragraf soal otomatis diekstrak)
+ * GAMBAR: https://... (opsional jika menggunakan URL manual)
+ * A. Opsi A (gambar tertanam pada/tepat sesudah baris opsi otomatis terpasang ke opsi tersebut)
  * B. Opsi B
  * C. Opsi C
  * D. Opsi D
@@ -19,15 +20,31 @@ import JSZip from 'jszip';
 import type { CbtQuestionType } from '@/types/cbt';
 import type { UpsertQuestionInput } from '@/services/cbtService';
 
+export interface ParsedWordOption {
+  option_label: string;
+  option_text: string;
+  option_image_url?: string;
+  option_image_blob?: Blob;
+  pair_text?: string;
+  is_correct: boolean;
+}
+
 export interface ParsedWordQuestion {
   question_type: CbtQuestionType;
   weight: number;
   question_text: string;
-  options: Array<{ option_label: string; option_text: string; pair_text?: string; is_correct: boolean }>;
+  question_image_url?: string;
+  question_image_blob?: Blob;
+  options: ParsedWordOption[];
   answer_key_json: unknown;
   discussion: string;
   valid: boolean;
   error?: string;
+}
+
+interface DocxParagraph {
+  text: string;
+  imageRids: string[];
 }
 
 function decodeXmlEntities(str: string): string {
@@ -39,18 +56,77 @@ function decodeXmlEntities(str: string): string {
     .replace(/&apos;/g, "'");
 }
 
-function extractParagraphsFromDocumentXml(xml: string): string[] {
-  const paragraphs: string[] = [];
+function guessMimeFromPath(targetPath: string): string | null {
+  const lower = targetPath.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return null;
+}
+
+function parseRelationshipsXml(relsXml: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const relMatches = relsXml.match(/<Relationship\b[^>]*>/g) ?? [];
+  for (const tag of relMatches) {
+    const idMatch = tag.match(/\bId="([^"]+)"/);
+    const targetMatch = tag.match(/\bTarget="([^"]+)"/);
+    if (idMatch && targetMatch) {
+      const normalized = targetMatch[1].replace(/^\/+/, '');
+      const fullPath = normalized.startsWith('word/') ? normalized : `word/${normalized.replace(/^\.\.\//, '')}`;
+      map.set(idMatch[1], fullPath);
+    }
+  }
+  return map;
+}
+
+function extractParagraphsFromDocumentXml(xml: string): DocxParagraph[] {
+  const paragraphs: DocxParagraph[] = [];
   const pMatches = xml.match(/<w:p[\s\S]*?<\/w:p>/g) ?? [];
   for (const pXml of pMatches) {
     const texts = pXml.match(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g) ?? [];
-    const line = texts
+    const text = texts
       .map((t) => decodeXmlEntities(t.replace(/<[^>]+>/g, '')))
       .join('')
       .trim();
-    if (line) paragraphs.push(line);
+
+    const imageRids: string[] = [];
+    const embedMatches = pXml.matchAll(/\br:(?:embed|id)="(rId\d+)"/g);
+    for (const m of embedMatches) {
+      if (m[1] && !imageRids.includes(m[1])) imageRids.push(m[1]);
+    }
+
+    if (text || imageRids.length > 0) {
+      paragraphs.push({ text, imageRids });
+    }
   }
   return paragraphs;
+}
+
+async function resolveImageBlobs(
+  zip: JSZip,
+  relsMap: Map<string, string>,
+  paragraphs: DocxParagraph[]
+): Promise<Map<string, Blob>> {
+  const neededRids = new Set<string>();
+  for (const p of paragraphs) {
+    for (const rid of p.imageRids) neededRids.add(rid);
+  }
+
+  const blobMap = new Map<string, Blob>();
+  for (const rid of neededRids) {
+    const mediaPath = relsMap.get(rid);
+    if (!mediaPath) continue;
+    const mime = guessMimeFromPath(mediaPath);
+    if (!mime) continue;
+    const entry = zip.file(mediaPath);
+    if (!entry) continue;
+    const bytes = await entry.async('uint8array');
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    blobMap.set(rid, new Blob([copy], { type: mime }));
+  }
+  return blobMap;
 }
 
 export async function parseDocxQuestions(file: File): Promise<ParsedWordQuestion[]> {
@@ -62,34 +138,57 @@ export async function parseDocxQuestions(file: File): Promise<ParsedWordQuestion
   }
 
   const xml = await docFile.async('string');
-  const lines = extractParagraphsFromDocumentXml(xml);
+  const paragraphs = extractParagraphsFromDocumentXml(xml);
 
-  const blocks: string[][] = [];
-  let current: string[] = [];
+  const relsFile = zip.file('word/_rels/document.xml.rels');
+  const relsMap = relsFile ? parseRelationshipsXml(await relsFile.async('string')) : new Map<string, string>();
+  const imageBlobMap = await resolveImageBlobs(zip, relsMap, paragraphs);
+
+  const blocks: DocxParagraph[][] = [];
+  let current: DocxParagraph[] = [];
   let inBlock = false;
-  for (const line of lines) {
-    if (/^\[SOAL\]/i.test(line)) {
+  for (const para of paragraphs) {
+    if (para.text && /^\[SOAL\]/i.test(para.text)) {
       if (inBlock && current.length > 0) blocks.push(current);
       current = [];
       inBlock = true;
     } else if (inBlock) {
-      current.push(line);
+      current.push(para);
     }
   }
   if (inBlock && current.length > 0) blocks.push(current);
 
-  return blocks.map((block) => parseSingleBlock(block));
+  return blocks.map((block) => parseSingleBlock(block, imageBlobMap));
 }
 
-function parseSingleBlock(lines: string[]): ParsedWordQuestion {
+function parseSingleBlock(
+  paragraphs: DocxParagraph[],
+  imageBlobMap: Map<string, Blob>
+): ParsedWordQuestion {
   let qType: CbtQuestionType = 'PG';
   let weight = 1;
   let questionText = '';
+  let questionImageUrl = '';
+  let questionImageBlob: Blob | undefined;
   let keyRaw = '';
   let discussion = '';
-  const options: Array<{ option_label: string; option_text: string; pair_text?: string; is_correct: boolean }> = [];
+  const options: ParsedWordOption[] = [];
 
-  for (const line of lines) {
+  for (const para of paragraphs) {
+    const line = para.text;
+    const firstBlob = para.imageRids.map((rid) => imageBlobMap.get(rid)).find(Boolean);
+
+    if (!line && firstBlob) {
+      // Standalone image paragraph: attach to latest option if options started, else question image
+      if (options.length > 0 && !keyRaw) {
+        const lastOpt = options[options.length - 1];
+        if (!lastOpt.option_image_blob) lastOpt.option_image_blob = firstBlob;
+      } else if (!questionImageBlob) {
+        questionImageBlob = firstBlob;
+      }
+      continue;
+    }
+
     if (/^(?:JENIS|TIPE)\s*:/i.test(line)) {
       const val = line.replace(/^(?:JENIS|TIPE)\s*:/i, '').trim().toUpperCase();
       if (['PG', 'PGK', 'MENJODOHKAN', 'BENAR_SALAH', 'ESSAY'].includes(val)) {
@@ -98,29 +197,51 @@ function parseSingleBlock(lines: string[]): ParsedWordQuestion {
     } else if (/^BOBOT\s*:/i.test(line)) {
       const parsed = Number(line.replace(/^BOBOT\s*:/i, '').trim());
       if (!Number.isNaN(parsed) && parsed > 0) weight = parsed;
+    } else if (/^GAMBAR\s*:/i.test(line)) {
+      questionImageUrl = line.replace(/^GAMBAR\s*:/i, '').trim();
     } else if (/^TANYA\s*:/i.test(line)) {
       questionText = line.replace(/^TANYA\s*:/i, '').trim();
+      if (firstBlob && !questionImageBlob) questionImageBlob = firstBlob;
     } else if (/^KUNCI\s*:/i.test(line)) {
       keyRaw = line.replace(/^KUNCI\s*:/i, '').trim().toUpperCase();
     } else if (/^PEMBAHASAN\s*:/i.test(line)) {
       discussion = line.replace(/^PEMBAHASAN\s*:/i, '').trim();
-    } else if (/^[A-E][.)]\s+/i.test(line)) {
+    } else if (/^[A-E][.)]\s*/i.test(line)) {
       const label = line.charAt(0).toUpperCase();
-      const rawText = line.replace(/^[A-E][.)]\s+/i, '').trim();
+      const rawText = line.replace(/^[A-E][.)]\s*/i, '').trim();
       if (qType === 'MENJODOHKAN' && rawText.includes('=>')) {
         const [left, right] = rawText.split('=>').map((s) => s.trim());
-        options.push({ option_label: label, option_text: left, pair_text: right ?? '', is_correct: true });
+        options.push({
+          option_label: label,
+          option_text: left,
+          option_image_blob: firstBlob,
+          pair_text: right ?? '',
+          is_correct: true,
+        });
       } else if (qType === 'BENAR_SALAH' && rawText.includes('|')) {
         const [stmt, flag] = rawText.split('|').map((s) => s.trim());
         const upperFlag = (flag ?? 'BENAR').toUpperCase();
-        options.push({ option_label: label, option_text: stmt, pair_text: upperFlag, is_correct: upperFlag === 'BENAR' });
+        options.push({
+          option_label: label,
+          option_text: stmt,
+          option_image_blob: firstBlob,
+          pair_text: upperFlag,
+          is_correct: upperFlag === 'BENAR',
+        });
       } else {
-        options.push({ option_label: label, option_text: rawText, is_correct: false });
+        options.push({
+          option_label: label,
+          option_text: rawText,
+          option_image_blob: firstBlob,
+          is_correct: false,
+        });
       }
     } else if (!questionText) {
       questionText = line;
+      if (firstBlob && !questionImageBlob) questionImageBlob = firstBlob;
     } else if (options.length === 0 && !keyRaw) {
       questionText += '\n' + line;
+      if (firstBlob && !questionImageBlob) questionImageBlob = firstBlob;
     }
   }
 
@@ -162,6 +283,8 @@ function parseSingleBlock(lines: string[]): ParsedWordQuestion {
     question_type: qType,
     weight,
     question_text: questionText,
+    question_image_url: questionImageUrl || undefined,
+    question_image_blob: questionImageBlob,
     options,
     answer_key_json: answerKey,
     discussion,
@@ -178,9 +301,16 @@ export function toUpsertQuestionInput(
     bank_id: bankId,
     question_type: parsed.question_type,
     question_text: parsed.question_text,
+    question_image_url: parsed.question_image_url,
     weight: parsed.weight,
     answer_key_json: parsed.answer_key_json,
     discussion: parsed.discussion,
-    options: parsed.options,
+    options: parsed.options.map((o) => ({
+      option_label: o.option_label,
+      option_text: o.option_text,
+      option_image_url: o.option_image_url,
+      pair_text: o.pair_text,
+      is_correct: o.is_correct,
+    })),
   };
 }

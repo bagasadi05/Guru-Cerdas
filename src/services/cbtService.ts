@@ -698,3 +698,105 @@ export async function extendParticipantDeadline(
   if (error) throw error;
   return data as { success: boolean; server_deadline?: string; extra_minutes?: number; message?: string };
 }
+
+const CBT_MEDIA_BUCKET = 'cbt_media';
+const ALLOWED_CBT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const MAX_CBT_RAW_BYTES = 10 * 1024 * 1024; // 10 MB before compression
+const MAX_CBT_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB bucket limit
+
+async function compressCbtImageBlob(
+  blob: Blob,
+  maxWidth: number
+): Promise<{ blob: Blob; contentType: string; ext: string }> {
+  const rawType = (blob.type || 'image/jpeg').toLowerCase();
+  // Preserve GIF animation or skip compression when DOM Canvas is unavailable
+  if (rawType === 'image/gif' || typeof document === 'undefined' || typeof Image === 'undefined') {
+    const ext = rawType === 'image/png' ? 'png' : rawType === 'image/webp' ? 'webp' : rawType === 'image/gif' ? 'gif' : 'jpg';
+    return { blob, contentType: rawType, ext };
+  }
+
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+      el.src = objectUrl;
+    });
+
+    const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return { blob, contentType: rawType, ext: rawType === 'image/png' ? 'png' : 'jpg' };
+    }
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const preferType = rawType === 'image/png' ? 'image/webp' : 'image/jpeg';
+    const compressed = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((res) => resolve(res), preferType, 0.82)
+    );
+
+    if (!compressed || compressed.size >= blob.size) {
+      const ext = rawType === 'image/png' ? 'png' : rawType === 'image/webp' ? 'webp' : 'jpg';
+      return { blob, contentType: rawType, ext };
+    }
+    const outType = compressed.type || preferType;
+    const ext = outType === 'image/webp' ? 'webp' : outType === 'image/png' ? 'png' : 'jpg';
+    return { blob: compressed, contentType: outType, ext };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function uploadCbtImage(
+  fileOrBlob: File | Blob,
+  scope: 'question' | 'option' = 'question'
+): Promise<string> {
+  const mime = (fileOrBlob.type || '').toLowerCase();
+  if (!ALLOWED_CBT_IMAGE_TYPES.has(mime)) {
+    throw new Error('Format gambar tidak didukung. Gunakan JPG, PNG, WebP, atau GIF.');
+  }
+  if (fileOrBlob.size > MAX_CBT_RAW_BYTES) {
+    throw new Error('Ukuran gambar terlalu besar (maksimal 10 MB sebelum kompresi).');
+  }
+
+  const { data: authData } = await supabase.auth.getUser();
+  const uid = authData.user?.id;
+  if (!uid) {
+    throw new Error('Sesi guru tidak ditemukan. Silakan login ulang.');
+  }
+
+  const maxWidth = scope === 'question' ? 1280 : 720;
+  const prepared = await compressCbtImageBlob(fileOrBlob, maxWidth);
+  if (prepared.blob.size > MAX_CBT_UPLOAD_BYTES) {
+    throw new Error('Ukuran gambar setelah kompresi masih melebihi 5 MB. Pilih gambar yang lebih kecil.');
+  }
+
+  const rand = Math.random().toString(36).slice(2, 10);
+  const path = `${uid}/${scope}/${Date.now()}-${rand}.${prepared.ext}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from(CBT_MEDIA_BUCKET)
+    .upload(path, prepared.blob, {
+      contentType: prepared.contentType,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+
+  if (uploadErr) {
+    throw new Error(`Gagal mengunggah gambar CBT: ${uploadErr.message}`);
+  }
+
+  const { data: pub } = supabase.storage.from(CBT_MEDIA_BUCKET).getPublicUrl(path);
+  if (!pub?.publicUrl) {
+    throw new Error('Gagal mendapatkan URL publik gambar CBT.');
+  }
+  return pub.publicUrl;
+}
+

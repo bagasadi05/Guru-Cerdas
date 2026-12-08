@@ -17,6 +17,8 @@ import {
   ClipboardCopy,
   FileSpreadsheet,
   FileUp,
+  ImagePlus,
+  Loader2,
   Plus,
   Printer,
   RefreshCw,
@@ -53,6 +55,7 @@ import {
   softDeleteQuestionBank,
   syncResultsToAcademicRecords,
   updateExamStatus,
+  uploadCbtImage,
   upsertExamWithSnapshot,
   upsertQuestionBank,
   upsertQuestionWithOptions,
@@ -108,6 +111,7 @@ const CbtDashboardPage: React.FC = () => {
   const [optD, setOptD] = useState('');
   const [optE, setOptE] = useState('');
   const [preservedOptImages, setPreservedOptImages] = useState<Record<string, string>>({});
+  const [uploadingImageTarget, setUploadingImageTarget] = useState<string | null>(null);
   const [autoRefreshMon, setAutoRefreshMon] = useState<boolean>(false);
   const [pairA, setPairA] = useState('');
   const [pairB, setPairB] = useState('');
@@ -304,7 +308,7 @@ const CbtDashboardPage: React.FC = () => {
         { lbl: 'C', text: optC, pair: pairC, bs: bsC, img: preservedOptImages.C ?? '' },
         { lbl: 'D', text: optD, pair: pairD, bs: bsD, img: preservedOptImages.D ?? '' },
         { lbl: 'E', text: optE, pair: '', bs: 'SALAH' as const, img: preservedOptImages.E ?? '' },
-      ].filter((item) => item.text.trim().length > 0);
+      ].filter((item) => item.text.trim().length > 0 || item.img.trim().length > 0);
 
       if (qType !== 'ESSAY' && rawItems.length < 2) {
         notify('error', 'Minimal 2 opsi/pernyataan wajib diisi.');
@@ -374,6 +378,38 @@ const CbtDashboardPage: React.FC = () => {
     }
   };
 
+  const handleUploadQuestionImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingImageTarget('question');
+    try {
+      const url = await uploadCbtImage(file, 'question');
+      setQImageUrl(url);
+      notify('success', 'Gambar soal berhasil diunggah.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mengunggah gambar soal.');
+    } finally {
+      setUploadingImageTarget(null);
+    }
+  };
+
+  const handleUploadOptionImage = async (label: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingImageTarget(label);
+    try {
+      const url = await uploadCbtImage(file, 'option');
+      setPreservedOptImages((prev) => ({ ...prev, [label]: url }));
+      notify('success', `Gambar Opsi ${label} berhasil diunggah.`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : `Gagal mengunggah gambar Opsi ${label}.`);
+    } finally {
+      setUploadingImageTarget(null);
+    }
+  };
+
   const handleImportWord = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -386,12 +422,28 @@ const CbtDashboardPage: React.FC = () => {
         notify('error', 'Tidak ada soal valid ditemukan. Pastikan setiap soal diawali [SOAL].');
         return;
       }
+      let uploadedImages = 0;
       for (const item of validItems) {
+        if (item.question_image_blob && !item.question_image_url) {
+          item.question_image_url = await uploadCbtImage(item.question_image_blob, 'question');
+          uploadedImages += 1;
+        }
+        for (const opt of item.options) {
+          if (opt.option_image_blob && !opt.option_image_url) {
+            opt.option_image_url = await uploadCbtImage(opt.option_image_blob, 'option');
+            uploadedImages += 1;
+          }
+        }
         await upsertQuestionWithOptions(toUpsertQuestionInput(selectedBankId, item));
       }
       const updated = await listQuestionsByBank(selectedBankId);
       setQuestions(updated);
-      notify('success', `Berhasil mengimpor ${validItems.length} soal dari Word.`);
+      notify(
+        'success',
+        uploadedImages > 0
+          ? `Berhasil mengimpor ${validItems.length} soal dan ${uploadedImages} gambar dari Word.`
+          : `Berhasil mengimpor ${validItems.length} soal dari Word.`
+      );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal membaca file .docx.');
     } finally {
@@ -858,31 +910,128 @@ const CbtDashboardPage: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="url"
-                      aria-label="URL Gambar Soal"
-                      placeholder="URL Gambar Soal (opsional, mis. link R2/Storage)"
-                      value={qImageUrl}
-                      onChange={(e) => setQImageUrl(e.target.value)}
-                      className={INPUT_CLASS}
-                    />
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-3 min-h-[42px] rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/70 hover:bg-brand-100/80 dark:bg-brand-950/50 dark:hover:bg-brand-900/60 text-brand-700 dark:text-brand-300 text-xs font-semibold cursor-pointer transition shrink-0">
+                          {uploadingImageTarget === 'question' ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <ImagePlus className="w-4 h-4" />
+                          )}
+                          <span>{uploadingImageTarget === 'question' ? 'Mengunggah...' : 'Upload Gambar'}</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            disabled={uploadingImageTarget !== null}
+                            onChange={(e) => void handleUploadQuestionImage(e)}
+                            className="hidden"
+                          />
+                        </label>
+                        <input
+                          type="url"
+                          aria-label="URL Gambar Soal"
+                          placeholder="Atau tempel URL gambar (opsional)"
+                          value={qImageUrl}
+                          onChange={(e) => setQImageUrl(e.target.value)}
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                      {qImageUrl && (
+                        <div className="relative inline-flex items-start gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60">
+                          <img
+                            src={qImageUrl}
+                            alt="Preview gambar soal"
+                            className="max-h-28 max-w-[220px] rounded-lg object-contain"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setQImageUrl('')}
+                            aria-label="Hapus gambar soal"
+                            className="p-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 cursor-pointer"
+                            title="Hapus gambar soal"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <input
                       type="text"
                       aria-label="Pembahasan Soal"
                       placeholder="Pembahasan singkat (opsional)"
                       value={qDiscussion}
                       onChange={(e) => setQDiscussion(e.target.value)}
-                      className={INPUT_CLASS}
+                      className={`${INPUT_CLASS} self-start`}
                     />
                   </div>
 
                   {(qType === 'PG' || qType === 'PGK') && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <input type="text" aria-label="Opsi A" placeholder="Opsi A" value={optA} onChange={(e) => setOptA(e.target.value)} className={INPUT_CLASS} />
-                      <input type="text" aria-label="Opsi B" placeholder="Opsi B" value={optB} onChange={(e) => setOptB(e.target.value)} className={INPUT_CLASS} />
-                      <input type="text" aria-label="Opsi C" placeholder="Opsi C" value={optC} onChange={(e) => setOptC(e.target.value)} className={INPUT_CLASS} />
-                      <input type="text" aria-label="Opsi D" placeholder="Opsi D" value={optD} onChange={(e) => setOptD(e.target.value)} className={INPUT_CLASS} />
-                      <input type="text" aria-label="Opsi E" placeholder="Opsi E (opsional)" value={optE} onChange={(e) => setOptE(e.target.value)} className={`${INPUT_CLASS} sm:col-span-2`} />
+                      {(
+                        [
+                          { lbl: 'A', val: optA, setVal: setOptA, placeholder: 'Opsi A', spanFull: false },
+                          { lbl: 'B', val: optB, setVal: setOptB, placeholder: 'Opsi B', spanFull: false },
+                          { lbl: 'C', val: optC, setVal: setOptC, placeholder: 'Opsi C', spanFull: false },
+                          { lbl: 'D', val: optD, setVal: setOptD, placeholder: 'Opsi D', spanFull: false },
+                          { lbl: 'E', val: optE, setVal: setOptE, placeholder: 'Opsi E (opsional)', spanFull: true },
+                        ] as const
+                      ).map((opt) => {
+                        const optImg = preservedOptImages[opt.lbl] ?? '';
+                        return (
+                          <div key={opt.lbl} className={`space-y-1.5 ${opt.spanFull ? 'sm:col-span-2' : ''}`}>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                aria-label={`Opsi ${opt.lbl}`}
+                                placeholder={opt.placeholder}
+                                value={opt.val}
+                                onChange={(e) => opt.setVal(e.target.value)}
+                                className={INPUT_CLASS}
+                              />
+                              <label
+                                className="inline-flex items-center justify-center w-10 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-brand-50 dark:bg-slate-800/80 dark:hover:bg-brand-950/50 text-slate-600 dark:text-slate-300 hover:text-brand-600 dark:hover:text-brand-400 cursor-pointer transition shrink-0"
+                                title={`Upload gambar Opsi ${opt.lbl}`}
+                              >
+                                {uploadingImageTarget === opt.lbl ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <ImagePlus className="w-4 h-4" />
+                                )}
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp,image/gif"
+                                  disabled={uploadingImageTarget !== null}
+                                  onChange={(e) => void handleUploadOptionImage(opt.lbl, e)}
+                                  className="hidden"
+                                />
+                              </label>
+                            </div>
+                            {optImg && (
+                              <div className="inline-flex items-center gap-2 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60">
+                                <img
+                                  src={optImg}
+                                  alt={`Gambar Opsi ${opt.lbl}`}
+                                  className="max-h-14 max-w-[120px] rounded object-contain"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreservedOptImages((prev) => {
+                                      const next = { ...prev };
+                                      delete next[opt.lbl];
+                                      return next;
+                                    })
+                                  }
+                                  aria-label={`Hapus gambar Opsi ${opt.lbl}`}
+                                  className="p-1 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 cursor-pointer"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -1004,14 +1153,28 @@ const CbtDashboardPage: React.FC = () => {
                             <div className="text-sm font-medium text-slate-900 dark:text-white leading-relaxed whitespace-pre-line">
                               {q.question_text}
                             </div>
+                            {q.question_image_url && (
+                              <img
+                                src={q.question_image_url}
+                                alt={`Gambar soal #${idx + 1}`}
+                                className="max-h-36 rounded-lg border border-slate-200 dark:border-slate-700 object-contain bg-white dark:bg-slate-900"
+                              />
+                            )}
                             {q.options && q.options.length > 0 && (
-                              <div className="text-xs text-slate-600 dark:text-slate-400 flex flex-wrap gap-x-4 gap-y-1 pt-0.5">
+                              <div className="text-xs text-slate-600 dark:text-slate-400 flex flex-wrap gap-x-4 gap-y-1.5 pt-0.5">
                                 {q.options.map((o) => (
                                   <span
                                     key={o.id}
-                                    className={o.is_correct ? 'font-bold text-emerald-600 dark:text-emerald-400' : ''}
+                                    className={`inline-flex items-center gap-1.5 ${o.is_correct ? 'font-bold text-emerald-600 dark:text-emerald-400' : ''}`}
                                   >
-                                    {o.option_label}. {o.option_text}
+                                    <span>{o.option_label}. {o.option_text}</span>
+                                    {o.option_image_url && (
+                                      <img
+                                        src={o.option_image_url}
+                                        alt={`Gambar opsi ${o.option_label}`}
+                                        className="h-8 w-auto rounded border border-slate-200 dark:border-slate-700 object-contain"
+                                      />
+                                    )}
                                   </span>
                                 ))}
                               </div>
