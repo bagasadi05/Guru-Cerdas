@@ -71,7 +71,8 @@ export const calculateFormulaScore = (
     minGrade: number = 0,
     maxGrade: number = 100
 ): number => {
-    if (!Number.isFinite(score) || score < 0 || score > 100) return 0;
+    if (!Number.isFinite(score)) return 0;
+    if (score < 0 || score > 100) return score;
     const safeWeight = Number.isFinite(weight) ? weight : 0.6;
     const safeConstant = Number.isFinite(constant) ? constant : 40;
     const adjusted = (score * safeWeight) + safeConstant;
@@ -160,11 +161,13 @@ Tugas Anda:
         const result = await generateGeminiJson<AIGradeAdjustmentResult>(prompt, systemInstruction, 'grade-adjustment');
         
         // Remap anonymized aliases back to real student IDs and names locally
-        const adjustmentByAlias = new Map(
-            (result.adjustments || []).map(a => [String(a.student_id || '').trim(), a])
+        const adjustmentByKey = new Map(
+            (result.adjustments || []).map(a => [String(a.student_id || '').trim().toUpperCase(), a])
         );
         const resolvedAdjustments = anonymizedStudents.map(({ alias, student, original_score, formula_score }) => {
-            const aiAdjusted = adjustmentByAlias.get(alias);
+            const aiAdjusted =
+                adjustmentByKey.get(alias.toUpperCase()) ||
+                adjustmentByKey.get(String(student.id).trim().toUpperCase());
             const rawAiScore = aiAdjusted ? Number(aiAdjusted.ai_score) : NaN;
             const parsedAiScore = Number.isFinite(rawAiScore) ? Math.round(rawAiScore) : Math.max(targetAvgRange.min, formula_score);
 
@@ -203,7 +206,7 @@ Tugas Anda:
                 student_name: student.name,
                 original_score,
                 formula_score,
-                ai_score: Math.min(targetAvgRange.max, Math.max(targetAvgRange.min, formula_score)),
+                ai_score: formula_score,
                 rationale: 'Menggunakan perhitungan rumus excel default.'
             })),
             isFallback: true

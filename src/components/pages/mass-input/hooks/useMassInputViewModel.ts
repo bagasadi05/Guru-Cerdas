@@ -567,6 +567,36 @@ export function useMassInputViewModel() {
             .sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
     }, [data.assessmentNames, state.academicPrintCategory]);
 
+    // Default to the first concrete PH / SAS assessment when entering academic_print or switching subject/category
+    // so PH scores are displayed and adjusted per-PH instead of showing an aggregate.
+    const lastAutoSelectKeyRef = useRef<string>('');
+    const { setAcademicPrintAssessment } = state;
+    useEffect(() => {
+        if (state.mode !== 'academic_print') return;
+        const key = `${state.selectedClass}|${state.subjectGradeInfo.subject}|${state.subjectGradeInfo.semester}|${state.academicPrintCategory}`;
+        if (availableAcademicAssessments.length === 0) return;
+
+        const isCurrentValid =
+            state.academicPrintAssessment === '__ALL__' ||
+            availableAcademicAssessments.includes(state.academicPrintAssessment);
+
+        if (lastAutoSelectKeyRef.current !== key || !isCurrentValid) {
+            lastAutoSelectKeyRef.current = key;
+            if (!availableAcademicAssessments.includes(state.academicPrintAssessment)) {
+                setAcademicPrintAssessment(availableAcademicAssessments[0]);
+            }
+        }
+    }, [
+        state.mode,
+        state.selectedClass,
+        state.subjectGradeInfo.subject,
+        state.subjectGradeInfo.semester,
+        state.academicPrintCategory,
+        state.academicPrintAssessment,
+        setAcademicPrintAssessment,
+        availableAcademicAssessments,
+    ]);
+
     const resolvedKatrolAssessment = useMemo(() => {
         if (state.academicPrintAssessment && state.academicPrintAssessment !== '__ALL__') {
             return state.academicPrintAssessment;
@@ -691,6 +721,7 @@ export function useMassInputViewModel() {
         setAcademicPrintCategory: state.setAcademicPrintCategory,
         academicPrintAssessment: state.academicPrintAssessment,
         setAcademicPrintAssessment: state.setAcademicPrintAssessment,
+        availableAcademicAssessments,
         resolvedKatrolAssessment,
         academicKatrolScores,
         handleGoToAcademicPrint,

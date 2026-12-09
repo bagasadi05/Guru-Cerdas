@@ -30,7 +30,9 @@ interface MassInputModalsProps {
     kkm: number;
     showAdjustmentModal: boolean;
     onCloseAdjustmentModal: () => void;
-    onApplyAdjustment: (scores: Record<string, string>) => void;
+    onApplyAdjustment: (scores: Record<string, string>) => void | Promise<void>;
+    availableAssessments?: string[];
+    onAssessmentChange?: (name: string) => void;
     subjectGradeInfo: { subject: string; assessment_name: string; semester: string };
     className: string;
     semesters: { id: string; name: string }[];
@@ -72,6 +74,8 @@ export const MassInputModals: React.FC<MassInputModalsProps> = ({
     showAdjustmentModal,
     onCloseAdjustmentModal,
     onApplyAdjustment,
+    availableAssessments,
+    onAssessmentChange,
     subjectGradeInfo,
     className,
     semesters,
@@ -170,6 +174,8 @@ export const MassInputModals: React.FC<MassInputModalsProps> = ({
                     className={className}
                     semesterLabel={subjectGradeInfo.semester ? semesters.find(s => s.id === subjectGradeInfo.semester)?.name : undefined}
                     saveLabel="Simpan Nilai Katrol ke Database"
+                    availableAssessments={availableAssessments}
+                    onAssessmentChange={onAssessmentChange}
                 />
             )}
 

@@ -135,21 +135,22 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
             return true;
         });
 
-        const byStudent = new Map<string, number[]>();
+        const byStudent = new Map<string, Array<{ name: string; score: number }>>();
         filtered.forEach(r => {
             const arr = byStudent.get(r.student_id) || [];
-            arr.push(Number(r.score));
+            arr.push({ name: r.assessment_name || '-', score: Number(r.score) });
             byStudent.set(r.student_id, arr);
         });
 
-        byStudent.forEach((vals, studentId) => {
-            if (vals.length === 0) return;
+        byStudent.forEach((entries, studentId) => {
+            if (entries.length === 0) return;
+            entries.sort((a, b) => a.name.localeCompare(b.name, 'id', { numeric: true, sensitivity: 'base' }));
             if (academicPrintAssessment && academicPrintAssessment !== '__ALL__') {
-                map.set(studentId, { text: String(vals[0]), hasGrade: true });
+                map.set(studentId, { text: String(entries[0].score), hasGrade: true });
             } else {
-                const avg = Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
-                const tag = academicPrintCategory === 'sas' ? 'SAS' : 'PH';
-                map.set(studentId, { text: `${avg} (${vals.length} ${tag})`, hasGrade: true });
+                // Show per-PH / per-SAS breakdown rather than averaging them together
+                const perAssessmentText = entries.map(e => `${e.name}: ${e.score}`).join(' · ');
+                map.set(studentId, { text: perAssessmentText, hasGrade: true });
             }
         });
 

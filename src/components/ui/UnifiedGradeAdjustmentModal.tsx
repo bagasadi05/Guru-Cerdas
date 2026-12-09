@@ -29,6 +29,8 @@ interface UnifiedGradeAdjustmentModalProps {
     className: string;
     semesterLabel?: string;
     saveLabel?: string;
+    availableAssessments?: string[];
+    onAssessmentChange?: (name: string) => void;
 }
 
 export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalProps> = ({
@@ -42,7 +44,9 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
     assessmentName,
     className,
     semesterLabel = 'Semester Ganjil',
-    saveLabel = 'Terapkan & Simpan Nilai'
+    saveLabel = 'Terapkan & Simpan Nilai',
+    availableAssessments,
+    onAssessmentChange
 }) => {
     const toast = useToast();
     const { user } = useAuth();
@@ -57,17 +61,27 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
 
     const targetAvgRange = useMemo(() => getTargetAvgRange(className), [className]);
 
-    // Excel formula configuration: Score * weight + constant
-    const [weight, setWeight] = useState<number>(0.6);
-    const [constant, setConstant] = useState<number>(40);
+    // Excel formula configuration: Score * weight + constant (string inputs so typing decimals never jumps)
+    const [weightInput, setWeightInput] = useState<string>('0.6');
+    const [constantInput, setConstantInput] = useState<string>('40');
+
+    const weight = useMemo(() => {
+        const parsed = parseFloat(weightInput.replace(',', '.'));
+        return Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0;
+    }, [weightInput]);
+
+    const constant = useMemo(() => {
+        const parsed = parseFloat(constantInput.replace(',', '.'));
+        return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0;
+    }, [constantInput]);
 
     // AI Adjustment state
     const [aiAdjustments, setAiAdjustments] = useState<AIStudentAdjustment[]>([]);
     const [classAnalysis, setClassAnalysis] = useState<string>('');
     const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
 
-    // Selected scenario for mass apply: 'original' | 'formula' | 'ai'
-    const [activeScenario, setActiveScenario] = useState<'original' | 'formula' | 'ai'>('original');
+    // Default to 'formula' so Excel formula calculation immediately reflects in Nilai Akhir
+    const [activeScenario, setActiveScenario] = useState<'original' | 'formula' | 'ai'>('formula');
 
     // Final scores to save (local state in modal, manually editable)
     const [finalScores, setFinalScores] = useState<Record<string, string>>({});
@@ -85,7 +99,7 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
             const parsedOriginal = parseScore(scores[s.id]);
             const hasScore = parsedOriginal !== null && parsedOriginal >= 0 && parsedOriginal <= 100;
             const original = hasScore ? parsedOriginal : null;
-            const formula = hasScore ? calculateFormulaScore(parsedOriginal, weight, constant, 0, targetAvgRange.max) : null;
+            const formula = hasScore ? calculateFormulaScore(parsedOriginal, weight, constant, 0, 100) : null;
             const aiData = hasScore ? aiAdjustmentById.get(s.id) : undefined;
             const aiVal = hasScore ? (aiData ? aiData.ai_score : formula) : null;
             const aiRationale = aiData ? aiData.rationale : '';
@@ -103,7 +117,7 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                 index: index + 1
             };
         });
-    }, [students, scores, weight, constant, aiAdjustmentById, targetAvgRange]);
+    }, [students, scores, weight, constant, aiAdjustmentById]);
 
     // Initialize final scores when modal opens or scenario/formula changes
     useEffect(() => {
@@ -135,13 +149,24 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
         });
     }, [isOpen, activeScenario, listData, scores, manualOverrides]);
 
+    // Reset AI & manual overrides when switching assessment inside modal (e.g. PH 1 -> PH 2)
+    useEffect(() => {
+        if (!isOpen) return;
+        aiRequestIdRef.current += 1;
+        setAiAdjustments([]);
+        setClassAnalysis('');
+        setManualOverrides(new Set());
+        setIsAiLoading(false);
+        setActiveScenario(prev => (prev === 'ai' ? 'formula' : prev));
+    }, [assessmentName, isOpen]);
+
     // Reset settings when modal closes
     useEffect(() => {
         if (!isOpen) {
             aiRequestIdRef.current += 1;
             setAiAdjustments([]);
             setClassAnalysis('');
-            setActiveScenario('original');
+            setActiveScenario('formula');
             setManualOverrides(new Set());
             setFinalScores({});
             setIsAiLoading(false);
@@ -296,7 +321,34 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
             title="Katrol Nilai & Pratinjau Cetak Lembar Nilai"
             maxWidth="max-w-[98vw]"
         >
-            <div className="flex flex-col lg:flex-row gap-6 h-[80vh] overflow-hidden">
+            <div className="flex flex-col gap-3 h-[80vh] overflow-hidden">
+                {/* Per-Assessment Switcher (PH 1, PH 2, ... / SAS, SAT) */}
+                {availableAssessments && availableAssessments.length > 0 && onAssessmentChange && (
+                    <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300 mr-1">
+                            Penilaian Aktif (Per Penilaian):
+                        </span>
+                        {availableAssessments.map((name) => {
+                            const isActive = name === assessmentName;
+                            return (
+                                <button
+                                    key={name}
+                                    type="button"
+                                    onClick={() => onAssessmentChange(name)}
+                                    className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${
+                                        isActive
+                                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                                    }`}
+                                >
+                                    {name}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
+
+            <div className="flex flex-col lg:flex-row gap-6 flex-1 min-h-0 overflow-hidden">
                 {/* LEFT COLUMN: Controls & Configurations */}
                 <div className="w-full lg:w-1/3 flex flex-col gap-4 overflow-y-auto pr-2 pb-4 custom-scrollbar h-full">
                     {/* Excel Formula Config Card */}
@@ -305,44 +357,77 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                             <span className="w-2 h-4 rounded-sm bg-brand-600"></span>
                             Bobot Rumus Katrol
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                            Formula: <code>(NilaiAsli * Bobot) + Konstanta</code>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                            Formula: <code>(NilaiAsli × {weight}) + {constant}</code>
                         </p>
+
+                        <div className="flex flex-wrap gap-1.5 mb-3">
+                            {[
+                                { label: '60% + 40', w: '0.6', c: '40' },
+                                { label: '50% + 50', w: '0.5', c: '50' },
+                                { label: '40% + 60', w: '0.4', c: '60' },
+                                { label: '70% + 30', w: '0.7', c: '30' },
+                            ].map(preset => (
+                                <button
+                                    key={preset.label}
+                                    type="button"
+                                    onClick={() => {
+                                        setWeightInput(preset.w);
+                                        setConstantInput(preset.c);
+                                        setActiveScenario('formula');
+                                    }}
+                                    className={`px-2 py-1 rounded-md text-[11px] font-bold border transition-all ${
+                                        weightInput === preset.w && constantInput === preset.c
+                                            ? 'bg-brand-600 text-white border-brand-600'
+                                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-brand-400'
+                                    }`}
+                                >
+                                    {preset.label}
+                                </button>
+                            ))}
+                        </div>
                         
                         <div className="space-y-3">
                             <div>
                                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                                    Persentase Bobot (Decimal)
+                                    Persentase Bobot (Desimal 0 - 1)
                                 </label>
                                 <div className="flex items-center gap-2">
                                     <Input
-                                        type="number"
-                                        step="0.05"
-                                        min="0"
-                                        max="1"
-                                        value={weight}
+                                        type="text"
+                                        inputMode="decimal"
+                                        value={weightInput}
                                         onChange={(e) => {
-                                            const parsed = parseFloat(e.target.value);
-                                            setWeight(Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0);
+                                            const raw = e.target.value;
+                                            if (/^[0-9]*[.,]?[0-9]*$/.test(raw)) {
+                                                setWeightInput(raw);
+                                                setActiveScenario('formula');
+                                            }
                                         }}
+                                        onBlur={() => setWeightInput(String(weight))}
+                                        placeholder="0.6"
                                         className="h-9 py-1 text-sm text-center font-semibold"
                                     />
-                                    <span className="text-xs text-slate-500 font-medium">({Math.round(weight * 100)}%)</span>
+                                    <span className="text-xs text-slate-500 font-medium whitespace-nowrap">({Math.round(weight * 100)}%)</span>
                                 </div>
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                                    Konstanta Tambahan
+                                    Konstanta Tambahan (0 - 100)
                                 </label>
                                 <Input
-                                    type="number"
-                                    min="0"
-                                    max="100"
-                                    value={constant}
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={constantInput}
                                     onChange={(e) => {
-                                        const parsed = parseFloat(e.target.value);
-                                        setConstant(Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0);
+                                        const raw = e.target.value;
+                                        if (/^[0-9]*[.,]?[0-9]*$/.test(raw)) {
+                                            setConstantInput(raw);
+                                            setActiveScenario('formula');
+                                        }
                                     }}
+                                    onBlur={() => setConstantInput(String(constant))}
+                                    placeholder="40"
                                     className="h-9 py-1 text-sm text-center font-semibold"
                                 />
                             </div>
@@ -353,7 +438,7 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                     <div className="p-4 bg-brand-50/50 dark:bg-brand-950/10 border border-brand-200/50 dark:border-brand-900/30 rounded-2xl">
                         <h3 className="text-sm font-bold text-brand-950 dark:text-brand-300 mb-2 flex items-center gap-1.5">
                             <SparklesIcon className="w-4 h-4 text-brand-600 dark:text-brand-400" />
-                            Audit AI Cerdas (81-98)
+                            Audit AI Cerdas ({targetAvgRange.min}-{targetAvgRange.max})
                         </h3>
                         <p className="text-xs text-brand-900/70 dark:text-brand-400/70 mb-4 leading-relaxed">
                             AI akan mendeteksi bias kompresi nilai, melindungi siswa berprestasi tinggi agar tetap adil.
@@ -411,7 +496,7 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                                         : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                                 }`}
                             >
-                                Skenario B: Rumus Excel Default
+                                Skenario B: Rumus Excel ({Math.round(weight * 100)}% + {constant})
                             </button>
                             <button type="button"
                                 onClick={() => setActiveScenario('ai')}
@@ -655,6 +740,7 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                         </div>
                     </div>
                 </div>
+            </div>
             </div>
         </Modal>
     );

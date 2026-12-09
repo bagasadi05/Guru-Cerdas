@@ -56,6 +56,7 @@ export interface MassInputPageViewProps {
     setAcademicPrintCategory?: (cat: 'ph' | 'sas') => void;
     academicPrintAssessment?: string;
     setAcademicPrintAssessment?: (name: string) => void;
+    availableAcademicAssessments?: string[];
     resolvedKatrolAssessment?: string;
     academicKatrolScores?: Record<string, string>;
     handleGoToAcademicPrint?: () => void;
@@ -177,7 +178,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
         isConfigOpen, setIsConfigOpen, selectedClass, setSelectedClass, classes, isLoadingClasses,
         quizInfo, setQuizInfo, subjectGradeInfo, setSubjectGradeInfo, kkm, setKkm,
         academicPrintCategory, setAcademicPrintCategory, academicPrintAssessment, setAcademicPrintAssessment,
-        resolvedKatrolAssessment, academicKatrolScores, handleGoToAcademicPrint, handleApplyKatrolToDatabase, subjectAllGrades,
+        availableAcademicAssessments, resolvedKatrolAssessment, academicKatrolScores, handleGoToAcademicPrint, handleApplyKatrolToDatabase, subjectAllGrades,
         attitudeDate, setAttitudeDate,
         attitudeCategory, setAttitudeCategory,
         attitudeName, setAttitudeName,
@@ -281,7 +282,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                     isQueuedSaveCurrent={isQueuedSaveCurrent}
                     restoredDraft={restoredDraft}
                     isDirty={isDirty}
-                    assessmentName={mode === 'academic_print' ? (resolvedKatrolAssessment || subjectGradeInfo.assessment_name) : subjectGradeInfo.assessment_name}
+                    assessmentName={subjectGradeInfo.assessment_name}
                     onDiscardRestoredDraft={discardRestoredDraft}
                 />
 
@@ -426,7 +427,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                         setConfirmDeleteModal({ isOpen: false, count: 0 });
                         setConfirmDeleteText('');
                     }}
-                    assessmentName={subjectGradeInfo.assessment_name}
+                    assessmentName={mode === 'academic_print' ? (resolvedKatrolAssessment || subjectGradeInfo.assessment_name) : subjectGradeInfo.assessment_name}
                     confirmDeleteText={confirmDeleteText}
                     onConfirmDeleteTextChange={setConfirmDeleteText}
                     onDeleteConfirmClick={handleDeleteConfirmClick}
@@ -458,6 +459,8 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                             selectedStudentIds: Array.from(selectedStudentIds),
                         });
                     }}
+                    availableAssessments={mode === 'academic_print' ? availableAcademicAssessments : undefined}
+                    onAssessmentChange={mode === 'academic_print' ? setAcademicPrintAssessment : undefined}
                     subjectGradeInfo={subjectGradeInfo}
                     className={classes?.find(c => c.id === selectedClass)?.name || ''}
                     semesters={semesters}
