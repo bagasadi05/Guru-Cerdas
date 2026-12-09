@@ -327,12 +327,13 @@ const generateSingleExportFile = async (
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(arrayBuffer);
     
-    // Clear strikethrough styling which is set by default on templates
+    // Remove any strikethrough property cleanly (ExcelJS can mis-serialize strike: false as <strike/>)
     workbook.worksheets.forEach(ws => {
-        ws.eachRow((row) => {
+        ws.eachRow({ includeEmpty: true }, (row) => {
             row.eachCell({ includeEmpty: true }, (cell) => {
-                if (cell.font) {
-                    cell.font = { ...cell.font, strike: false };
+                if (cell.font && cell.font.strike !== undefined) {
+                    const { strike: _strike, ...cleanFont } = cell.font;
+                    cell.font = cleanFont;
                 }
             });
         });
@@ -397,9 +398,9 @@ const generateSingleExportFile = async (
             worksheet.getCell(3, 2).value = sanitizeSpreadsheetCell(materiValue);
         }
 
-        // Update B5 (Row index 5, Column index 2 in 1-based index) with KKTP / KKM
-        if (kkmValue !== undefined && Number.isFinite(kkmValue)) {
-            worksheet.getCell(5, 2).value = kkmValue;
+        // Update C5 (Row index 5, Column index 3) with KKTP / KKM on PH template (Column B is hidden)
+        if (!isSas && kkmValue !== undefined && Number.isFinite(kkmValue)) {
+            worksheet.getCell(5, 3).value = kkmValue;
         }
         
         // Find header row and map column indices dynamically
