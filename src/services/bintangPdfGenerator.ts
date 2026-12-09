@@ -259,7 +259,9 @@ export const generateBintangReportPdf = async (
         currentY += titleBottomGap;
 
         // Student Info Box
-        const hasNisNisn = !!(report.student.nis || report.student.nisn);
+        const nisVal = report.student.nis?.trim() || '';
+        const nisnVal = report.student.nisn?.trim() || '';
+        const hasNisNisn = !!(nisVal || nisnVal);
         targetDoc.setDrawColor(BORDER[0], BORDER[1], BORDER[2]);
         targetDoc.setFillColor(BG_LIGHT[0], BG_LIGHT[1], BG_LIGHT[2]);
         targetDoc.roundedRect(margin, currentY, pageWidth - (margin * 2), infoBoxHeight, 1.5, 1.5, 'FD');
@@ -315,15 +317,15 @@ export const generateBintangReportPdf = async (
 
         // Row 3
         if (hasNisNisn) {
+            const idLabel = nisVal && nisnVal ? 'NIS/NISN' : nisnVal ? 'NISN' : 'NIS';
+            const idValue = nisVal && nisnVal ? `${nisVal} / ${nisnVal}` : (nisnVal || nisVal);
             targetDoc.setFont('helvetica', 'bold');
             targetDoc.setTextColor(MUTED[0], MUTED[1], MUTED[2]);
-            targetDoc.text("NIS/NISN", col1X, lineY);
+            targetDoc.text(idLabel, col1X, lineY);
             targetDoc.text(":", col1X + colonOffset, lineY);
             targetDoc.setFont('helvetica', 'normal');
             targetDoc.setTextColor(PRIMARY_DARK[0], PRIMARY_DARK[1], PRIMARY_DARK[2]);
-            const nisPart = report.student.nis || '(tidak ada)';
-            const nisnPart = report.student.nisn || '(tidak ada)';
-            targetDoc.text((nisPart + " / " + nisnPart).toUpperCase(), col1X + valueOffset, lineY);
+            targetDoc.text(idValue.toUpperCase(), col1X + valueOffset, lineY);
 
             targetDoc.setFont('helvetica', 'bold');
             targetDoc.setTextColor(MUTED[0], MUTED[1], MUTED[2]);

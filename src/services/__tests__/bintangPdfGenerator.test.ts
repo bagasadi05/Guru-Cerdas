@@ -989,4 +989,45 @@ describe('bintangPdfGenerator', () => {
         expect(printedTexts).toContain('GANJIL');
         expect(printedTexts).toContain('DESEMBER 2026');
     });
+
+    it('prints only NISN label and value without (TIDAK ADA) when NIS is empty', async () => {
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const textSpy = vi.spyOn(doc, 'text');
+        const reports = [{
+            student: {
+                id: 's-3a-1',
+                name: 'ADHYASTHA ALSYAZANI',
+                nis: null,
+                nisn: '3171926122',
+                classes: { name: 'Kelas 3A' },
+            },
+            evaluation: {
+                adab_score: 'A',
+                kedisiplinan_score: 'A',
+                kerapian_score: 'A',
+                catatan_wali: 'Pertahankan akhlak mulia.',
+            },
+            aspects: {
+                ADAB: { grade: 'A' },
+                KEDISIPLINAN: { grade: 'A' },
+                KERAPIAN: { grade: 'A' },
+            },
+            violations: [],
+            quizPoints: [],
+        }];
+
+        await generateBintangReportPdf(
+            doc,
+            reports,
+            'Desember 2026',
+            '09 Desember 2026',
+            { id: 'u1', name: 'Wali Kelas 3A', avatarUrl: '' }
+        );
+
+        const printedTexts = textSpy.mock.calls.map(call => String(call[0]));
+        expect(printedTexts).toContain('NISN');
+        expect(printedTexts).toContain('3171926122');
+        expect(printedTexts).not.toContain('NIS/NISN');
+        expect(printedTexts.some((t) => t.toUpperCase().includes('TIDAK ADA'))).toBe(false);
+    });
 });
