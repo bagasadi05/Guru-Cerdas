@@ -441,9 +441,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                 toast.success('Rapor BINTANG berhasil disimpan');
                 setIsEditModalOpen(false);
                 await fetchData();
-            } catch (error) {
+            } catch (error: any) {
                 console.error(error);
-                toast.error('Gagal menyimpan rapor');
+                toast.error(error?.message || 'Gagal menyimpan rapor');
             } finally {
                 setIsSubmitting(false);
             }
@@ -488,9 +488,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     ? `Rapor ${targets.length} siswa berhasil dibuat. ${skipped} rapor yang sudah terbit tidak diubah.`
                     : `Rapor ${targets.length} siswa berhasil dibuat`);
                 await fetchData();
-            } catch (error) {
+            } catch (error: any) {
                 console.error(error);
-                toast.error('Gagal generate rapor otomatis');
+                toast.error(error?.message || 'Gagal generate rapor otomatis');
             } finally {
                 setIsGenerating(false);
             }
@@ -521,9 +521,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     await bintangService.publishEvaluations(selectedClass, selectedMonth);
                     toast.success('Rapor BINTANG berhasil dipublikasikan');
                     await fetchData();
-                } catch (error) {
+                } catch (error: any) {
                     console.error(error);
-                    toast.error('Gagal mempublikasikan rapor');
+                    toast.error(error?.message || 'Gagal mempublikasikan rapor');
                 } finally {
                     setIsPublishing(false);
                 }
@@ -544,9 +544,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     await bintangService.unpublishEvaluations(selectedClass, selectedMonth);
                     toast.success('Publikasi rapor berhasil dibatalkan. Rapor kembali ke status Draft.');
                     await fetchData();
-                } catch (error) {
+                } catch (error: any) {
                     console.error(error);
-                    toast.error('Gagal membatalkan publikasi rapor');
+                    toast.error(error?.message || 'Gagal membatalkan publikasi rapor');
                 } finally {
                     setIsUnpublishing(false);
                 }
@@ -570,9 +570,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     await bintangService.unpublishSingleEvaluation(ev.id);
                     toast.success(`Rapor untuk ${displayName} dikembalikan ke Draft`);
                     await fetchData();
-                } catch (error) {
+                } catch (error: any) {
                     console.error(error);
-                    toast.error('Gagal membatalkan publikasi rapor');
+                    toast.error(error?.message || 'Gagal membatalkan publikasi rapor');
                 } finally {
                     setUnpublishingStudentId(null);
                 }
@@ -734,7 +734,7 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                         .lt('quiz_date', endDate)
                         .is('deleted_at', null);
                     if (error) {
-                        console.warn('Error fetching quiz_points for export:', error);
+                        throw new Error(`Gagal mengambil data keaktifan untuk export Excel: ${error.message}`);
                     }
                     return data || [];
                 })(),
@@ -747,7 +747,7 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                 className: (targetStudentIds && targetStudentIds.length > 0 && targetStudentIds.length < students.length)
                     ? `${className} (Subset ${effectiveStudents.length} Siswa)`
                     : className,
-                schoolName: 'LAPORAN PROGRAM BINTANG',
+                schoolName: 'MI AL IRSYAD KOTA MADIUN',
                 monthName,
                 academicYear,
                 semesterName,

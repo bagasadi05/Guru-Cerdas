@@ -491,6 +491,8 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
+    document.body.appendChild(a);
     a.click();
-    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 };

@@ -39,35 +39,37 @@ export const BintangDashboardPage: React.FC = () => {
     const { confirm: confirmDeleteMentoring, Dialog: DeleteMentoringDialog } = useConfirmation();
     const { confirm: confirmDuplicateViolation, Dialog: DuplicateViolationDialog } = useConfirmation();
 
+    // Core Domain Data Hook
+    const data = useBintangData();
+
     // Access control
     const { data: teacherAssignments = [] } = useQuery({
         queryKey: ['teacher_assignments', user?.id],
         queryFn: async () => {
             if (!user) return [];
-            const { data } = await supabase
+            const { data: rows } = await supabase
                 .from('teacher_class_assignments')
                 .select('*')
-                .eq('teacher_user_id', user.id);
-            return data || [];
+                .eq('teacher_user_id', user.id)
+                .is('deleted_at', null);
+            return rows || [];
         },
         enabled: Boolean(user),
     });
 
     const isHomeroomTeacher = useMemo(() => {
         return teacherAssignments.some(
-            (a: { assignment_role?: string }) => a.assignment_role === 'homeroom'
+            (a: { assignment_role?: string; class_id?: string | null }) =>
+                a.assignment_role === 'homeroom' &&
+                (!data.selectedClass || a.class_id === data.selectedClass)
         );
-    }, [teacherAssignments]);
+    }, [teacherAssignments, data.selectedClass]);
 
     const isWalas =
         isAdmin ||
         isHomeroomTeacher ||
         userRole === 'waka_kesiswaan' ||
-        userRole === 'waka_kurikulum' ||
         userRole === 'kepala_madrasah';
-
-    // Core Domain Data Hook
-    const data = useBintangData();
 
     // Mutation & Action Handlers Hook
     const mutations = useBintangMutations({

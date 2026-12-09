@@ -65,9 +65,14 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
       return;
     }
 
+    const [mYear, mNum] = selectedMonth.split('-');
+    const formattedMonth = (mYear && mNum)
+      ? new Date(parseInt(mYear, 10), parseInt(mNum, 10) - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
+      : selectedMonth;
+
     const message = generateBintangMonthlyMessage(
       student.name,
-      selectedMonth,
+      formattedMonth,
       {
         adab: ev?.adab_score || aspect.ADAB.grade,
         kedisiplinan: ev?.kedisiplinan_score || aspect.KEDISIPLINAN.grade,

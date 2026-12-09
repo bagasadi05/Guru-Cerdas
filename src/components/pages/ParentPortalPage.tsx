@@ -155,20 +155,23 @@ const filterRecordsBySemesterTerm = <T extends PortalFilterableRecord>(
 
 // Portal sessions run as `anon`, so all sensitive tables must be fetched through
 // access_code-validated SECURITY DEFINER RPCs (never direct anon table queries).
-const fetchPortalBintangEvaluations = async (studentId: string, accessCode: string): Promise<any[]> => {
+const fetchPortalBintangEvaluations = async (
+    studentId: string,
+    accessCode: string
+): Promise<{ evaluations: any[]; error: string | null }> => {
     const { data, error } = await supabase.rpc('get_student_portal_bintang' as any, {
         student_id_param: studentId,
         access_code_param: accessCode,
     } as any);
 
-    if (!error) return toArray<any>(data);
+    if (!error) return { evaluations: toArray<any>(data), error: null };
     console.warn('Portal bintang RPC unavailable:', error.message);
-    return [];
+    return { evaluations: [], error: error.message || 'Gagal memuat Rapor BINTANG.' };
 };
 
 const fetchPortalData = async (studentId: string, accessCode: string): Promise<PortalData> => {
     try {
-        const [{ data, error }, bintangData] = await Promise.all([
+        const [{ data, error }, bintangResult] = await Promise.all([
             supabase.rpc('get_student_portal_data', {
                 student_id_param: studentId,
                 access_code_param: accessCode,
@@ -213,7 +216,8 @@ const fetchPortalData = async (studentId: string, accessCode: string): Promise<P
             tasks: toArray<PortalTask>(portalResult.tasks),
             announcements: toArray<PortalAnnouncement>(portalResult.announcements),
             achievements: toArray<PortalStudentAchievement>(portalResult.achievements),
-            bintangEvaluations: toArray<any>(bintangData),
+            bintangEvaluations: bintangResult.evaluations,
+            bintangError: bintangResult.error,
             phSchedules: toArray<PortalPhSchedule>(portalResult.phSchedules),
             teacher: toObject<TeacherInfo>(portalResult.teacher, null),
             schoolInfo: toObject<PortalSchoolInfo>(portalResult.schoolInfo, { school_name: 'Sekolah' }),
@@ -397,6 +401,20 @@ export const ParentPortalPage: React.FC = () => {
     const filteredPhSchedules = useMemo(() => (
         data ? filterRecordsBySemesterTerm(data.phSchedules || [], selectedSemesterFilter, semesterTermsById) : []
     ), [data, selectedSemesterFilter, semesterTermsById]);
+
+    const filteredBintangEvaluations = useMemo(() => {
+        const rows = data?.bintangEvaluations || [];
+        if (selectedSemesterFilter === 'all') return rows;
+        return rows.filter((ev: any) => {
+            const monthStr = typeof ev?.month === 'string' ? ev.month : '';
+            const parts = monthStr.split('-');
+            if (parts.length < 2) return true;
+            const monthNum = parseInt(parts[1], 10);
+            if (Number.isNaN(monthNum)) return true;
+            const term: PortalSemesterTerm = monthNum >= 7 ? 'ganjil' : 'genap';
+            return term === selectedSemesterFilter;
+        });
+    }, [data, selectedSemesterFilter]);
 
     const averageScore = useMemo(() => (
         getAverageScore(filteredAcademicRecords)
@@ -743,7 +761,11 @@ export const ParentPortalPage: React.FC = () => {
                             )}
 
                             {activeTab === 'bintang' && (
-                                <PortalBintangTab evaluations={data.bintangEvaluations || []} />
+                                <PortalBintangTab
+                                    evaluations={filteredBintangEvaluations}
+                                    error={data.bintangError}
+                                    onRetry={() => refetch()}
+                                />
                             )}
 
                             {activeTab === 'komunikasi' && (

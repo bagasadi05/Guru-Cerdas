@@ -104,6 +104,7 @@ interface PdfHeaderOptions {
     schoolAddress?: string;
     orientation?: 'portrait' | 'landscape';
     showSubtitle?: boolean;
+    skipLogos?: boolean;
 }
 
 /**
@@ -122,7 +123,8 @@ export function addPdfHeader(
         schoolName = 'MI AL IRSYAD KOTA MADIUN',
         schoolAddress = 'Jl. Diponegoro No.112B, Madiun Lor, Kec. Manguharjo, Kota Madiun, Jawa Timur 63122',
         orientation = 'portrait',
-        showSubtitle = true
+        showSubtitle = true,
+        skipLogos = false
     } = options;
 
     const pageWidth = orientation === 'portrait' ? 210 : 297;
@@ -150,7 +152,7 @@ export function addPdfHeader(
     const kemenagLogoBounds = { x: pageWidth - margin - kemenagLogoWidth, y: 11 + ((18 - kemenagLogoHeight) / 2), width: kemenagLogoWidth, height: kemenagLogoHeight };
 
     // Add logo sekolah (left)
-    if (logoSekolah) {
+    if (!skipLogos && logoSekolah) {
         try {
             addContainedLogo(doc, logoSekolah, 'PNG', schoolLogoBounds);
         } catch (e) {
@@ -159,7 +161,7 @@ export function addPdfHeader(
     }
 
     // Add logo kemenag (right)
-    if (logoKemenag) {
+    if (!skipLogos && logoKemenag) {
         try {
             addContainedLogo(doc, logoKemenag, 'PNG', kemenagLogoBounds);
         } catch (e) {

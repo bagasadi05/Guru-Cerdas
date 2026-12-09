@@ -267,12 +267,20 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
                     evaluations={evaluations}
                     getAspectSummary={getAspectSummary}
                     onExportPdf={async (ids, printDate) => {
-                        await evalHook.handleDownloadBulkPdf(ids, printDate);
-                        onCloseBulkExportModal();
+                        try {
+                            await evalHook.handleDownloadBulkPdf(ids, printDate);
+                            onCloseBulkExportModal();
+                        } catch {
+                            // Keep modal open on failure so user can retry
+                        }
                     }}
                     onExportExcel={async (ids) => {
-                        await evalHook.handleExportExcel(ids);
-                        onCloseBulkExportModal();
+                        try {
+                            await evalHook.handleExportExcel(ids);
+                            onCloseBulkExportModal();
+                        } catch {
+                            // Keep modal open on failure so user can retry
+                        }
                     }}
                     isExporting={evalHook.isDownloadingBulk || evalHook.isExportingExcel}
                     progress={evalHook.downloadProgress}

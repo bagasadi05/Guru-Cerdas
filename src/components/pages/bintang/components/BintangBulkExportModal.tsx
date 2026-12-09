@@ -42,7 +42,7 @@ export const BintangBulkExportModal: React.FC<BintangBulkExportModalProps> = ({
     const [scope, setScope] = useState<BintangExportScope>(
         selectedStudentIds.size > 0 ? 'selected' : 'all'
     );
-    const [printDate, setPrintDate] = useState(() => defaultPrintDate || new Date().toISOString().split('T')[0]);
+    const [printDate, setPrintDate] = useState(() => defaultPrintDate || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }));
 
     // Compute month label
     const monthLabel = useMemo(() => {

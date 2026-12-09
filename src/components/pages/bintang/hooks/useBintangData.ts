@@ -240,12 +240,16 @@ export function useBintangData() {
 
     const staleStudentIds = useMemo(() => {
         const latestInputAt = new Map<string, number>();
-        const track = (studentId: string, createdAt?: string | null) => {
-            const t = createdAt ? Date.parse(createdAt) : NaN;
-            if (!Number.isNaN(t) && t > (latestInputAt.get(studentId) ?? 0)) latestInputAt.set(studentId, t);
+        const track = (studentId: string, ...timestamps: Array<string | null | undefined>) => {
+            for (const ts of timestamps) {
+                const t = ts ? Date.parse(ts) : NaN;
+                if (!Number.isNaN(t) && t > (latestInputAt.get(studentId) ?? 0)) {
+                    latestInputAt.set(studentId, t);
+                }
+            }
         };
-        violations.forEach((v) => track(v.student_id, v.created_at));
-        quizPoints.forEach((q) => track(q.student_id, q.created_at));
+        violations.forEach((v: any) => track(v.student_id, v.created_at, v.updated_at));
+        quizPoints.forEach((q: any) => track(q.student_id, q.created_at, q.updated_at));
 
         const stale = new Set<string>();
         for (const ev of evaluations) {

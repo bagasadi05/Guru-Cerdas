@@ -170,6 +170,7 @@ export interface PortalData {
     announcements: PortalAnnouncement[];
     achievements: PortalStudentAchievement[];
     bintangEvaluations?: any[];
+    bintangError?: string | null;
     teacher: TeacherInfo;
     schoolInfo: PortalSchoolInfo;
 }

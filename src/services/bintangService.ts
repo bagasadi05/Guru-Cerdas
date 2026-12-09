@@ -768,7 +768,8 @@ export const bintangService = {
     const evaluations = await this.getMonthlyEvaluations(classId, month);
     if (!evaluations || evaluations.length === 0) return [];
 
-    const evaluationIds = evaluations.map(e => e.id);
+    const evaluationIds = evaluations.filter(e => !e.is_published).map(e => e.id);
+    if (evaluationIds.length === 0) return [];
 
     const { data, error } = await supabase
       .from('bintang_monthly_evaluations')
@@ -777,6 +778,9 @@ export const bintangService = {
       .select();
 
     if (error) throw error;
+    if (!data || data.length === 0) {
+      throw new Error('Tidak ada data rapor yang berhasil dipublikasikan.');
+    }
     return data;
   },
 

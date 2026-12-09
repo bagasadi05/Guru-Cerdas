@@ -18,9 +18,11 @@ export interface PortalBintangEvaluation {
 
 interface PortalBintangTabProps {
     evaluations: PortalBintangEvaluation[];
+    error?: string | null;
+    onRetry?: () => void;
 }
 
-export const PortalBintangTab: React.FC<PortalBintangTabProps> = ({ evaluations }) => {
+export const PortalBintangTab: React.FC<PortalBintangTabProps> = ({ evaluations, error, onRetry }) => {
     // Defensively filter only published evaluations so draft notes are never visible to parents
     const publishedEvaluations = React.useMemo(() => {
         return (evaluations || []).filter(item => Boolean(item?.is_published));
@@ -42,7 +44,26 @@ export const PortalBintangTab: React.FC<PortalBintangTabProps> = ({ evaluations 
                 </div>
             </div>
             
-            {publishedEvaluations.length === 0 ? (
+            {error ? (
+                <GlassCard className="p-8 text-center border-dashed border-2 border-rose-200 dark:border-rose-800/60 bg-transparent">
+                    <div className="w-14 h-14 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 mx-auto mb-3.5 flex items-center justify-center border border-rose-500/20">
+                        <AlertTriangle className="h-7 w-7" />
+                    </div>
+                    <h4 className="text-lg font-bold text-slate-800 dark:text-slate-200 mb-1.5">Gagal Memuat Rapor BINTANG</h4>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mb-4">
+                        Terjadi gangguan saat mengambil data Rapor BINTANG. Silakan muat ulang halaman.
+                    </p>
+                    {onRetry && (
+                        <button
+                            type="button"
+                            onClick={onRetry}
+                            className="px-4 py-2 rounded-xl text-sm font-bold bg-brand-600 text-white hover:bg-brand-700 transition-colors"
+                        >
+                            Muat Ulang
+                        </button>
+                    )}
+                </GlassCard>
+            ) : publishedEvaluations.length === 0 ? (
                 <GlassCard className="p-8 text-center border-dashed border-2 border-slate-200 dark:border-slate-700 bg-transparent">
                     <div className="w-14 h-14 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 mx-auto mb-3.5 flex items-center justify-center border border-amber-500/20">
                         <SparklesIcon className="h-7 w-7" />
@@ -118,7 +139,7 @@ export const PortalBintangTab: React.FC<PortalBintangTabProps> = ({ evaluations 
                                 </div>
                             </div>
                             
-                            {(evalItem.catatan_wali || evalItem.adab_notes) && (
+                            {evalItem.catatan_wali && evalItem.catatan_wali.trim() !== '' && (
                                 <div className="mt-5 pt-4 border-t border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
                                     <div className="flex items-center gap-2">
                                         <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white flex items-center justify-center shrink-0">
@@ -127,7 +148,7 @@ export const PortalBintangTab: React.FC<PortalBintangTabProps> = ({ evaluations 
                                         <span className="font-bold text-sm text-slate-800 dark:text-slate-200 block">Catatan Wali Kelas</span>
                                     </div>
                                     <p className="text-sm text-slate-600 dark:text-slate-300 bg-slate-50/80 dark:bg-slate-900/60 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700/60 min-h-[60px] leading-relaxed">
-                                        {evalItem.catatan_wali || evalItem.adab_notes}
+                                        {evalItem.catatan_wali}
                                     </p>
                                 </div>
                             )}
