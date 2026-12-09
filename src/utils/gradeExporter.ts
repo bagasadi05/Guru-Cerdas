@@ -1,5 +1,37 @@
 import { getXLSX, getExcelJS } from './dynamicImports';
 import { formatExportDate } from './exportUtils';
+import { sanitizeFilename } from '../services/securityEnhanced';
+
+/**
+ * Prevent spreadsheet formula/CSV injection when exporting user-supplied text.
+ */
+const sanitizeSpreadsheetCell = (val: string | number | null | undefined): string | number => {
+    if (val === null || val === undefined) return '';
+    if (typeof val === 'number') return Number.isFinite(val) ? val : '';
+    const str = String(val);
+    if (/^[=+\-@\t\r]/.test(str)) {
+        return "'" + str;
+    }
+    return str;
+};
+
+const parseNumericScore = (val: unknown): number | null => {
+    if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+    if (val === null || val === undefined) return null;
+    const trimmed = String(val).trim().replace(',', '.');
+    if (trimmed === '') return null;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : null;
+};
+
+const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = sanitizeFilename(filename);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
 
 interface ExportGradeData {
     studentName: string;
@@ -35,8 +67,9 @@ export const exportGradesToExcel = async (
         assessmentName = '',
         className = '',
         date = new Date().toLocaleDateString('id-ID'),
-        kkm = 75,
+        kkm: rawKkm = 75,
     } = options;
+    const kkm = Number.isFinite(rawKkm) ? rawKkm : 75;
 
     const ExcelJS = await getExcelJS();
     const wb = new ExcelJS.Workbook();
@@ -65,17 +98,17 @@ export const exportGradesToExcel = async (
     // 2. Metadata Information Block (Rows 4-6)
     ws.getCell('A4').value = 'Mata Pelajaran:';
     ws.getCell('A4').font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell('B4').value = subject || '-';
+    ws.getCell('B4').value = sanitizeSpreadsheetCell(subject || '-');
     ws.getCell('B4').font = { name: 'Calibri', size: 10 };
 
     ws.getCell('D4').value = 'Tanggal:';
     ws.getCell('D4').font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell('E4').value = date;
+    ws.getCell('E4').value = sanitizeSpreadsheetCell(date);
     ws.getCell('E4').font = { name: 'Calibri', size: 10 };
 
     ws.getCell('A5').value = 'Nama Penilaian:';
     ws.getCell('A5').font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell('B5').value = assessmentName || '-';
+    ws.getCell('B5').value = sanitizeSpreadsheetCell(assessmentName || '-');
     ws.getCell('B5').font = { name: 'Calibri', size: 10 };
 
     ws.getCell('D5').value = 'KKM / KKTP:';
@@ -85,7 +118,7 @@ export const exportGradesToExcel = async (
 
     ws.getCell('A6').value = 'Kelas:';
     ws.getCell('A6').font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell('B6').value = className || '-';
+    ws.getCell('B6').value = sanitizeSpreadsheetCell(className || '-');
     ws.getCell('B6').font = { name: 'Calibri', size: 10 };
 
     // 3. Table Header Row (Row 8)
@@ -110,7 +143,7 @@ export const exportGradesToExcel = async (
     data.forEach((item, idx) => {
         const rowNum = startRow + idx;
         const row = ws.getRow(rowNum);
-        const parsedScore = typeof item.score === 'number' ? item.score : (item.score !== '' && !isNaN(Number(item.score)) ? Number(item.score) : null);
+        const parsedScore = parseNumericScore(item.score);
         const hasScore = parsedScore !== null;
 
         // Dynamic formula for Status: IF(ISNUMBER(C{row}), IF(C{row}>={kkm}, "Tuntas", "Belum Tuntas"), "-")
@@ -119,10 +152,10 @@ export const exportGradesToExcel = async (
 
         row.values = [
             idx + 1,
-            item.studentName,
+            sanitizeSpreadsheetCell(item.studentName),
             hasScore ? parsedScore : '',
             { formula: formulaStatus, result: calculatedStatus },
-            item.notes || '',
+            sanitizeSpreadsheetCell(item.notes || ''),
         ];
 
         const isEven = idx % 2 === 0;
@@ -211,11 +244,7 @@ export const exportGradesToExcel = async (
     // Download file
     const buffer = await wb.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    triggerBlobDownload(blob, filename);
 };
 
 /**
@@ -228,20 +257,16 @@ export const exportGradesToCSV = async (
     const XLSX = await getXLSX();
     const rows = data.map((item, index) => ({
         'No': index + 1,
-        'Nama Siswa': item.studentName,
-        'Nilai': item.score === '' ? '' : item.score,
-        'Catatan': item.notes || '',
+        'Nama Siswa': sanitizeSpreadsheetCell(item.studentName),
+        'Nilai': item.score === '' ? '' : sanitizeSpreadsheetCell(item.score),
+        'Catatan': sanitizeSpreadsheetCell(item.notes || ''),
     }));
 
     const ws = XLSX.utils.json_to_sheet(rows);
     const csv = XLSX.utils.sheet_to_csv(ws);
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    triggerBlobDownload(blob, filename);
 };
 
 /**
@@ -345,22 +370,35 @@ const generateSingleExportFile = async (
         }
         
         if (!worksheet) return;
+
+        // Prevent overwriting an already-populated sheet (e.g., SAS + SAT or PH > 15)
+        if (usedSheetNames.has(worksheet.name)) {
+            const baseName = assessName.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 27) || 'Sheet';
+            let candidate = baseName;
+            let suffix = 2;
+            while (workbook.getWorksheet(candidate)) {
+                candidate = `${baseName.slice(0, 27)}_${suffix++}`;
+            }
+            const cloned = workbook.addWorksheet(candidate);
+            cloned.model = { ...worksheet.model, name: candidate, id: cloned.id };
+            worksheet = cloned;
+        }
         usedSheetNames.add(worksheet.name);
         
-        // Update E2 (Row index 2, Column index 5 in 1-based index) with Class and Subject: e.g. "III.B/Bahasa Indonesia"
-        worksheet.getCell(2, 5).value = `${className}/${selectedSubject}`;
+        // Update E2 (Row index 2, Column index 5 in 1-based index) with Class and Subject
+        worksheet.getCell(2, 5).value = sanitizeSpreadsheetCell(`${className}/${selectedSubject}`);
         
-        // Update B2 (Row index 2, Column index 2 in 1-based index) with assessment name: e.g. "SAS 1"
-        worksheet.getCell(2, 2).value = assessName;
+        // Update B2 (Row index 2, Column index 2 in 1-based index) with assessment name
+        worksheet.getCell(2, 2).value = sanitizeSpreadsheetCell(assessName);
 
         // Update B3 (Row index 3, Column index 2 in 1-based index) with Materi (only for PH, not SAT/SAS)
         const materiValue = (!isSas && materiValues) ? materiValues[assessName] : undefined;
         if (materiValue !== undefined) {
-            worksheet.getCell(3, 2).value = materiValue;
+            worksheet.getCell(3, 2).value = sanitizeSpreadsheetCell(materiValue);
         }
 
         // Update B5 (Row index 5, Column index 2 in 1-based index) with KKTP / KKM
-        if (kkmValue !== undefined) {
+        if (kkmValue !== undefined && Number.isFinite(kkmValue)) {
             worksheet.getCell(5, 2).value = kkmValue;
         }
         
@@ -417,16 +455,14 @@ const generateSingleExportFile = async (
             worksheet.getCell(r, 1).value = index + 1;
             
             // Set ID Siswa
-            if (idCol) worksheet.getCell(r, idCol).value = student.id;
+            if (idCol) worksheet.getCell(r, idCol).value = sanitizeSpreadsheetCell(student.id);
             
-            // Set NIS
-            if (_nisCol && student.nis !== undefined) worksheet.getCell(r, _nisCol).value = student.nis;
-            
-            // Set NISN
-            if (_nisnCol && student.nisn !== undefined) worksheet.getCell(r, _nisnCol).value = student.nisn;
+            // Always overwrite NIS & NISN so stale template data never leaks
+            if (_nisCol) worksheet.getCell(r, _nisCol).value = sanitizeSpreadsheetCell(student.nis ?? '');
+            if (_nisnCol) worksheet.getCell(r, _nisnCol).value = sanitizeSpreadsheetCell(student.nisn ?? '');
             
             // Set Name
-            if (nameCol) worksheet.getCell(r, nameCol).value = student.name;
+            if (nameCol) worksheet.getCell(r, nameCol).value = sanitizeSpreadsheetCell(student.name);
             
             // Get score value (check compound key first, then fallback to student.id)
             const compoundKey = `${student.id}_${assessName}`;
@@ -434,9 +470,9 @@ const generateSingleExportFile = async (
             let scoreValue: number | null = null;
             
             if (finalScores[compoundKey] !== undefined && finalScores[compoundKey] !== '') {
-                scoreValue = Number(finalScores[compoundKey]);
+                scoreValue = parseNumericScore(finalScores[compoundKey]);
             } else if (finalScores[simpleKey] !== undefined && finalScores[simpleKey] !== '') {
-                scoreValue = Number(finalScores[simpleKey]);
+                scoreValue = parseNumericScore(finalScores[simpleKey]);
             } else {
                 // Fallback to scenario value if not overridden
                 const assessData = student.assessments ? student.assessments[assessName] : student;
@@ -485,12 +521,8 @@ const generateSingleExportFile = async (
     // Save workbook
     const buffer = await workbook.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    const filename = `Nilai_Terkatrol_${className}_${selectedSubject}_${assessmentNameForFile}_${formatExportDate()}.xlsx`.replace(/[\s/]+/g, '_');
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    const rawFilename = `Nilai_Terkatrol_${className}_${selectedSubject}_${assessmentNameForFile}_${formatExportDate()}.xlsx`.replace(/[\s/]+/g, '_');
+    triggerBlobDownload(blob, rawFilename);
 };
 
 export const exportGradesWithTemplate = async (
@@ -509,7 +541,7 @@ export const exportGradesWithTemplate = async (
         name.toUpperCase().includes('SAT') || 
         name.toUpperCase().includes('AKHIR');
 
-    if (activeAssessmentName === '-- Semua Penilaian --') {
+    if (activeAssessmentName === '-- Semua Penilaian --' || activeAssessmentName === '-- Semua PH --' || activeAssessmentName === '-- Semua SAS / SAT --') {
         const phList = activeAssessmentsList.filter(name => !isSasAssessment(name));
         const sasList = activeAssessmentsList.filter(name => isSasAssessment(name));
 

@@ -15,6 +15,8 @@ export interface StudentItemProps {
     kkm: number;
     mode: InputMode | null;
     gradeRecord?: AcademicRecordRow;
+    academicDisplayText?: string;
+    academicHasGrade?: boolean;
     classNameLabel?: string;
     studentQuizPoints: number;
     todayQuizRecords: QuizPointRow[];
@@ -44,6 +46,8 @@ export const Step2_StudentTableRow: React.FC<StudentItemProps> = React.memo(({
     kkm,
     mode,
     gradeRecord,
+    academicDisplayText,
+    academicHasGrade,
     classNameLabel,
     studentQuizPoints,
     todayQuizRecords,
@@ -260,8 +264,8 @@ export const Step2_StudentTableRow: React.FC<StudentItemProps> = React.memo(({
                         </span>
                     )
                 ) : mode === 'academic_print' ? (
-                    <span className={`font-bold px-4 py-2 rounded-lg text-sm tabular-nums ${hasGrade ? 'bg-brand-100 dark:bg-brand-500/30 text-brand-700 dark:text-brand-200 border border-brand-200 dark:border-brand-500/30' : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-gray-500 border border-slate-200 dark:border-white/5'}`}>
-                        {hasGrade ? gradeRecord?.score : 'N/A'}
+                    <span className={`font-bold px-3.5 py-1.5 rounded-lg text-xs sm:text-sm tabular-nums whitespace-nowrap ${(academicHasGrade ?? hasGrade) ? 'bg-brand-100 dark:bg-brand-500/30 text-brand-700 dark:text-brand-200 border border-brand-200 dark:border-brand-500/30' : 'bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-gray-400 border border-slate-200 dark:border-white/5'}`}>
+                        {academicDisplayText ?? (hasGrade ? String(gradeRecord?.score) : 'Belum ada')}
                     </span>
                 ) : isSelected ? (
                     <span className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-400/10 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-400/20 w-fit">
@@ -288,6 +292,8 @@ export const Step2_StudentMobileCard: React.FC<StudentItemProps> = React.memo(({
     kkm,
     mode,
     gradeRecord,
+    academicDisplayText,
+    academicHasGrade,
     classNameLabel,
     studentQuizPoints,
     todayQuizRecords,
@@ -495,8 +501,8 @@ export const Step2_StudentMobileCard: React.FC<StudentItemProps> = React.memo(({
             ) : mode === 'academic_print' ? (
                 <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-200 dark:border-white/10">
                     <span className="text-sm text-slate-600 dark:text-brand-200">Nilai Saat Ini</span>
-                    <span className={`font-bold px-4 py-2 rounded-xl text-lg tabular-nums ${hasGrade ? 'bg-brand-100 dark:bg-brand-500/30 text-brand-700 dark:text-white border border-brand-200 dark:border-brand-500/30' : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-white/50 border border-slate-200 dark:border-white/5'}`}>
-                        {hasGrade ? gradeRecord?.score : 'N/A'}
+                    <span className={`font-bold px-4 py-2 rounded-xl text-sm sm:text-base tabular-nums ${(academicHasGrade ?? hasGrade) ? 'bg-brand-100 dark:bg-brand-500/30 text-brand-700 dark:text-white border border-brand-200 dark:border-brand-500/30' : 'bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-white/50 border border-slate-200 dark:border-white/5'}`}>
+                        {academicDisplayText ?? (hasGrade ? String(gradeRecord?.score) : 'Belum ada')}
                     </span>
                 </div>
             ) : (

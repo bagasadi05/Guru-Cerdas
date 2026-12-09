@@ -9,6 +9,7 @@ import { type ViolationItem } from '../../../../services/violations.data';
 import { InputMode, ClassRow } from '../types';
 import { QUIZ_ACTIVITY_CATEGORIES, QUIZ_CATEGORY_DEFAULT_NAMES, QUIZ_ACTIVITY_SUGGESTIONS, BINTANG_ATTITUDE_ASPECTS, ATTITUDE_SUGGESTIONS } from '../constants';
 import { SemesterSelector } from '../../../ui/SemesterSelector';
+import { isSasAssessmentName } from '../hooks/mutations/useSubjectGradeMutation';
 
 
 /**
@@ -104,6 +105,10 @@ interface Step2_ConfigurationProps {
     setBypassDuplicateGuard: (v: boolean) => void;
     kkm: number;
     setKkm: (v: number) => void;
+    academicPrintCategory?: 'ph' | 'sas';
+    setAcademicPrintCategory?: (cat: 'ph' | 'sas') => void;
+    academicPrintAssessment?: string;
+    setAcademicPrintAssessment?: (name: string) => void;
     attitudeDate?: string;
     setAttitudeDate?: (date: string) => void;
     attitudeCategory?: string;
@@ -127,6 +132,10 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
     violationNotes, setViolationNotes, noteMethod, setNoteMethod, templateNote, setTemplateNote,
     pasteData, setPasteData, isParsing, handleAiParse, isOnline, onOpenImport,
     kkm, setKkm,
+    academicPrintCategory = 'ph',
+    setAcademicPrintCategory,
+    academicPrintAssessment = '__ALL__',
+    setAcademicPrintAssessment,
     attitudeDate, setAttitudeDate,
     attitudeCategory = 'Adab & Akhlak', setAttitudeCategory,
     attitudeName = 'Adab & Kesantunan', setAttitudeName,
@@ -144,6 +153,10 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
         if (mode === 'subject_grade') {
             if (subjectGradeInfo.subject) parts.push(subjectGradeInfo.subject);
             if (subjectGradeInfo.assessment_name) parts.push(subjectGradeInfo.assessment_name);
+        } else if (mode === 'academic_print') {
+            if (subjectGradeInfo.subject) parts.push(subjectGradeInfo.subject);
+            parts.push(academicPrintCategory === 'sas' ? 'SAS/SAT' : 'PH/Sumatif');
+            if (academicPrintAssessment && academicPrintAssessment !== '__ALL__') parts.push(academicPrintAssessment);
         } else if (mode === 'quiz') {
             if (quizInfo.subject) parts.push(quizInfo.subject);
             if (quizInfo.name) parts.push(quizInfo.name);
@@ -154,7 +167,7 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
             if (selectedViolationCode) parts.push(selectedViolationCode);
         }
         return parts.join(' · ');
-    }, [selectedClassName, mode, subjectGradeInfo.subject, subjectGradeInfo.assessment_name, quizInfo.subject, quizInfo.name, attitudeCategory, attitudeName, selectedViolationCode]);
+    }, [selectedClassName, mode, subjectGradeInfo.subject, subjectGradeInfo.assessment_name, academicPrintCategory, academicPrintAssessment, quizInfo.subject, quizInfo.name, attitudeCategory, attitudeName, selectedViolationCode]);
 
     return (
         <div className="lg:col-span-1 space-y-6 animate-fade-in-left">
@@ -415,7 +428,7 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                 </div>
                                 <div className="space-y-2">
                                     <label htmlFor="grade-kkm" className="text-sm font-bold text-brand-600 dark:text-brand-200 tracking-wide uppercase">KKM (Kriteria Ketuntasan Minimal)</label>
-                                    <Input id="grade-kkm" type="number" min="0" max="100" value={kkm} onChange={e => setKkm(Math.max(0, Math.min(100, Number(e.target.value) || 75)))} className="h-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-900 dark:text-white rounded-xl text-center font-bold" />
+                                    <Input id="grade-kkm" type="number" min="0" max="100" value={kkm} onChange={e => { const n = Number(e.target.value); setKkm(Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0); }} className="h-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-900 dark:text-white rounded-xl text-center font-bold" />
                                 </div>
                                 <div className="space-y-2">
                                     <label htmlFor="grade-notes" className="text-sm font-bold text-brand-600 dark:text-brand-200 tracking-wide uppercase">Catatan (Opsional)</label>
@@ -609,48 +622,111 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                         )}
 
                         {mode === 'academic_print' && (
-                            <div className="space-y-2">
-                                <label htmlFor="print-subject" className="text-sm font-bold text-brand-600 dark:text-brand-200 tracking-wide uppercase">Mata Pelajaran</label>
-                                {isCustomSubject ? (
-                                    <div className="flex gap-2">
-                                        <Input
-                                            id="print-subject"
-                                            value={subjectGradeInfo.subject}
-                                            onChange={e => setSubjectGradeInfo(p => ({ ...p, subject: e.target.value }))}
-                                            placeholder="Ketik nama mapel baru..."
-                                            autoFocus
-                                            required
-                                            className="h-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-900 dark:text-white rounded-xl placeholder:text-slate-400 dark:placeholder:text-white/30"
-                                        />
-                                        <Button
-                                            variant="outline"
-                                            onClick={() => { setIsCustomSubject(false); setSubjectGradeInfo(p => ({ ...p, subject: '' })); }}
-                                            title="Kembali ke daftar"
-                                            className="px-3 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white"
-                                        >
-                                            <XCircleIcon className="w-5 h-5" />
-                                        </Button>
-                                    </div>
-                                ) : (
+                            <>
+                                <div className="space-y-2">
+                                    <label htmlFor="print-subject" className="text-sm font-bold text-brand-600 dark:text-brand-200 tracking-wide uppercase">Mata Pelajaran</label>
                                     <CustomDropdown
                                         id="print-subject"
                                         value={subjectGradeInfo.subject}
                                         onChange={val => {
-                                            if (val === '__NEW__') {
-                                                setIsCustomSubject(true);
-                                                setSubjectGradeInfo(p => ({ ...p, subject: '' }));
-                                            } else {
-                                                setSubjectGradeInfo(p => ({ ...p, subject: val }));
-                                            }
+                                            setSubjectGradeInfo(p => ({ ...p, subject: val }));
+                                            setAcademicPrintAssessment?.('__ALL__');
                                         }}
                                         placeholder="-- Pilih Mapel --"
+                                        options={uniqueSubjects?.map(s => ({ value: s, label: s })) || []}
+                                    />
+                                </div>
+
+                                <div className="space-y-2">
+                                    <label className="text-sm font-bold text-brand-600 dark:text-brand-200 tracking-wide uppercase">Kategori Penilaian</label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setAcademicPrintCategory?.('ph');
+                                                setAcademicPrintAssessment?.('__ALL__');
+                                            }}
+                                            className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${
+                                                academicPrintCategory === 'ph'
+                                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                                    : 'bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10'
+                                            }`}
+                                        >
+                                            PH / Sumatif
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setAcademicPrintCategory?.('sas');
+                                                setAcademicPrintAssessment?.('__ALL__');
+                                            }}
+                                            className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${
+                                                academicPrintCategory === 'sas'
+                                                    ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
+                                                    : 'bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10'
+                                            }`}
+                                        >
+                                            SAS / SAT
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <label htmlFor="print-assessment" className="text-sm font-bold text-brand-600 dark:text-brand-200 tracking-wide uppercase">
+                                        Pilih Penilaian ({academicPrintCategory === 'sas' ? 'SAS / SAT' : 'PH / Sumatif'})
+                                    </label>
+                                    <CustomDropdown
+                                        id="print-assessment"
+                                        value={academicPrintAssessment}
+                                        onChange={val => setAcademicPrintAssessment?.(val)}
+                                        placeholder={academicPrintCategory === 'sas' ? '-- Semua SAS / SAT --' : '-- Semua PH --'}
                                         options={[
-                                            ...(uniqueSubjects?.map(s => ({ value: s, label: s })) || []),
-                                            { value: '__NEW__', label: '+ Ketik Mapel Baru' }
+                                            {
+                                                value: '__ALL__',
+                                                label: academicPrintCategory === 'sas' ? '-- Semua SAS / SAT (Rekap) --' : '-- Semua PH (Rekap) --',
+                                            },
+                                            ...((assessmentNames || [])
+                                                .filter(name => academicPrintCategory === 'sas' ? isSasAssessmentName(name) : !isSasAssessmentName(name))
+                                                .sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }))
+                                                .map(name => ({ value: name, label: name }))),
                                         ]}
                                     />
-                                )}
-                            </div>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                        Pilih penilaian tertentu (misal PH 1 atau SAS) untuk mengkatrol &amp; menyimpan nilai ke database, atau pilih Semua untuk mencetak rekap PDF.
+                                    </p>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <label htmlFor="print-semester" className="text-sm font-bold text-brand-600 dark:text-brand-200 tracking-wide uppercase">Semester</label>
+                                    <SemesterSelector
+                                        value={subjectGradeInfo.semester}
+                                        onChange={(val) => {
+                                            setSubjectGradeInfo(p => ({ ...p, semester: val }));
+                                            setAcademicPrintAssessment?.('__ALL__');
+                                        }}
+                                        includeAllOption={false}
+                                        activeOnly={false}
+                                        showIcon={true}
+                                        className="w-full"
+                                    />
+                                </div>
+
+                                <div className="space-y-2">
+                                    <label htmlFor="print-kkm" className="text-sm font-bold text-brand-600 dark:text-brand-200 tracking-wide uppercase">KKM / KKTP</label>
+                                    <Input
+                                        id="print-kkm"
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        value={kkm}
+                                        onChange={e => {
+                                            const n = Number(e.target.value);
+                                            setKkm(Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0);
+                                        }}
+                                        className="h-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-900 dark:text-white rounded-xl text-center font-bold"
+                                    />
+                                </div>
+                            </>
                         )}
 
 

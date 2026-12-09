@@ -88,7 +88,7 @@ export const useMassInputData = (selectedClass: string, subject?: string, assess
             
             // Only the columns this screen renders. Access codes and parent
             // contact details are not needed here, so they never leave the server.
-            const { data, error } = await supabase.from('students').select('id, name, class_id, user_id, gender, avatar_url').eq('class_id', selectedClass).is('deleted_at', null).order('name');
+            const { data, error } = await supabase.from('students').select('id, name, class_id, user_id, gender, avatar_url, nis, nisn').eq('class_id', selectedClass).is('deleted_at', null).order('name');
             if (error) throw error; return (data || []) as unknown as StudentRow[];
         },
         enabled: !!selectedClass
@@ -102,23 +102,23 @@ export const useMassInputData = (selectedClass: string, subject?: string, assess
             
             let recordSubjects: string[] = [];
             try {
-                let query = supabase
-                    .from('academic_records')
-                    .select('subject')
-                    .is('deleted_at', null);
+                const rows = await fetchAllPages<{ subject: string }>((from, to) => {
+                    let query = supabase
+                        .from('academic_records')
+                        .select('subject')
+                        .is('deleted_at', null);
 
-                if (selectedClass && studentsData && studentsData.length > 0) {
-                    query = query.in('student_id', studentsData.map((student) => student.id));
-                }
+                    if (selectedClass && studentsData && studentsData.length > 0) {
+                        query = query.in('student_id', studentsData.map((student) => student.id));
+                    }
 
-                if (semesterId) {
-                    query = query.eq('semester_id', semesterId);
-                }
+                    if (semesterId) {
+                        query = query.eq('semester_id', semesterId);
+                    }
 
-                const { data, error } = await query;
-                if (!error && data) {
-                    recordSubjects = ((data as { subject: string }[]) || []).map((item) => item.subject);
-                }
+                    return query.order('id').range(from, to);
+                });
+                recordSubjects = rows.map((item) => item.subject);
             } catch (err) {
                 console.error("Error fetching distinct subjects from academic_records:", err);
             }
@@ -134,22 +134,24 @@ export const useMassInputData = (selectedClass: string, subject?: string, assess
     const { data: assessmentNames } = useQuery({
         queryKey: ['assessmentNames', selectedClass, subject, semesterId],
         queryFn: async (): Promise<string[]> => {
-            if (!selectedClass || !subject || !studentsData) return [];
-            let query = supabase
-                .from('academic_records')
-                .select('assessment_name')
-                .eq('subject', subject)
-                .in('student_id', studentsData?.map(s => s.id) || [])
-                .is('deleted_at', null);
+            if (!selectedClass || !subject || !studentsData || studentsData.length === 0) return [];
+            const studentIds = studentsData.map(s => s.id);
+            const rows = await fetchAllPages<{ assessment_name: string | null }>((from, to) => {
+                let query = supabase
+                    .from('academic_records')
+                    .select('assessment_name')
+                    .eq('subject', subject)
+                    .in('student_id', studentIds)
+                    .is('deleted_at', null);
 
-            if (semesterId) {
-                query = query.eq('semester_id', semesterId);
-            }
+                if (semesterId) {
+                    query = query.eq('semester_id', semesterId);
+                }
 
-            const { data, error } = await query;
-            if (error) throw error;
-            const names = ((data as { assessment_name: string | null }[]) || []).map((item) => item.assessment_name).filter((name): name is string => name !== null);
-            return [...new Set(names)].sort();
+                return query.order('id').range(from, to);
+            });
+            const names = rows.map((item) => item.assessment_name).filter((name): name is string => name !== null && name.trim() !== '');
+            return [...new Set(names)].sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
         },
         enabled: Boolean(selectedClass && subject && studentsData && studentsData.length > 0),
     });
@@ -174,7 +176,31 @@ export const useMassInputData = (selectedClass: string, subject?: string, assess
             if (error) throw error;
             return dedupeAcademicRecords((data || []) as unknown as AcademicRecordRow[]);
         },
-        enabled: !!selectedClass && !!subject && !!assessmentName && !!studentsData && mode === 'subject_grade',
+        enabled: !!selectedClass && !!subject && !!assessmentName && !!studentsData && (mode === 'subject_grade' || mode === 'academic_print'),
+    });
+
+    const { data: subjectAllGrades, isLoading: isLoadingSubjectAllGrades } = useQuery({
+        queryKey: ['subjectAllGrades', selectedClass, subject, semesterId],
+        queryFn: async (): Promise<AcademicRecordRow[]> => {
+            if (!selectedClass || !subject || !studentsData || studentsData.length === 0) return [];
+            const studentIds = studentsData.map(s => s.id);
+            const rows = await fetchAllPages<AcademicRecordRow>((from, to) => {
+                let query = supabase
+                    .from('academic_records')
+                    .select('id, student_id, user_id, subject, assessment_name, score, notes, semester_id, created_at, version')
+                    .eq('subject', subject)
+                    .in('student_id', studentIds)
+                    .is('deleted_at', null);
+
+                if (semesterId) {
+                    query = query.eq('semester_id', semesterId);
+                }
+
+                return query.order('id').range(from, to);
+            });
+            return dedupeAcademicRecords(rows);
+        },
+        enabled: Boolean(mode === 'academic_print' && selectedClass && subject && studentsData && studentsData.length > 0),
     });
 
     const { data: existingViolations, isLoading: isLoadingViolations } = useQuery({
@@ -216,7 +242,7 @@ export const useMassInputData = (selectedClass: string, subject?: string, assess
             if (!selectedClass || !studentsData || studentsData.length === 0) return [];
             let query = supabase
                 .from('attitude_records')
-                .select('*')
+                .select('id, student_id, user_id, subject, assessment_name, spiritual_predicate, spiritual_description, social_predicate, social_description, notes, date, semester_id, created_at, updated_at, deleted_at')
                 .in('student_id', studentsData.map(s => s.id))
                 .is('deleted_at', null);
 
@@ -268,6 +294,8 @@ export const useMassInputData = (selectedClass: string, subject?: string, assess
         assessmentNames,
         existingGrades,
         isLoadingGrades,
+        subjectAllGrades,
+        isLoadingSubjectAllGrades,
         existingViolations,
         isLoadingViolations,
         existingAttitudeRecords,

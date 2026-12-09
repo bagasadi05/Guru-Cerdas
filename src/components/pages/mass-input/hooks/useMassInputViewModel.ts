@@ -8,7 +8,10 @@ import { actionCards } from '../constants';
 import { useWarnUnsavedChanges } from '../../../../hooks/useWarnUnsavedChanges';
 import { useUserSettings } from '../../../../hooks/useUserSettings';
 import { useSemester } from '../../../../contexts/SemesterContext';
-import { summarizeScoreChanges } from './mutations/useSubjectGradeMutation';
+import { summarizeScoreChanges, executeSubjectGradeMutation, isSasAssessmentName } from './mutations/useSubjectGradeMutation';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../../../../hooks/useAuth';
+import { dedupeAcademicRecords } from '../../../../utils/academicRecordUtils';
 import { readSubjectGradeDraft } from '../../../../utils/subjectGradeDraftStorage';
 import { QUEUED_GRADES_EVENT, QueuedGradesEventDetail } from '../../../../services/queuedGradeSync';
 
@@ -32,6 +35,8 @@ const KKM_SAVE_DEBOUNCE_MS = 1000;
 
 export function useMassInputViewModel() {
     const toast = useToast();
+    const { user } = useAuth();
+    const queryClient = useQueryClient();
 
     const state = useMassInputState();
     const { semesters } = useSemester();
@@ -42,10 +47,14 @@ export function useMassInputViewModel() {
         updateSettings,
     } = useUserSettings();
 
+    const activeAssessmentForQuery = state.mode === 'academic_print'
+        ? (state.academicPrintAssessment !== '__ALL__' ? state.academicPrintAssessment : '')
+        : state.subjectGradeInfo.assessment_name;
+
     const data = useMassInputData(
         state.selectedClass,
         state.subjectGradeInfo.subject,
-        state.subjectGradeInfo.assessment_name,
+        activeAssessmentForQuery,
         state.mode || undefined,
         state.subjectGradeInfo.semester || undefined,
     );
@@ -287,6 +296,8 @@ export function useMassInputViewModel() {
         selectedClass: state.selectedClass,
         quizInfo: state.quizInfo,
         subjectGradeInfo: state.subjectGradeInfo,
+        academicPrintCategory: state.academicPrintCategory,
+        academicPrintAssessment: state.academicPrintAssessment,
         attitudeDate: state.attitudeDate,
         attitudeCategory: state.attitudeCategory,
         attitudeName: state.attitudeName,
@@ -550,6 +561,84 @@ export function useMassInputViewModel() {
         }
     };
 
+    const availableAcademicAssessments = useMemo(() => {
+        return (data.assessmentNames || [])
+            .filter(name => state.academicPrintCategory === 'sas' ? isSasAssessmentName(name) : !isSasAssessmentName(name))
+            .sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
+    }, [data.assessmentNames, state.academicPrintCategory]);
+
+    const resolvedKatrolAssessment = useMemo(() => {
+        if (state.academicPrintAssessment && state.academicPrintAssessment !== '__ALL__') {
+            return state.academicPrintAssessment;
+        }
+        return availableAcademicAssessments[0] || (state.academicPrintCategory === 'sas' ? 'SAS' : 'PH 1');
+    }, [state.academicPrintAssessment, availableAcademicAssessments, state.academicPrintCategory]);
+
+    const academicKatrolScores = useMemo(() => {
+        if (state.mode !== 'academic_print' || !data.subjectAllGrades) return {};
+        const targetRows = dedupeAcademicRecords(
+            data.subjectAllGrades.filter(r => (r.assessment_name || '') === resolvedKatrolAssessment)
+        );
+        const map: Record<string, string> = {};
+        targetRows.forEach(r => {
+            map[r.student_id] = String(r.score);
+        });
+        return map;
+    }, [state.mode, data.subjectAllGrades, resolvedKatrolAssessment]);
+
+    const handleGoToAcademicPrint = () => {
+        if (state.subjectGradeInfo.assessment_name) {
+            const isSas = isSasAssessmentName(state.subjectGradeInfo.assessment_name);
+            state.setAcademicPrintCategory(isSas ? 'sas' : 'ph');
+            state.setAcademicPrintAssessment(state.subjectGradeInfo.assessment_name);
+        }
+        state.setMode('academic_print');
+        state.setStep(2);
+    };
+
+    const handleApplyKatrolToDatabase = async (finalScores: Record<string, string>) => {
+        if (!user) {
+            toast.error('Sesi login tidak ditemukan.');
+            return;
+        }
+        if (!state.subjectGradeInfo.subject || !resolvedKatrolAssessment) {
+            toast.warning('Pilih mata pelajaran dan penilaian terlebih dahulu.');
+            return;
+        }
+        const filledCount = Object.values(finalScores).filter(v => v && v.trim() !== '').length;
+        if (filledCount === 0) {
+            toast.warning('Tidak ada nilai untuk disimpan.');
+            return;
+        }
+
+        const existingForTarget = (data.subjectAllGrades || []).filter(
+            r => (r.assessment_name || '') === resolvedKatrolAssessment
+        );
+
+        const message = await executeSubjectGradeMutation({
+            user,
+            subjectGradeInfo: {
+                subject: state.subjectGradeInfo.subject,
+                assessment_name: resolvedKatrolAssessment,
+                notes: state.subjectGradeInfo.notes || `Hasil Katrol (${resolvedKatrolAssessment})`,
+                semester: state.subjectGradeInfo.semester,
+            },
+            scores: finalScores,
+            validationErrors: {},
+            gradedCount: filledCount,
+            existingGrades: existingForTarget,
+            baselineScores: academicKatrolScores,
+            overwriteConflicts: true,
+        });
+
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['existingGrades'] }),
+            queryClient.invalidateQueries({ queryKey: ['subjectAllGrades'] }),
+            queryClient.invalidateQueries({ queryKey: ['assessmentNames'] }),
+        ]);
+        toast.success(`${message} (${resolvedKatrolAssessment})`);
+    };
+
     const currentCard = actionCards.find(c => c.mode === state.mode);
 
     return {
@@ -598,6 +687,15 @@ export function useMassInputViewModel() {
         isLoadingAttitude: data.isLoadingAttitude,
         isCustomSubject: state.isCustomSubject,
         setIsCustomSubject: state.setIsCustomSubject,
+        academicPrintCategory: state.academicPrintCategory,
+        setAcademicPrintCategory: state.setAcademicPrintCategory,
+        academicPrintAssessment: state.academicPrintAssessment,
+        setAcademicPrintAssessment: state.setAcademicPrintAssessment,
+        resolvedKatrolAssessment,
+        academicKatrolScores,
+        handleGoToAcademicPrint,
+        handleApplyKatrolToDatabase,
+        subjectAllGrades: data.subjectAllGrades,
         uniqueSubjects: data.uniqueSubjects,
         selectedViolationCode: state.selectedViolationCode,
         setSelectedViolationCode: state.setSelectedViolationCode,

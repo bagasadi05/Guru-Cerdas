@@ -12,6 +12,7 @@ import { GradeDistributionMini } from '../../../ui/GradeDistributionChart';
 import { BatchFillInput } from '../../../ui/BatchFillInput';
 import { VoiceGradeModal } from './VoiceGradeModal';
 import { Step2_StudentTableRow, Step2_StudentMobileCard } from './Step2_StudentItems';
+import { isSasAssessmentName } from '../hooks/mutations/useSubjectGradeMutation';
 import type { StudentViolationStatus } from '../violationInsights';
 import { Mic, ChevronDown, ChevronUp, Zap, Star, Sparkles } from 'lucide-react';
 
@@ -43,6 +44,9 @@ interface Step2_StudentListProps {
     onScoreFieldFocus?: (studentId: string | null) => void;
     validationErrors?: Record<string, string>;
     existingGrades: AcademicRecordRow[] | undefined;
+    subjectAllGrades?: AcademicRecordRow[] | undefined;
+    academicPrintCategory?: 'ph' | 'sas';
+    academicPrintAssessment?: string;
     existingAttitudeRecords?: AttitudeRecordRow[];
     attitudePoints?: number;
     attitudeCategory?: string;
@@ -59,7 +63,7 @@ interface Step2_StudentListProps {
 export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
     mode, searchTerm, setSearchTerm, filterOptions, studentFilter, setStudentFilter,
     isLoadingStudents, students, isAllSelected, handleSelectAllStudents,
-    selectedStudentIds, handleStudentSelect, scores, handleScoreChange, handleBatchScoreChange, onScoreFieldFocus, validationErrors = {}, existingGrades,
+    selectedStudentIds, handleStudentSelect, scores, handleScoreChange, handleBatchScoreChange, onScoreFieldFocus, validationErrors = {}, existingGrades, subjectAllGrades, academicPrintCategory = 'ph', academicPrintAssessment = '__ALL__',
     existingAttitudeRecords: _existingAttitudeRecords,
     attitudePoints: _attitudePoints = 1, attitudeCategory = 'Adab & Akhlak', attitudeDate,
     existingQuizPoints, quizInfo,
@@ -116,6 +120,41 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
             registerGridRef(index, null);
         }
     }, [registerGridRef]);
+
+    const academicDisplayMap = useMemo(() => {
+        const map = new Map<string, { text: string; hasGrade: boolean }>();
+        if (mode !== 'academic_print' || !subjectAllGrades) return map;
+
+        const filtered = subjectAllGrades.filter(r => {
+            const name = r.assessment_name || '';
+            const matchesCat = academicPrintCategory === 'sas' ? isSasAssessmentName(name) : !isSasAssessmentName(name);
+            if (!matchesCat) return false;
+            if (academicPrintAssessment && academicPrintAssessment !== '__ALL__') {
+                return name === academicPrintAssessment;
+            }
+            return true;
+        });
+
+        const byStudent = new Map<string, number[]>();
+        filtered.forEach(r => {
+            const arr = byStudent.get(r.student_id) || [];
+            arr.push(Number(r.score));
+            byStudent.set(r.student_id, arr);
+        });
+
+        byStudent.forEach((vals, studentId) => {
+            if (vals.length === 0) return;
+            if (academicPrintAssessment && academicPrintAssessment !== '__ALL__') {
+                map.set(studentId, { text: String(vals[0]), hasGrade: true });
+            } else {
+                const avg = Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
+                const tag = academicPrintCategory === 'sas' ? 'SAS' : 'PH';
+                map.set(studentId, { text: `${avg} (${vals.length} ${tag})`, hasGrade: true });
+            }
+        });
+
+        return map;
+    }, [mode, subjectAllGrades, academicPrintCategory, academicPrintAssessment]);
 
     const isDesktop = useMediaQuery('(min-width: 768px)');
 
@@ -419,6 +458,8 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                                                         kkm={kkm}
                                                         mode={mode}
                                                         gradeRecord={existingGradesMap.get(s.id)}
+                                                        academicDisplayText={academicDisplayMap.get(s.id)?.text}
+                                                        academicHasGrade={academicDisplayMap.get(s.id)?.hasGrade}
                                                         classNameLabel={selectedClass === 'all' && classes ? (classMap.get(s.class_id || '') || 'Unknown Class') : undefined}
                                                         studentQuizPoints={studentQuizPointsCountMap.get(s.id) || 0}
                                                         todayQuizRecords={studentQuizTodayMap.get(s.id) || NO_RECORDS}
@@ -466,6 +507,8 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                                                 kkm={kkm}
                                                 mode={mode}
                                                 gradeRecord={existingGradesMap.get(s.id)}
+                                                academicDisplayText={academicDisplayMap.get(s.id)?.text}
+                                                academicHasGrade={academicDisplayMap.get(s.id)?.hasGrade}
                                                 classNameLabel={selectedClass === 'all' && classes ? (classMap.get(s.class_id || '') || 'Unknown') : undefined}
                                                 studentQuizPoints={studentQuizPointsCountMap.get(s.id) || 0}
                                                 todayQuizRecords={studentQuizTodayMap.get(s.id) || NO_RECORDS}

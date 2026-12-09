@@ -12,7 +12,53 @@ export interface AIStudentAdjustment {
 export interface AIGradeAdjustmentResult {
     class_analysis: string;
     adjustments: AIStudentAdjustment[];
+    isFallback?: boolean;
 }
+
+const ROMAN_LEVEL_MAP: Record<string, number> = {
+    VI: 6,
+    V: 5,
+    IV: 4,
+    III: 3,
+    II: 2,
+    I: 1,
+};
+
+/**
+ * Parse elementary class level (1-6) from Arabic or Roman numeral class names
+ * such as "4A", "Kelas 5B", "III.B", "IV.A", or "VI.A".
+ */
+export const parseClassLevel = (className?: string): number | null => {
+    if (!className) return null;
+    const trimmed = className.trim().toUpperCase();
+    const arabicMatch = trimmed.match(/\b([1-6])(?:[.\s-]?[A-Z])?\b/) || trimmed.match(/([1-6])/);
+    if (arabicMatch) {
+        return parseInt(arabicMatch[1], 10);
+    }
+    const romanMatch = trimmed.match(/\b(VI|IV|V|III|II|I)(?=[.\s-]|$)/);
+    if (romanMatch && ROMAN_LEVEL_MAP[romanMatch[1]]) {
+        return ROMAN_LEVEL_MAP[romanMatch[1]];
+    }
+    return null;
+};
+
+export const getTargetAvgRange = (className?: string): { min: number; max: number } => {
+    const level = parseClassLevel(className);
+    if (level !== null && level >= 4 && level <= 6) {
+        return { min: 84, max: 98 };
+    }
+    return { min: 81, max: 98 };
+};
+
+const sanitizePromptLabel = (value: string, fallback: string): string => {
+    const cleaned = (value || '')
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\r\n\t\x00-\x1f\x7f]+/g, ' ')
+        .replace(/["`\\]/g, '')
+        .trim()
+        .slice(0, 100);
+    return cleaned || fallback;
+};
 
 /**
  * Apply the Excel-like grading formula: NewScore = (Score * Weight) + Constant
@@ -25,8 +71,10 @@ export const calculateFormulaScore = (
     minGrade: number = 0,
     maxGrade: number = 100
 ): number => {
-    if (score < 0 || score > 100) return score;
-    const adjusted = (score * weight) + constant;
+    if (!Number.isFinite(score) || score < 0 || score > 100) return 0;
+    const safeWeight = Number.isFinite(weight) ? weight : 0.6;
+    const safeConstant = Number.isFinite(constant) ? constant : 40;
+    const adjusted = (score * safeWeight) + safeConstant;
     return Math.min(maxGrade, Math.max(minGrade, Math.round(adjusted)));
 };
 
@@ -43,16 +91,27 @@ export const analyzeAndAdjustGradesWithAI = async (
     formulaConstant: number = 40,
     targetAvgRange: { min: number; max: number } = { min: 81, max: 98 }
 ): Promise<AIGradeAdjustmentResult> => {
-    // Generate scores for prompt comparison
-    const studentListForAI = students.map(s => {
-        const formulaScore = calculateFormulaScore(s.score, formulaWeight, formulaConstant, targetAvgRange.min, targetAvgRange.max);
+    const safeSubject = sanitizePromptLabel(subject, 'Mata Pelajaran');
+    const safeAssessment = sanitizePromptLabel(assessmentName, 'Penilaian');
+
+    // Keep formula_score uncapped at targetAvgRange.min so low scores retain differentiation
+    // and anonymize student identifiers before sending to the external LLM.
+    const anonymizedStudents = students.map((s, idx) => {
+        const alias = `S${idx + 1}`;
+        const formulaScore = calculateFormulaScore(s.score, formulaWeight, formulaConstant, 0, targetAvgRange.max);
         return {
-            student_id: s.id,
-            student_name: s.name,
+            alias,
+            student: s,
             original_score: s.score,
             formula_score: formulaScore
         };
     });
+
+    const studentListForAI = anonymizedStudents.map(item => ({
+        student_id: item.alias,
+        original_score: item.original_score,
+        formula_score: item.formula_score
+    }));
 
     const systemInstruction = `Anda adalah asisten akademik AI Indonesia yang ahli dalam penilaian pendidikan dan statistika sekolah. Tugas Anda adalah melakukan audit nilai kelas dan memberikan penyesuaian (katrol) nilai yang adil.
 
@@ -74,8 +133,7 @@ Format JSON yang diharapkan:
   "class_analysis": "Analisis singkat tentang distribusi nilai kelas...",
   "adjustments": [
     {
-      "student_id": "id_siswa",
-      "student_name": "Nama Siswa",
+      "student_id": "S1",
       "original_score": 85,
       "formula_score": 91,
       "ai_score": 93,
@@ -84,7 +142,7 @@ Format JSON yang diharapkan:
   ]
 }`;
 
-    const prompt = `Lakukan audit nilai adil untuk mata pelajaran "${subject}" - Penilaian "${assessmentName}".
+    const prompt = `Lakukan audit nilai adil untuk mata pelajaran "${safeSubject}" - Penilaian "${safeAssessment}".
 KKM Sekolah: ${kkm}
 Rumus Excel yang diterapkan: =(${formulaWeight * 100}% * NilaiAsli) + ${formulaConstant}
 Target Rata-rata Kelas: ${targetAvgRange.min} - ${targetAvgRange.max}
@@ -101,50 +159,54 @@ Tugas Anda:
     try {
         const result = await generateGeminiJson<AIGradeAdjustmentResult>(prompt, systemInstruction, 'grade-adjustment');
         
-        // Post-process fallback validation: make sure every student is represented
-        const resolvedAdjustments = students.map(s => {
-            const formulaScore = calculateFormulaScore(s.score, formulaWeight, formulaConstant, targetAvgRange.min, targetAvgRange.max);
-            const aiAdjusted = result.adjustments?.find(a => a.student_id === s.id);
-            
+        // Remap anonymized aliases back to real student IDs and names locally
+        const adjustmentByAlias = new Map(
+            (result.adjustments || []).map(a => [String(a.student_id || '').trim(), a])
+        );
+        const resolvedAdjustments = anonymizedStudents.map(({ alias, student, original_score, formula_score }) => {
+            const aiAdjusted = adjustmentByAlias.get(alias);
+            const rawAiScore = aiAdjusted ? Number(aiAdjusted.ai_score) : NaN;
+            const parsedAiScore = Number.isFinite(rawAiScore) ? Math.round(rawAiScore) : Math.max(targetAvgRange.min, formula_score);
+
             if (aiAdjusted) {
                 return {
-                    student_id: s.id,
-                    student_name: s.name,
-                    original_score: s.score,
-                    formula_score: formulaScore,
-                    ai_score: Math.min(targetAvgRange.max, Math.max(targetAvgRange.min, Math.round(Number(aiAdjusted.ai_score) || formulaScore))),
+                    student_id: student.id,
+                    student_name: student.name,
+                    original_score,
+                    formula_score,
+                    ai_score: Math.min(targetAvgRange.max, Math.max(targetAvgRange.min, parsedAiScore)),
                     rationale: aiAdjusted.rationale || 'Penyesuaian terhitung otomatis.'
                 };
             }
-            
-            // Fallback if AI missed the student
+
             return {
-                student_id: s.id,
-                student_name: s.name,
-                original_score: s.score,
-                formula_score: formulaScore,
-                ai_score: formulaScore,
+                student_id: student.id,
+                student_name: student.name,
+                original_score,
+                formula_score,
+                ai_score: Math.min(targetAvgRange.max, Math.max(targetAvgRange.min, formula_score)),
                 rationale: 'Dipertahankan sesuai rumus default.'
             };
         });
 
         return {
             class_analysis: result.class_analysis || 'Analisis sebaran kelas berhasil diproses.',
-            adjustments: resolvedAdjustments
+            adjustments: resolvedAdjustments,
+            isFallback: false
         };
     } catch (error) {
         console.error('Failed to adjust grades with AI:', error);
-        // Clean fallback
         return {
             class_analysis: 'Analisis AI tidak tersedia sementara waktu. Menggunakan formula default.',
-            adjustments: studentListForAI.map(s => ({
-                student_id: s.student_id,
-                student_name: s.student_name,
-                original_score: s.original_score,
-                formula_score: s.formula_score,
-                ai_score: s.formula_score,
+            adjustments: anonymizedStudents.map(({ student, original_score, formula_score }) => ({
+                student_id: student.id,
+                student_name: student.name,
+                original_score,
+                formula_score,
+                ai_score: Math.min(targetAvgRange.max, Math.max(targetAvgRange.min, formula_score)),
                 rationale: 'Menggunakan perhitungan rumus excel default.'
-            }))
+            })),
+            isFallback: true
         };
     }
 };

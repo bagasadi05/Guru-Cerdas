@@ -27,6 +27,8 @@ export interface UseMassInputMutationsParams {
     selectedClass: string;
     quizInfo: { name: string; category?: string; subject: string; date: string; points: number; max_points: number };
     subjectGradeInfo: { subject: string; assessment_name: string; notes: string; semester: string };
+    academicPrintCategory?: 'ph' | 'sas';
+    academicPrintAssessment?: string;
     attitudeDate?: string;
     attitudeCategory?: string;
     attitudeName?: string;
@@ -68,7 +70,7 @@ interface SubmitOptions {
 
 export function useMassInputMutations(params: UseMassInputMutationsParams) {
     const {
-        mode, selectedClass, quizInfo, subjectGradeInfo, scores, validationErrors,
+        mode, selectedClass, quizInfo, subjectGradeInfo, academicPrintCategory, academicPrintAssessment, scores, validationErrors,
         existingGrades, selectedStudentIds, selectedViolationCode, violationDate, violationNotes,
         attitudeDate, attitudeCategory, attitudeName, attitudeNotes,
         studentsData, noteMethod, templateNote, pasteData,
@@ -149,6 +151,8 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
     } = useMassInputExport({
         selectedClass,
         subjectGradeInfo,
+        academicPrintCategory,
+        academicPrintAssessment,
         selectedStudentIds,
         studentsData,
         classes,

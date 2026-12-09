@@ -7,6 +7,7 @@ import { generateStudentReport, ReportData as ReportDataType } from '../../../..
 import { addPdfHeader, ensureLogosLoaded } from '../../../../../utils/pdfHeaderUtils';
 import { getAutoTable, getJsPDF } from '../../../../../utils/dynamicImports';
 import { sanitizeFilename } from '../../../../../services/securityEnhanced';
+import { isSasAssessmentName } from './useSubjectGradeMutation';
 import { dedupeAcademicRecords, dedupeQuizPoints, dedupeViolations } from '../../../../../utils/academicRecordUtils';
 import { generateTeacherNotesBatched } from '../../../../../utils/aiBatch';
 import { useToast } from '../../../../../hooks/useToast';
@@ -16,6 +17,8 @@ import { fetchAllPages } from '../../../../../utils/fetchAllPages';
 interface UseMassInputExportParams {
     selectedClass: string;
     subjectGradeInfo: { subject: string; assessment_name: string; notes: string; semester: string };
+    academicPrintCategory?: 'ph' | 'sas';
+    academicPrintAssessment?: string;
     selectedStudentIds: Set<string>;
     studentsData: StudentRow[] | undefined;
     classes: ClassRow[] | undefined;
@@ -30,6 +33,8 @@ interface UseMassInputExportParams {
 export function useMassInputExport({
     selectedClass,
     subjectGradeInfo,
+    academicPrintCategory = 'ph',
+    academicPrintAssessment = '__ALL__',
     selectedStudentIds,
     studentsData,
     classes,
@@ -177,54 +182,77 @@ Format JSON yang diharapkan:
         if (!selectedClass || !subjectGradeInfo.subject) { toast.warning('Pilih kelas dan mata pelajaran.'); return; }
         if (selectedStudentIds.size === 0) { toast.warning('Pilih setidaknya satu siswa untuk mencetak.'); return; }
         setIsExporting(true); toast.info('Membuat rekap nilai...');
-        await ensureLogosLoaded();
-        const { default: jsPDF } = await getJsPDF();
-        const { default: autoTable } = await getAutoTable();
-        const doc = new jsPDF();
-        const className = classes?.find(c => c.id === selectedClass)?.name;
-        const pageWidth = doc.internal.pageSize.getWidth();
-        let y = addPdfHeader(doc, { orientation: 'portrait' });
-        doc.setFontSize(14); doc.setFont('helvetica', 'bold');
-        doc.text(`Rekap Nilai: ${subjectGradeInfo.subject}`, pageWidth / 2, y, { align: 'center' });
-        y += 8;
-        doc.setFontSize(11); doc.setFont('helvetica', 'normal');
-        doc.text(`Kelas: ${className}`, 14, y);
-        doc.text(`Tanggal Cetak: ${new Date().toLocaleDateString('id-ID')}`, pageWidth - 14, y, { align: 'right' });
-        const tableStartY = y + 8;
-        
-        let rawAllSubjectGrades: unknown[];
         try {
-            rawAllSubjectGrades = await fetchAllPages((from, to) => {
+            await ensureLogosLoaded();
+            const { default: jsPDF } = await getJsPDF();
+            const { default: autoTable } = await getAutoTable();
+            const doc = new jsPDF();
+            const className = classes?.find(c => c.id === selectedClass)?.name || 'Kelas';
+            const targetSemesterId = subjectGradeInfo.semester || activeSemester?.id || null;
+            const categoryLabel = academicPrintCategory === 'sas' ? 'SAS / SAT' : 'PH / Sumatif';
+            const pageWidth = doc.internal.pageSize.getWidth();
+            let y = addPdfHeader(doc, { orientation: 'portrait' });
+            doc.setFontSize(14); doc.setFont('helvetica', 'bold');
+            doc.text(`Rekap Nilai ${categoryLabel}: ${subjectGradeInfo.subject}`, pageWidth / 2, y, { align: 'center' });
+            y += 8;
+            doc.setFontSize(11); doc.setFont('helvetica', 'normal');
+            doc.text(`Kelas: ${className}`, 14, y);
+            doc.text(`Tanggal Cetak: ${new Date().toLocaleDateString('id-ID')}`, pageWidth - 14, y, { align: 'right' });
+            const tableStartY = y + 8;
+
+            const rawAllSubjectGrades = await fetchAllPages((from, to) => {
                 let query = supabase
-                    .from('academic_records').select('*')
+                    .from('academic_records')
+                    .select('id, student_id, subject, assessment_name, score, semester_id, created_at')
                     .eq('subject', subjectGradeInfo.subject)
                     .in('student_id', Array.from(selectedStudentIds))
                     .is('deleted_at', null);
-                query = activeSemester?.id
-                    ? query.eq('semester_id', activeSemester.id)
+                query = targetSemesterId
+                    ? query.eq('semester_id', targetSemesterId)
                     : query.is('semester_id', null);
                 return query.order('id').range(from, to);
             });
-        } catch (err) {
-            setIsExporting(false);
-            toast.error(`Gagal mengambil nilai: ${err instanceof Error ? err.message : 'periksa koneksi lalu coba lagi.'}`);
-            return;
-        }
-        const allSubjectGrades = dedupeAcademicRecords(rawAllSubjectGrades as { student_id: string; subject: string; created_at: string; assessment_name?: string; score: number }[]);
-        const allAssessments = [...new Set(allSubjectGrades.map((r) => r.assessment_name || 'Lainnya'))].sort();
-        const head = [['No', 'Nama Siswa', ...allAssessments]];
-        const tableData = (studentsData || [])
-            .filter(s => selectedStudentIds.has(s.id))
-            .map((s, index) => {
-                const studentScores: Record<string, string | number> = {};
-                (allSubjectGrades || []).filter(r => r.student_id === s.id).forEach(r => { studentScores[r.assessment_name || 'Lainnya'] = r.score; });
-                const rowData: (string | number)[] = [index + 1, s.name];
-                allAssessments.forEach(assessmentName => { rowData.push(studentScores[assessmentName] ?? 'N/A'); });
-                return rowData;
+
+            const deduped = dedupeAcademicRecords(rawAllSubjectGrades as { student_id: string; subject: string; created_at: string; assessment_name?: string; score: number }[]);
+            const filteredGrades = deduped.filter(r => {
+                const name = r.assessment_name || 'Lainnya';
+                const matchesCategory = academicPrintCategory === 'sas' ? isSasAssessmentName(name) : !isSasAssessmentName(name);
+                if (!matchesCategory) return false;
+                if (academicPrintAssessment && academicPrintAssessment !== '__ALL__') {
+                    return name === academicPrintAssessment;
+                }
+                return true;
             });
-        autoTable(doc, { startY: tableStartY, head, body: tableData, theme: 'grid', headStyles: { fillColor: '#0284c7' } });
-        doc.save(`Nilai_${subjectGradeInfo.subject.replace(/\s/g, '_')}_${className}_${formatExportDate()}.pdf`);
-        toast.success('Rekap nilai berhasil diunduh.'); setIsExporting(false);
+
+            const allAssessments = [...new Set(filteredGrades.map((r) => r.assessment_name || 'Lainnya'))]
+                .sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
+
+            if (allAssessments.length === 0) {
+                toast.warning(`Belum ada nilai ${categoryLabel} untuk ${subjectGradeInfo.subject}.`);
+                return;
+            }
+
+            const head = [['No', 'Nama Siswa', ...allAssessments]];
+            const tableData = (studentsData || [])
+                .filter(s => selectedStudentIds.has(s.id))
+                .map((s, index) => {
+                    const studentScores: Record<string, string | number> = {};
+                    filteredGrades.filter(r => r.student_id === s.id).forEach(r => { studentScores[r.assessment_name || 'Lainnya'] = r.score; });
+                    const rowData: (string | number)[] = [index + 1, s.name];
+                    allAssessments.forEach(aName => { rowData.push(studentScores[aName] ?? '-'); });
+                    return rowData;
+                });
+
+            autoTable(doc, { startY: tableStartY, head, body: tableData, theme: 'grid', headStyles: { fillColor: '#0284c7' } });
+            const scopeSlug = academicPrintAssessment && academicPrintAssessment !== '__ALL__' ? academicPrintAssessment : categoryLabel;
+            const safeFilename = sanitizeFilename(`Nilai_${subjectGradeInfo.subject}_${scopeSlug}_${className}_${formatExportDate()}.pdf`).replace(/\s+/g, '_');
+            doc.save(safeFilename);
+            toast.success('Rekap nilai berhasil diunduh.');
+        } catch (err) {
+            toast.error(`Gagal mencetak rekap nilai: ${err instanceof Error ? err.message : 'periksa koneksi lalu coba lagi.'}`);
+        } finally {
+            setIsExporting(false);
+        }
     };
 
     return {

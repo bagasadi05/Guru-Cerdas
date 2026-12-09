@@ -158,6 +158,8 @@ export function useMassInputState() {
     const [validationErrors, setValidationErrors] = useState<Record<string, string>>(() => initialDraft?.validationErrors || {});
     const [isConfigOpen, setIsConfigOpen] = useState(true);
     const [isCustomSubject, setIsCustomSubject] = useState(false);
+    const [academicPrintCategory, setAcademicPrintCategory] = useState<'ph' | 'sas'>('ph');
+    const [academicPrintAssessment, setAcademicPrintAssessment] = useState<string>('__ALL__');
     const [showImportModal, setShowImportModal] = useState(false);
     const [showChartModal, setShowChartModal] = useState(false);
     const [bypassDuplicateGuard, setBypassDuplicateGuard] = useState(false);
@@ -587,6 +589,8 @@ export function useMassInputState() {
         validationErrors, setValidationErrors,
         isConfigOpen, setIsConfigOpen,
         isCustomSubject, setIsCustomSubject,
+        academicPrintCategory, setAcademicPrintCategory,
+        academicPrintAssessment, setAcademicPrintAssessment,
         showImportModal, setShowImportModal,
         showChartModal, setShowChartModal,
         isScoresDirty,

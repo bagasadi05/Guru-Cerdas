@@ -14,6 +14,8 @@ interface MassInputBreadcrumbBarProps {
     quizInfo: { name: string; subject: string };
     selectedViolationCode: string;
     attitudeCategory?: string;
+    academicPrintCategory?: 'ph' | 'sas';
+    academicPrintAssessment?: string;
 }
 
 export const MassInputBreadcrumbBar: React.FC<MassInputBreadcrumbBarProps> = ({
@@ -26,6 +28,8 @@ export const MassInputBreadcrumbBar: React.FC<MassInputBreadcrumbBarProps> = ({
     quizInfo,
     selectedViolationCode,
     attitudeCategory,
+    academicPrintCategory = 'ph',
+    academicPrintAssessment = '__ALL__',
 }) => {
     if (isConfigOpen || mode === 'violation_export') {
         return null;
@@ -42,6 +46,15 @@ export const MassInputBreadcrumbBar: React.FC<MassInputBreadcrumbBarProps> = ({
                     <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20 animate-scale-in">
                         <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         <span>Mapel: {subjectGradeInfo.subject} ({subjectGradeInfo.assessment_name || 'Penilaian'})</span>
+                    </span>
+                )}
+                {mode === 'academic_print' && subjectGradeInfo.subject && (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20 animate-scale-in">
+                        <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span>
+                            {subjectGradeInfo.subject} • {academicPrintCategory === 'sas' ? 'SAS/SAT' : 'PH/Sumatif'}
+                            {academicPrintAssessment && academicPrintAssessment !== '__ALL__' ? ` (${academicPrintAssessment})` : ' (Semua)'}
+                        </span>
                     </span>
                 )}
                 {mode === 'quiz' && quizInfo.name && (

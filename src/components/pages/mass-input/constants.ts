@@ -19,7 +19,7 @@ export const inputCards: ModeCardConfig[] = [
     {
         mode: 'subject_grade',
         title: 'Input Nilai Mapel',
-        description: 'Input nilai harian/sumatif, Katrol Nilai & Import Excel.',
+        description: 'Input nilai harian/sumatif & Import Excel.',
         icon: GraduationCapIcon,
         badge: 'Akademik',
         accent: 'emerald',
@@ -76,7 +76,7 @@ export const exportCards: ModeCardConfig[] = [
     {
         mode: 'academic_print',
         title: 'Cetak Nilai Akademik',
-        description: 'Cetak lembar rekapitulasi nilai per mata pelajaran.',
+        description: 'Katrol nilai PH/SAS, export template Excel & cetak rekap nilai.',
         icon: FileTextIcon,
         badge: 'Rekap Mapel',
         accent: 'emerald',

@@ -3,6 +3,7 @@ import { Button } from '../../../ui/Button';
 import { XCircleIcon, DownloadIcon, BarChartIcon, SparklesIcon } from '../../../Icons';
 import { InputMode, ViolationRow } from '../types';
 import { exportGradesToExcel } from '../../../../utils/gradeExporter';
+import { sanitizeFilename } from '../../../../services/securityEnhanced';
 import { DropdownMenu, DropdownTrigger, DropdownContent, DropdownItem } from '../../../ui/DropdownMenu';
 import { FileTextIcon, FileSpreadsheetIcon } from 'lucide-react';
 import { exportViolationsToPDF, exportViolationsToExcel } from '../../../../services/violationExport';
@@ -27,6 +28,8 @@ interface Step2_FooterProps {
     existingViolations?: any[];
     onShowChart?: () => void;
     onShowAdjustment?: () => void;
+    onGoToAcademicPrint?: () => void;
+    onPrintGrades?: () => void;
     onDeleteSelected?: () => void;
 }
 
@@ -34,7 +37,7 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
     summaryText, mode, selectedStudentIds, gradedCount, onClearRequest,
     isExporting, exportProgress,
     scores, students, subjectGradeInfo, className, kkm, existingViolations, onShowChart,
-    onShowAdjustment, onDeleteSelected
+    onShowAdjustment, onGoToAcademicPrint, onPrintGrades, onDeleteSelected
 }) => {
     const { user } = useAuth();
     const toast = useToast();
@@ -50,7 +53,7 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
 
         try {
             await exportGradesToExcel(data, {
-                filename: `nilai_${subjectGradeInfo?.subject || 'mapel'}_${subjectGradeInfo?.assessment_name || 'penilaian'}.xlsx`,
+                filename: sanitizeFilename(`nilai_${subjectGradeInfo?.subject || 'mapel'}_${subjectGradeInfo?.assessment_name || 'penilaian'}.xlsx`),
                 subject: subjectGradeInfo?.subject,
                 assessmentName: subjectGradeInfo?.assessment_name,
                 className: className,
@@ -167,14 +170,36 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
                         </DropdownMenu>
                     )}
 
-                    {mode === 'subject_grade' && gradedCount > 0 && onShowAdjustment && (
+                    {mode === 'subject_grade' && onGoToAcademicPrint && (
+                        <Button
+                            onClick={onGoToAcademicPrint}
+                            variant="outline"
+                            className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl font-bold border-brand-200 dark:border-brand-800 bg-brand-50/70 dark:bg-brand-500/10 text-brand-700 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-500/20 shadow-sm flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                        >
+                            <SparklesIcon className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+                            Katrol &amp; Cetak Nilai
+                        </Button>
+                    )}
+
+                    {mode === 'academic_print' && subjectGradeInfo?.subject && onShowAdjustment && (
                         <Button
                             onClick={onShowAdjustment}
                             variant="outline"
                             className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl font-bold border-brand-200 dark:border-brand-800 bg-brand-50/70 dark:bg-brand-500/10 text-brand-700 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-500/20 shadow-sm flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                         >
                             <SparklesIcon className="w-4 h-4 text-brand-600 dark:text-brand-400" />
-                            Katrol & Pratinjau
+                            Katrol &amp; Export Template
+                        </Button>
+                    )}
+
+                    {mode === 'academic_print' && selectedStudentIds.size > 0 && onPrintGrades && (
+                        <Button
+                            onClick={onPrintGrades}
+                            disabled={isExporting}
+                            className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                        >
+                            <FileTextIcon className="w-4 h-4" />
+                            Cetak Rekap PDF ({selectedStudentIds.size})
                         </Button>
                     )}
 

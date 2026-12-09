@@ -156,8 +156,8 @@ export const MassInputModals: React.FC<MassInputModalsProps> = ({
                 </Modal>
             )}
 
-            {/* Integrated Grade Adjustment & Print Preview Modal */}
-            {mode === 'subject_grade' && (
+            {/* Integrated Grade Adjustment & Print Preview Modal (moved to academic_print) */}
+            {mode === 'academic_print' && (
                 <UnifiedGradeAdjustmentModal
                     isOpen={showAdjustmentModal}
                     onClose={onCloseAdjustmentModal}
@@ -166,9 +166,10 @@ export const MassInputModals: React.FC<MassInputModalsProps> = ({
                     onApply={onApplyAdjustment}
                     kkm={kkm}
                     subject={subjectGradeInfo.subject}
-                    assessmentName={subjectGradeInfo.assessment_name}
+                    assessmentName={assessmentName || subjectGradeInfo.assessment_name}
                     className={className}
                     semesterLabel={subjectGradeInfo.semester ? semesters.find(s => s.id === subjectGradeInfo.semester)?.name : undefined}
+                    saveLabel="Simpan Nilai Katrol ke Database"
                 />
             )}
 

@@ -5,12 +5,38 @@ import { AcademicRecordRow } from '../../types';
 import { dedupeAcademicRecords } from '../../../../../utils/academicRecordUtils';
 import { recordAction } from '../../../../../services/UndoManager';
 
-/** Safe crypto.randomUUID with fallback for non-secure contexts */
+/** Safe RFC 4122 v4 UUID generator with fallback for non-secure contexts */
 const selfCryptoUUID = (): string => {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
         return crypto.randomUUID();
     }
-    return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+        const r = (Math.random() * 16) | 0;
+        const v = c === 'x' ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+    });
+};
+
+/** Classify whether an assessment name belongs to SAS / SAT / PAS / PAT. */
+export const isSasAssessmentName = (name?: string | null): boolean => {
+    if (!name) return false;
+    const upper = name.toUpperCase();
+    return (
+        upper.includes('SAS') ||
+        upper.includes('SAT') ||
+        upper.includes('PAS') ||
+        upper.includes('PAT') ||
+        upper.includes('AKHIR') ||
+        upper.includes('UAS')
+    );
 };
 
 const UNIQUE_VIOLATION = '23505';

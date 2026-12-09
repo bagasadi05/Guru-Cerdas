@@ -1,8 +1,9 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Modal } from './Modal';
 import { Button } from './Button';
 import { Input } from './Input';
-import { calculateFormulaScore, analyzeAndAdjustGradesWithAI, AIStudentAdjustment } from '../../services/gradeAdjustmentService';
+import { calculateFormulaScore, analyzeAndAdjustGradesWithAI, AIStudentAdjustment, getTargetAvgRange } from '../../services/gradeAdjustmentService';
+import { parseScore } from '../pages/mass-input/hooks/mutations/useSubjectGradeMutation';
 import { useToast } from '../../hooks/useToast';
 import { useAuth } from '../../hooks/useAuth';
 import { exportGradesWithTemplate } from '../../utils/gradeExporter';
@@ -19,14 +20,15 @@ import {
 interface UnifiedGradeAdjustmentModalProps {
     isOpen: boolean;
     onClose: () => void;
-    students: Array<{ id: string; name: string }>;
+    students: Array<{ id: string; name: string; nis?: string | null; nisn?: string | null }>;
     scores: Record<string, string>; // original inputted scores from page
-    onApply: (finalScores: Record<string, string>) => void;
+    onApply: (finalScores: Record<string, string>) => void | Promise<void>;
     kkm?: number;
     subject: string;
     assessmentName: string;
     className: string;
     semesterLabel?: string;
+    saveLabel?: string;
 }
 
 export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalProps> = ({
@@ -39,20 +41,21 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
     subject,
     assessmentName,
     className,
-    semesterLabel = 'Semester Ganjil'
+    semesterLabel = 'Semester Ganjil',
+    saveLabel = 'Terapkan & Simpan Nilai'
 }) => {
     const toast = useToast();
     const { user } = useAuth();
+    const [isExporting, setIsExporting] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
+    const aiRequestIdRef = useRef(0);
+    const isOpenRef = useRef(isOpen);
 
-    const targetAvgRange = useMemo(() => {
-        if (!className) return { min: 81, max: 98 };
-        const match = className.match(/([1-6])/);
-        if (match) {
-            const level = parseInt(match[1]);
-            if (level >= 4 && level <= 6) return { min: 84, max: 98 };
-        }
-        return { min: 81, max: 98 };
-    }, [className]);
+    useEffect(() => {
+        isOpenRef.current = isOpen;
+    }, [isOpen]);
+
+    const targetAvgRange = useMemo(() => getTargetAvgRange(className), [className]);
 
     // Excel formula configuration: Score * weight + constant
     const [weight, setWeight] = useState<number>(0.6);
@@ -72,18 +75,27 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
     // Keep track of which students have manual overrides
     const [manualOverrides, setManualOverrides] = useState<Set<string>>(new Set());
 
-    // Generate list of student adjustments with calculated values
+    const aiAdjustmentById = useMemo(() => {
+        return new Map(aiAdjustments.map(a => [a.student_id, a]));
+    }, [aiAdjustments]);
+
+    // Generate list of student adjustments with calculated values (skipping empty scores)
     const listData = useMemo(() => {
         return students.map((s, index) => {
-            const original = scores[s.id] !== undefined && scores[s.id] !== '' ? Number(scores[s.id]) : 0;
-            const formula = calculateFormulaScore(original, weight, constant, targetAvgRange.min, targetAvgRange.max);
-            const aiData = aiAdjustments.find(a => a.student_id === s.id);
-            const aiVal = aiData ? aiData.ai_score : formula;
+            const parsedOriginal = parseScore(scores[s.id]);
+            const hasScore = parsedOriginal !== null && parsedOriginal >= 0 && parsedOriginal <= 100;
+            const original = hasScore ? parsedOriginal : null;
+            const formula = hasScore ? calculateFormulaScore(parsedOriginal, weight, constant, 0, targetAvgRange.max) : null;
+            const aiData = hasScore ? aiAdjustmentById.get(s.id) : undefined;
+            const aiVal = hasScore ? (aiData ? aiData.ai_score : formula) : null;
             const aiRationale = aiData ? aiData.rationale : '';
 
             return {
                 id: s.id,
                 name: s.name,
+                nis: s.nis ?? '',
+                nisn: s.nisn ?? '',
+                hasScore,
                 original,
                 formula,
                 ai: aiVal,
@@ -91,7 +103,7 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                 index: index + 1
             };
         });
-    }, [students, scores, weight, constant, aiAdjustments, targetAvgRange]);
+    }, [students, scores, weight, constant, aiAdjustmentById, targetAvgRange]);
 
     // Initialize final scores when modal opens or scenario/formula changes
     useEffect(() => {
@@ -100,19 +112,23 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
         setFinalScores(prev => {
             const next: Record<string, string> = {};
             listData.forEach(item => {
-                // If student already has a manual override, preserve it
+                // If student already has a manual override, preserve it (including "0" or "")
                 if (manualOverrides.has(item.id)) {
-                    next[item.id] = prev[item.id] || String(item.original);
+                    next[item.id] = prev[item.id] !== undefined ? prev[item.id] : (item.original !== null ? String(item.original) : '');
+                    return;
+                }
+
+                if (!item.hasScore) {
+                    next[item.id] = '';
                     return;
                 }
 
                 if (activeScenario === 'original') {
-                    const originalStr = scores[item.id] !== undefined ? String(scores[item.id]) : '';
-                    next[item.id] = originalStr;
+                    next[item.id] = scores[item.id] !== undefined ? String(scores[item.id]) : '';
                 } else if (activeScenario === 'formula') {
-                    next[item.id] = String(item.formula);
+                    next[item.id] = item.formula !== null ? String(item.formula) : '';
                 } else if (activeScenario === 'ai') {
-                    next[item.id] = String(item.ai);
+                    next[item.id] = item.ai !== null ? String(item.ai) : '';
                 }
             });
             return next;
@@ -122,19 +138,21 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
     // Reset settings when modal closes
     useEffect(() => {
         if (!isOpen) {
+            aiRequestIdRef.current += 1;
             setAiAdjustments([]);
             setClassAnalysis('');
             setActiveScenario('original');
             setManualOverrides(new Set());
             setFinalScores({});
+            setIsAiLoading(false);
         }
     }, [isOpen]);
 
-    // Calculate class averages for the preview header
+    // Calculate class averages for the preview header (exclude empty scores)
     const stats = useMemo(() => {
         const values = Object.values(finalScores)
-            .map(Number)
-            .filter(n => !isNaN(n));
+            .map(v => parseScore(v))
+            .filter((n): n is number => n !== null);
         
         if (values.length === 0) return { avg: 0, passingCount: 0, passingPct: 0 };
         const sum = values.reduce((a, b) => a + b, 0);
@@ -149,16 +167,23 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
         };
     }, [finalScores, kkm]);
 
-    // Trigger AI Audit via OpenRouter
+    // Trigger AI Audit via Gemini
     const handleRunAiAudit = async () => {
+        const gradedStudents = listData.filter(d => d.hasScore && d.original !== null);
+        if (gradedStudents.length === 0) {
+            toast.warning('Belum ada nilai siswa yang dapat diaudit AI.');
+            return;
+        }
+
+        const requestId = ++aiRequestIdRef.current;
         setIsAiLoading(true);
         toast.info('Menghubungi AI untuk menganalisis sebaran nilai...');
         
         try {
-            const studentPayload = listData.map(d => ({
+            const studentPayload = gradedStudents.map(d => ({
                 id: d.id,
                 name: d.name,
-                score: d.original
+                score: d.original as number
             }));
 
             const result = await analyzeAndAdjustGradesWithAI(
@@ -171,27 +196,45 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                 targetAvgRange
             );
 
+            if (!isOpenRef.current || aiRequestIdRef.current !== requestId) {
+                return;
+            }
+
             setAiAdjustments(result.adjustments);
             setClassAnalysis(result.class_analysis);
-            setActiveScenario('ai'); // Auto switch to AI scenario
-            toast.success('Analisis AI berhasil diterapkan!');
-        } catch (error: any) {
-            toast.error(`Gagal melakukan audit AI: ${error.message}`);
+            setActiveScenario('ai');
+            if (result.isFallback) {
+                toast.warning('AI sedang tidak tersedia. Menggunakan perhitungan rumus katrol default.');
+            } else {
+                toast.success('Analisis AI berhasil diterapkan!');
+            }
+        } catch (error: unknown) {
+            if (!isOpenRef.current || aiRequestIdRef.current !== requestId) return;
+            const message = error instanceof Error ? error.message : 'Terjadi kesalahan';
+            toast.error(`Gagal melakukan audit AI: ${message}`);
         } finally {
-            setIsAiLoading(false);
+            if (aiRequestIdRef.current === requestId) {
+                setIsAiLoading(false);
+            }
         }
     };
 
     // Apply manual override to a specific student
     const handleManualScoreChange = (studentId: string, value: string) => {
-        const parsed = parseInt(value) || 0;
-        const clamped = Math.max(0, Math.min(parsed, 100));
-        const val = value === '' ? '' : String(clamped);
+        const trimmed = value.trim();
+        let val = '';
+        if (trimmed !== '') {
+            const parsed = parseScore(trimmed);
+            if (parsed === null) return;
+            const clamped = Math.max(0, Math.min(100, Math.round(parsed * 10) / 10));
+            val = String(clamped);
+        }
         setFinalScores(prev => ({ ...prev, [studentId]: val }));
-        
-        const nextOverrides = new Set(manualOverrides);
-        nextOverrides.add(studentId);
-        setManualOverrides(nextOverrides);
+        setManualOverrides(prev => {
+            const next = new Set(prev);
+            next.add(studentId);
+            return next;
+        });
     };
 
     // Clear overrides and reset to scenario
@@ -207,6 +250,8 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
 
     // Export preview grades to Excel
     const handleExportExcel = async () => {
+        if (isExporting) return;
+        setIsExporting(true);
         try {
             await exportGradesWithTemplate(
                 listData,
@@ -215,20 +260,33 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                 assessmentName,
                 [assessmentName],
                 className,
-                activeScenario
+                activeScenario,
+                kkm
             );
             toast.success('Daftar nilai berhasil diexport ke Excel menggunakan template sekolah!');
-        } catch (error: any) {
-            logger.error('Failed to export grades', error);
-            toast.error(`Gagal mengekspor data: ${error.message || error}`);
+        } catch (error: unknown) {
+            logger.error('Failed to export grades', error instanceof Error ? error : String(error));
+            const message = error instanceof Error ? error.message : String(error);
+            toast.error(`Gagal mengekspor data: ${message}`);
+        } finally {
+            setIsExporting(false);
         }
     };
 
     // Save final scores and close modal
-    const handleSave = () => {
-        onApply(finalScores);
-        toast.success('Nilai katrol berhasil diterapkan ke lembar nilai utama!');
-        onClose();
+    const handleSave = async () => {
+        if (isSaving) return;
+        setIsSaving(true);
+        try {
+            await onApply(finalScores);
+            onClose();
+        } catch (error: unknown) {
+            logger.error('Failed to apply katrol scores', error instanceof Error ? error : String(error));
+            const message = error instanceof Error ? error.message : 'Gagal menyimpan nilai katrol.';
+            toast.error(message);
+        } finally {
+            setIsSaving(false);
+        }
     };
 
     return (
@@ -263,7 +321,10 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                                         min="0"
                                         max="1"
                                         value={weight}
-                                        onChange={(e) => setWeight(Math.max(0, Math.min(1, parseFloat(e.target.value) || 0.6)))}
+                                        onChange={(e) => {
+                                            const parsed = parseFloat(e.target.value);
+                                            setWeight(Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0);
+                                        }}
                                         className="h-9 py-1 text-sm text-center font-semibold"
                                     />
                                     <span className="text-xs text-slate-500 font-medium">({Math.round(weight * 100)}%)</span>
@@ -278,7 +339,10 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                                     min="0"
                                     max="100"
                                     value={constant}
-                                    onChange={(e) => setConstant(Math.max(0, Math.min(100, parseFloat(e.target.value) || 40)))}
+                                    onChange={(e) => {
+                                        const parsed = parseFloat(e.target.value);
+                                        setConstant(Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0);
+                                    }}
                                     className="h-9 py-1 text-sm text-center font-semibold"
                                 />
                             </div>
@@ -390,18 +454,20 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                         </Button>
                         <Button
                             onClick={handleExportExcel}
+                            disabled={isExporting || listData.length === 0}
                             variant="outline"
-                            className="w-full flex items-center justify-center gap-1.5 font-bold h-11 text-emerald-600 border-emerald-200 dark:border-emerald-950 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+                            className="w-full flex items-center justify-center gap-1.5 font-bold h-11 text-emerald-600 border-emerald-200 dark:border-emerald-950 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 disabled:opacity-50"
                         >
                             <FileSpreadsheetIcon className="w-4 h-4" />
-                            Export Excel
+                            {isExporting ? 'Mengekspor...' : 'Export Excel (Template)'}
                         </Button>
                         <Button
                             onClick={handleSave}
-                            className="w-full flex items-center justify-center gap-1.5 font-bold h-12 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-green-500 hover:to-emerald-500 shadow-lg shadow-green-500/20"
+                            disabled={isSaving || listData.length === 0}
+                            className="w-full flex items-center justify-center gap-1.5 font-bold h-12 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-green-500 hover:to-emerald-500 shadow-lg shadow-green-500/20 disabled:opacity-50"
                         >
                             <SaveIcon className="w-4 h-4" />
-                            Terapkan & Simpan Nilai
+                            {isSaving ? 'Menyimpan...' : saveLabel}
                         </Button>
                     </div>
                 </div>
@@ -420,16 +486,25 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                                 .print-area, .print-area * {
                                     visibility: visible;
                                 }
+                                @page {
+                                    size: A4 portrait;
+                                    margin: 12mm;
+                                }
                                 .print-area {
-                                    position: absolute;
-                                    left: 0;
-                                    top: 0;
+                                    position: static !important;
                                     width: 100% !important;
                                     padding: 0 !important;
                                     margin: 0 !important;
                                     border: none !important;
                                     box-shadow: none !important;
                                     background: white !important;
+                                    overflow: visible !important;
+                                }
+                                .print-area table {
+                                    page-break-inside: auto;
+                                }
+                                .print-area tr {
+                                    page-break-inside: avoid;
                                 }
                                 .no-print {
                                     display: none !important;
@@ -528,10 +603,10 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                                                             )}
                                                         </div>
                                                     </td>
-                                                    <td className="border border-slate-300 p-2 text-center text-slate-500 font-semibold">{item.original}</td>
-                                                    <td className="border border-slate-300 p-2 text-center text-slate-500 font-semibold">{item.formula}</td>
+                                                    <td className="border border-slate-300 p-2 text-center text-slate-500 font-semibold">{item.original ?? '-'}</td>
+                                                    <td className="border border-slate-300 p-2 text-center text-slate-500 font-semibold">{item.formula ?? '-'}</td>
                                                     <td className="border border-slate-300 p-2 text-center text-slate-500 font-semibold flex-row justify-center items-center gap-1">
-                                                        <span>{item.ai}</span>
+                                                        <span>{item.ai ?? '-'}</span>
                                                         {isAiAdjusted && <span className="no-print text-brand-500">✨</span>}
                                                     </td>
                                                     <td className="border border-slate-300 p-1 text-center font-bold">
@@ -540,7 +615,10 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                                                             <input
                                                                 type="number"
                                                                 min="0"
-                                                                max={targetAvgRange.max}
+                                                                max={100}
+                                                                step="any"
+                                                                placeholder="-"
+                                                                aria-label={`Nilai akhir ${item.name}`}
                                                                 value={scoreValue}
                                                                 onChange={(e) => handleManualScoreChange(item.id, e.target.value)}
                                                                 className={`no-print w-16 text-center text-xs font-bold border rounded p-1 focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
@@ -571,7 +649,7 @@ export const UnifiedGradeAdjustmentModal: React.FC<UnifiedGradeAdjustmentModalPr
                                 <p className="font-bold border-t border-slate-500 pt-1 w-44">( ______________________ )</p>
                             </div>
                             <div className="text-right">
-                                <p className="mb-12">Madiun, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}<br />Guru Kelas / Mapel</p>
+                                <p className="mb-12">{new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}<br />Guru Kelas / Mapel</p>
                                 <p className="font-bold border-t border-slate-500 pt-1 w-44 ml-auto">( {user?.name || 'Nama Guru'} )</p>
                             </div>
                         </div>

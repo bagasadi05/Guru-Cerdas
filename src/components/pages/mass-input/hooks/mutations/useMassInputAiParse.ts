@@ -67,9 +67,10 @@ export function useMassInputAiParse({
                 if (!item || typeof item.studentName !== 'string') return;
                 const student = findStudentMatch(item.studentName, studentsData);
                 if (student) {
-                    const score = item.score !== undefined && item.score !== null ? String(item.score) : '';
-                    if (score && !isNaN(Number(score))) {
-                        newScores[student.id] = score;
+                    const rawScore = item.score !== undefined && item.score !== null ? String(item.score).trim().replace(',', '.') : '';
+                    const parsedNum = Number(rawScore);
+                    if (rawScore !== '' && Number.isFinite(parsedNum) && parsedNum >= 0 && parsedNum <= 100) {
+                        newScores[student.id] = rawScore;
                         matchedCount++;
                     }
                 } else {
