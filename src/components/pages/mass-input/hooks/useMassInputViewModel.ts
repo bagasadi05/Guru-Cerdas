@@ -567,8 +567,9 @@ export function useMassInputViewModel() {
             .sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
     }, [data.assessmentNames, state.academicPrintCategory]);
 
-    // Default to the first concrete PH / SAS assessment when entering academic_print or switching subject/category
-    // so PH scores are displayed and adjusted per-PH instead of showing an aggregate.
+    // When entering academic_print or changing class/subject/semester/category:
+    // default to '__ALL__' when multiple PH/SAS assessments exist so all PH columns show at once,
+    // or default to the single assessment when only 1 exists.
     const lastAutoSelectKeyRef = useRef<string>('');
     const { setAcademicPrintAssessment } = state;
     useEffect(() => {
@@ -582,8 +583,14 @@ export function useMassInputViewModel() {
 
         if (lastAutoSelectKeyRef.current !== key || !isCurrentValid) {
             lastAutoSelectKeyRef.current = key;
-            if (!availableAcademicAssessments.includes(state.academicPrintAssessment)) {
-                setAcademicPrintAssessment(availableAcademicAssessments[0]);
+            if (availableAcademicAssessments.length > 1) {
+                if (state.academicPrintAssessment !== '__ALL__' && !availableAcademicAssessments.includes(state.academicPrintAssessment)) {
+                    setAcademicPrintAssessment('__ALL__');
+                }
+            } else {
+                if (state.academicPrintAssessment !== availableAcademicAssessments[0]) {
+                    setAcademicPrintAssessment(availableAcademicAssessments[0]);
+                }
             }
         }
     }, [
@@ -598,23 +605,38 @@ export function useMassInputViewModel() {
     ]);
 
     const resolvedKatrolAssessment = useMemo(() => {
+        if (state.academicPrintAssessment === '__ALL__' && availableAcademicAssessments.length > 1) {
+            return '__ALL__';
+        }
         if (state.academicPrintAssessment && state.academicPrintAssessment !== '__ALL__') {
             return state.academicPrintAssessment;
         }
         return availableAcademicAssessments[0] || (state.academicPrintCategory === 'sas' ? 'SAS' : 'PH 1');
     }, [state.academicPrintAssessment, availableAcademicAssessments, state.academicPrintCategory]);
 
-    const academicKatrolScores = useMemo(() => {
-        if (state.mode !== 'academic_print' || !data.subjectAllGrades) return {};
-        const targetRows = dedupeAcademicRecords(
-            data.subjectAllGrades.filter(r => (r.assessment_name || '') === resolvedKatrolAssessment)
-        );
-        const map: Record<string, string> = {};
-        targetRows.forEach(r => {
-            map[r.student_id] = String(r.score);
+    const academicKatrolScoresByAssessment = useMemo(() => {
+        const result: Record<string, Record<string, string>> = {};
+        if (state.mode !== 'academic_print' || !data.subjectAllGrades) return result;
+        availableAcademicAssessments.forEach(assessName => {
+            const targetRows = dedupeAcademicRecords(
+                data.subjectAllGrades!.filter(r => (r.assessment_name || '') === assessName)
+            );
+            const map: Record<string, string> = {};
+            targetRows.forEach(r => {
+                map[r.student_id] = String(r.score);
+            });
+            result[assessName] = map;
         });
-        return map;
-    }, [state.mode, data.subjectAllGrades, resolvedKatrolAssessment]);
+        return result;
+    }, [state.mode, data.subjectAllGrades, availableAcademicAssessments]);
+
+    const academicKatrolScores = useMemo(() => {
+        if (resolvedKatrolAssessment === '__ALL__') {
+            const first = availableAcademicAssessments[0];
+            return first ? (academicKatrolScoresByAssessment[first] || {}) : {};
+        }
+        return academicKatrolScoresByAssessment[resolvedKatrolAssessment] || {};
+    }, [resolvedKatrolAssessment, availableAcademicAssessments, academicKatrolScoresByAssessment]);
 
     const handleGoToAcademicPrint = () => {
         if (state.subjectGradeInfo.assessment_name) {
@@ -667,6 +689,64 @@ export function useMassInputViewModel() {
             queryClient.invalidateQueries({ queryKey: ['assessmentNames'] }),
         ]);
         toast.success(`${message} (${resolvedKatrolAssessment})`);
+    };
+
+    const handleApplyMultiKatrolToDatabase = async (
+        finalScoresByAssessment: Record<string, Record<string, string>>
+    ) => {
+        if (!user) {
+            toast.error('Sesi login tidak ditemukan.');
+            return;
+        }
+        if (!state.subjectGradeInfo.subject) {
+            toast.warning('Pilih mata pelajaran terlebih dahulu.');
+            return;
+        }
+
+        const entries = Object.entries(finalScoresByAssessment).filter(([, assessScores]) =>
+            Object.values(assessScores || {}).some(v => v && v.trim() !== '')
+        );
+        if (entries.length === 0) {
+            toast.warning('Tidak ada nilai untuk disimpan.');
+            return;
+        }
+
+        const savedNames: string[] = [];
+        for (const [assessName, assessScores] of entries) {
+            const filledCount = Object.values(assessScores).filter(v => v && v.trim() !== '').length;
+            if (filledCount === 0) continue;
+
+            const existingForTarget = (data.subjectAllGrades || []).filter(
+                r => (r.assessment_name || '') === assessName
+            );
+
+            await executeSubjectGradeMutation({
+                user,
+                subjectGradeInfo: {
+                    subject: state.subjectGradeInfo.subject,
+                    assessment_name: assessName,
+                    notes: state.subjectGradeInfo.notes || `Hasil Katrol (${assessName})`,
+                    semester: state.subjectGradeInfo.semester,
+                },
+                scores: assessScores,
+                validationErrors: {},
+                gradedCount: filledCount,
+                existingGrades: existingForTarget,
+                baselineScores: academicKatrolScoresByAssessment[assessName],
+                overwriteConflicts: true,
+            });
+            savedNames.push(assessName);
+        }
+
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['existingGrades'] }),
+            queryClient.invalidateQueries({ queryKey: ['subjectAllGrades'] }),
+            queryClient.invalidateQueries({ queryKey: ['assessmentNames'] }),
+        ]);
+
+        if (savedNames.length > 0) {
+            toast.success(`Berhasil menyimpan nilai katrol untuk ${savedNames.length} penilaian (${savedNames.join(', ')}).`);
+        }
     };
 
     const currentCard = actionCards.find(c => c.mode === state.mode);
@@ -724,8 +804,10 @@ export function useMassInputViewModel() {
         availableAcademicAssessments,
         resolvedKatrolAssessment,
         academicKatrolScores,
+        academicKatrolScoresByAssessment,
         handleGoToAcademicPrint,
         handleApplyKatrolToDatabase,
+        handleApplyMultiKatrolToDatabase,
         subjectAllGrades: data.subjectAllGrades,
         uniqueSubjects: data.uniqueSubjects,
         selectedViolationCode: state.selectedViolationCode,

@@ -33,6 +33,9 @@ interface MassInputModalsProps {
     onApplyAdjustment: (scores: Record<string, string>) => void | Promise<void>;
     availableAssessments?: string[];
     onAssessmentChange?: (name: string) => void;
+    multiAssessmentScores?: Record<string, Record<string, string>>;
+    onApplyMultiAdjustment?: (scoresByAssessment: Record<string, Record<string, string>>) => void | Promise<void>;
+    academicCategory?: 'ph' | 'sas';
     subjectGradeInfo: { subject: string; assessment_name: string; semester: string };
     className: string;
     semesters: { id: string; name: string }[];
@@ -76,6 +79,9 @@ export const MassInputModals: React.FC<MassInputModalsProps> = ({
     onApplyAdjustment,
     availableAssessments,
     onAssessmentChange,
+    multiAssessmentScores,
+    onApplyMultiAdjustment,
+    academicCategory,
     subjectGradeInfo,
     className,
     semesters,
@@ -173,9 +179,12 @@ export const MassInputModals: React.FC<MassInputModalsProps> = ({
                     assessmentName={assessmentName || subjectGradeInfo.assessment_name}
                     className={className}
                     semesterLabel={subjectGradeInfo.semester ? semesters.find(s => s.id === subjectGradeInfo.semester)?.name : undefined}
-                    saveLabel="Simpan Nilai Katrol ke Database"
+                    saveLabel={assessmentName === '__ALL__' ? 'Simpan Semua Nilai Katrol ke Database' : 'Simpan Nilai Katrol ke Database'}
                     availableAssessments={availableAssessments}
                     onAssessmentChange={onAssessmentChange}
+                    multiAssessmentScores={multiAssessmentScores}
+                    onApplyMulti={onApplyMultiAdjustment}
+                    academicCategory={academicCategory}
                 />
             )}
 

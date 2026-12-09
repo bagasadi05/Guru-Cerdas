@@ -59,8 +59,10 @@ export interface MassInputPageViewProps {
     availableAcademicAssessments?: string[];
     resolvedKatrolAssessment?: string;
     academicKatrolScores?: Record<string, string>;
+    academicKatrolScoresByAssessment?: Record<string, Record<string, string>>;
     handleGoToAcademicPrint?: () => void;
     handleApplyKatrolToDatabase?: (finalScores: Record<string, string>) => Promise<void>;
+    handleApplyMultiKatrolToDatabase?: (finalScoresByAssessment: Record<string, Record<string, string>>) => Promise<void>;
     subjectAllGrades?: AcademicRecordRow[];
     attitudeDate?: string;
     setAttitudeDate?: (v: string) => void;
@@ -178,7 +180,8 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
         isConfigOpen, setIsConfigOpen, selectedClass, setSelectedClass, classes, isLoadingClasses,
         quizInfo, setQuizInfo, subjectGradeInfo, setSubjectGradeInfo, kkm, setKkm,
         academicPrintCategory, setAcademicPrintCategory, academicPrintAssessment, setAcademicPrintAssessment,
-        availableAcademicAssessments, resolvedKatrolAssessment, academicKatrolScores, handleGoToAcademicPrint, handleApplyKatrolToDatabase, subjectAllGrades,
+        availableAcademicAssessments, resolvedKatrolAssessment, academicKatrolScores, academicKatrolScoresByAssessment,
+        handleGoToAcademicPrint, handleApplyKatrolToDatabase, handleApplyMultiKatrolToDatabase, subjectAllGrades,
         attitudeDate, setAttitudeDate,
         attitudeCategory, setAttitudeCategory,
         attitudeName, setAttitudeName,
@@ -282,7 +285,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                     isQueuedSaveCurrent={isQueuedSaveCurrent}
                     restoredDraft={restoredDraft}
                     isDirty={isDirty}
-                    assessmentName={subjectGradeInfo.assessment_name}
+                    assessmentName={mode === 'academic_print' ? (resolvedKatrolAssessment || subjectGradeInfo.assessment_name) : subjectGradeInfo.assessment_name}
                     onDiscardRestoredDraft={discardRestoredDraft}
                 />
 
@@ -461,6 +464,9 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                     }}
                     availableAssessments={mode === 'academic_print' ? availableAcademicAssessments : undefined}
                     onAssessmentChange={mode === 'academic_print' ? setAcademicPrintAssessment : undefined}
+                    multiAssessmentScores={mode === 'academic_print' ? academicKatrolScoresByAssessment : undefined}
+                    onApplyMultiAdjustment={mode === 'academic_print' ? handleApplyMultiKatrolToDatabase : undefined}
+                    academicCategory={academicPrintCategory}
                     subjectGradeInfo={subjectGradeInfo}
                     className={classes?.find(c => c.id === selectedClass)?.name || ''}
                     semesters={semesters}

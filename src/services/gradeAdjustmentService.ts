@@ -42,6 +42,11 @@ export const parseClassLevel = (className?: string): number | null => {
     return null;
 };
 
+/**
+ * Batas nilai katrol sesuai jenjang kelas:
+ * - Kelas 1-3 : 81 - 98
+ * - Kelas 4-6 : 84 - 98
+ */
 export const getTargetAvgRange = (className?: string): { min: number; max: number } => {
     const level = parseClassLevel(className);
     if (level !== null && level >= 4 && level <= 6) {
@@ -62,7 +67,7 @@ const sanitizePromptLabel = (value: string, fallback: string): string => {
 
 /**
  * Apply the Excel-like grading formula: NewScore = (Score * Weight) + Constant
- * Returns rounded integer score between 0 and 100.
+ * Returns rounded integer score clamped between minGrade and maxGrade.
  */
 export const calculateFormulaScore = (
     score: number,
@@ -81,7 +86,7 @@ export const calculateFormulaScore = (
 
 /**
  * Call OpenRouter AI to analyze the grade distribution and generate a fair curve
- * that prevents compression issues in the 81-98 grade range.
+ * strictly within the class target range (Kls 1-3: 81-98, Kls 4-6: 84-98).
  */
 export const analyzeAndAdjustGradesWithAI = async (
     students: Array<{ id: string; name: string; score: number }>,
@@ -95,11 +100,16 @@ export const analyzeAndAdjustGradesWithAI = async (
     const safeSubject = sanitizePromptLabel(subject, 'Mata Pelajaran');
     const safeAssessment = sanitizePromptLabel(assessmentName, 'Penilaian');
 
-    // Keep formula_score uncapped at targetAvgRange.min so low scores retain differentiation
-    // and anonymize student identifiers before sending to the external LLM.
+    // Enforce targetAvgRange bounds on formula_score and anonymize student identifiers before LLM call.
     const anonymizedStudents = students.map((s, idx) => {
         const alias = `S${idx + 1}`;
-        const formulaScore = calculateFormulaScore(s.score, formulaWeight, formulaConstant, 0, targetAvgRange.max);
+        const formulaScore = calculateFormulaScore(
+            s.score,
+            formulaWeight,
+            formulaConstant,
+            targetAvgRange.min,
+            targetAvgRange.max
+        );
         return {
             alias,
             student: s,
@@ -116,16 +126,16 @@ export const analyzeAndAdjustGradesWithAI = async (
 
     const systemInstruction = `Anda adalah asisten akademik AI Indonesia yang ahli dalam penilaian pendidikan dan statistika sekolah. Tugas Anda adalah melakukan audit nilai kelas dan memberikan penyesuaian (katrol) nilai yang adil.
 
-Tujuan utama audit Anda adalah mencegah "efek kompresi" (high-tier compression bias) di mana siswa berprestasi tinggi (kisaran nilai asli 81-98) dirugikan karena selisih nilainya dipersempit dengan siswa bernilai rendah setelah rumus katrol linear applied.
+Tujuan utama audit Anda adalah mencegah "efek kompresi" (high-tier compression bias) di mana siswa berprestasi tinggi (kisaran nilai asli ${targetAvgRange.min}-${targetAvgRange.max}) dirugikan karena selisih nilainya dipersempit dengan siswa bernilai rendah setelah rumus katrol linear diterapkan.
 
-PENTING: Rata-rata akhir kelas setelah penyesuaian (ai_score) WAJIB berada di kisaran target rata-rata sekolah: ${targetAvgRange.min} - ${targetAvgRange.max}.
+PENTING: Rentang batas nilai katrol yang WAJIB dipatuhi adalah ${targetAvgRange.min} - ${targetAvgRange.max}.
 
 Pedoman Penyesuaian AI (ai_score):
-1. Batas nilai tertinggi (maksimal) setelah katrol adalah ${targetAvgRange.max}. Nilai siswa (ai_score) boleh mencapai ${targetAvgRange.max}, terutama bagi siswa dengan nilai asli tinggi.
-2. Nilai terendah setelah katrol adalah ${targetAvgRange.min}. Tidak boleh ada nilai siswa (ai_score) di bawah ${targetAvgRange.min}.
-3. Nilai di bawah KKM (${kkm}) yang terkatrol oleh rumus excel ke nilai tuntas (misal 50 menjadi 70) biarkan tuntas, namun pastikan siswa dengan nilai asli tinggi (81-98) mendapatkan apresiasi tambahan (ai_score lebih tinggi dari formula_score) agar jarak prestasi mereka tetap proporsional dan tidak terkejar terlalu dekat oleh siswa nilai rendah.
+1. Batas nilai tertinggi (maksimal) setelah katrol adalah ${targetAvgRange.max}. Tidak boleh ada nilai di atas ${targetAvgRange.max}.
+2. Batas nilai terendah (minimal) setelah katrol adalah ${targetAvgRange.min}. Tidak boleh ada nilai di bawah ${targetAvgRange.min}.
+3. Pastikan siswa dengan nilai asli tinggi tetap mendapatkan apresiasi proporsional agar jarak prestasi tidak terkejar terlalu dekat oleh siswa bernilai rendah.
 4. Rata-rata akhir rekomendasi nilai (ai_score) untuk seluruh siswa harus berada di rentang ${targetAvgRange.min} sampai ${targetAvgRange.max}.
-5. Rekomendasi ai_score harus berkisar antara ${targetAvgRange.min} - ${targetAvgRange.max} dan merupakan bilangan bulat.
+5. Rekomendasi ai_score harus bilangan bulat antara ${targetAvgRange.min} sampai ${targetAvgRange.max}.
 6. Justifikasi singkat (rationale) dalam Bahasa Indonesia untuk setiap penyesuaian.
 7. Analisis kelas singkat (class_analysis) tentang sebaran prestasi.
 
@@ -146,20 +156,19 @@ Format JSON yang diharapkan:
     const prompt = `Lakukan audit nilai adil untuk mata pelajaran "${safeSubject}" - Penilaian "${safeAssessment}".
 KKM Sekolah: ${kkm}
 Rumus Excel yang diterapkan: =(${formulaWeight * 100}% * NilaiAsli) + ${formulaConstant}
-Target Rata-rata Kelas: ${targetAvgRange.min} - ${targetAvgRange.max}
+Batas Nilai Katrol: ${targetAvgRange.min} - ${targetAvgRange.max}
 
 Daftar nilai siswa kelas:
 ${JSON.stringify(studentListForAI, null, 2)}
 
 Tugas Anda:
 1. Evaluasi sebaran nilai tersebut.
-2. Hitung rekomendasi nilai baru (ai_score) yang adil untuk setiap siswa. Pastikan siswa di kisaran 81-98 tidak dirugikan oleh kompresi linear rumus tersebut, tidak ada nilai melebihi ${targetAvgRange.max} atau di bawah ${targetAvgRange.min}, dan RATA-RATA KELAS AKHIR memenuhi target (${targetAvgRange.min} - ${targetAvgRange.max}).
+2. Hitung rekomendasi nilai baru (ai_score) yang adil untuk setiap siswa. Pastikan tidak ada nilai melebihi ${targetAvgRange.max} atau di bawah ${targetAvgRange.min}, dan RATA-RATA KELAS AKHIR memenuhi target (${targetAvgRange.min} - ${targetAvgRange.max}).
 3. Kembalikan data dalam format JSON yang valid sesuai instruksi sistem.`;
-
 
     try {
         const result = await generateGeminiJson<AIGradeAdjustmentResult>(prompt, systemInstruction, 'grade-adjustment');
-        
+
         // Remap anonymized aliases back to real student IDs and names locally
         const adjustmentByKey = new Map(
             (result.adjustments || []).map(a => [String(a.student_id || '').trim().toUpperCase(), a])
@@ -169,7 +178,7 @@ Tugas Anda:
                 adjustmentByKey.get(alias.toUpperCase()) ||
                 adjustmentByKey.get(String(student.id).trim().toUpperCase());
             const rawAiScore = aiAdjusted ? Number(aiAdjusted.ai_score) : NaN;
-            const parsedAiScore = Number.isFinite(rawAiScore) ? Math.round(rawAiScore) : Math.max(targetAvgRange.min, formula_score);
+            const parsedAiScore = Number.isFinite(rawAiScore) ? Math.round(rawAiScore) : formula_score;
 
             if (aiAdjusted) {
                 return {
@@ -206,7 +215,7 @@ Tugas Anda:
                 student_name: student.name,
                 original_score,
                 formula_score,
-                ai_score: formula_score,
+                ai_score: Math.min(targetAvgRange.max, Math.max(targetAvgRange.min, formula_score)),
                 rationale: 'Menggunakan perhitungan rumus excel default.'
             })),
             isFallback: true
