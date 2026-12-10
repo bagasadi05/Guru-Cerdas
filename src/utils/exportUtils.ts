@@ -29,6 +29,28 @@ export interface ExportAttendanceRecord {
     student_id: string;
     date: string;
     status: 'Hadir' | 'Sakit' | 'Izin' | 'Alpha' | string;
+    official_status?: string | null;
+    teacher_status?: string | null;
+}
+
+function getEffectiveAttendanceStatus(att: ExportAttendanceRecord): string {
+    return att.official_status || att.teacher_status || att.status;
+}
+
+function getUniqueWorksheetName(
+    workbook: import('exceljs').Workbook,
+    rawName: string,
+    fallback: string
+): string {
+    const base = (rawName || '').replace(/[\\/?*:[\]]/g, '').trim().slice(0, 31) || fallback;
+    if (!workbook.getWorksheet(base)) return base;
+    let suffix = 2;
+    while (true) {
+        const suffixStr = `_${suffix}`;
+        const candidate = `${base.slice(0, 31 - suffixStr.length)}${suffixStr}`;
+        if (!workbook.getWorksheet(candidate)) return candidate;
+        suffix++;
+    }
 }
 
 /** Academic record for export functions */
@@ -170,9 +192,19 @@ export const exportAttendanceToExcel = async (
     const workbook = new ExcelJS.Workbook();
     workbook.creator = schoolName;
 
+    const attendanceByStudentDate = new Map<string, Map<string, string>>();
+    for (const att of attendanceData) {
+        let dateMap = attendanceByStudentDate.get(att.student_id);
+        if (!dateMap) {
+            dateMap = new Map<string, string>();
+            attendanceByStudentDate.set(att.student_id, dateMap);
+        }
+        dateMap.set(att.date, getEffectiveAttendanceStatus(att));
+    }
+
     for (const classData of classesData) {
-        const cleanSheetName = classData.name.replace(/[\\/?*:[\\]]/g, '').slice(0, 31);
-        const ws = workbook.addWorksheet(cleanSheetName || 'Absensi');
+        const sheetName = getUniqueWorksheetName(workbook, classData.name, 'Absensi');
+        const ws = workbook.addWorksheet(sheetName);
 
         // Styles
         const borderAll = {
@@ -282,17 +314,18 @@ export const exportAttendanceToExcel = async (
             
             let s = 0, i = 0, a = 0, h = 0;
 
+            const studentDateMap = attendanceByStudentDate.get(student.id);
             for (let d = 1; d <= daysInMonth; d++) {
                 const dateStr = `${year}-${String(monthIndex).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-                const record = attendanceData.find((att) => att.student_id === student.id && att.date === dateStr);
+                const status = studentDateMap?.get(dateStr);
 
                 const cell = row.getCell(2 + d);
                 cell.alignment = { horizontal: 'center', vertical: 'middle' };
-                if (record) {
-                    if (record.status === 'Hadir') { h++; cell.value = 'H'; cell.font = { color: { argb: 'FF15803D' }, bold: true }; }
-                    else if (record.status === 'Sakit') { s++; cell.value = 'S'; cell.font = { color: { argb: 'FFB45309' }, bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } }; }
-                    else if (record.status === 'Izin') { i++; cell.value = 'I'; cell.font = { color: { argb: 'FF1D4ED8' }, bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } }; }
-                    else if (record.status === 'Alpha') { a++; cell.value = 'A'; cell.font = { color: { argb: 'FFB91C1C' }, bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } }; }
+                if (status) {
+                    if (status === 'Hadir') { h++; cell.value = 'H'; cell.font = { color: { argb: 'FF15803D' }, bold: true }; }
+                    else if (status === 'Sakit') { s++; cell.value = 'S'; cell.font = { color: { argb: 'FFB45309' }, bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } }; }
+                    else if (status === 'Izin') { i++; cell.value = 'I'; cell.font = { color: { argb: 'FF1D4ED8' }, bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } }; }
+                    else if (status === 'Alpha') { a++; cell.value = 'A'; cell.font = { color: { argb: 'FFB91C1C' }, bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } }; }
                 } else {
                     cell.value = '';
                 }
@@ -679,10 +712,7 @@ export const getSemesterMonths = (
                 }
                 if (list.length >= 12) break;
             }
-            if (list.length >= 5 && list.length <= 7) {
-                return list;
-            }
-            if (list.length > 0 && list.length <= 6) {
+            if (list.length > 0) {
                 return list;
             }
         }
@@ -767,9 +797,16 @@ export const exportSemesterAttendanceToExcel = async (
 
     const totalColumns = 2 + (resolvedMonths.length * 4) + 5;
 
+    const attendanceByStudent = new Map<string, ExportAttendanceRecord[]>();
+    for (const att of attendanceData) {
+        const list = attendanceByStudent.get(att.student_id) || [];
+        list.push(att);
+        attendanceByStudent.set(att.student_id, list);
+    }
+
     for (const classData of classesData) {
-        const cleanSheetName = classData.name.replace(/[\\/?*:[\\]]/g, '').slice(0, 31);
-        const ws = workbook.addWorksheet(cleanSheetName || 'Rekap Semester');
+        const sheetName = getUniqueWorksheetName(workbook, classData.name, 'Rekap Semester');
+        const ws = workbook.addWorksheet(sheetName);
 
         const borderAll = {
             top: { style: 'thin' }, left: { style: 'thin' },
@@ -890,17 +927,21 @@ export const exportSemesterAttendanceToExcel = async (
         ws.views = [{ state: 'frozen', xSplit: 2, ySplit: 6, topLeftCell: 'C7' }];
 
         classData.students.forEach((student, index) => {
-            const studentAttendance = attendanceData.filter((a) => a.student_id === student.id);
+            const studentAttendance = attendanceByStudent.get(student.id) || [];
             const rowValues: (string | number)[] = [index + 1, ` ${student.name}`];
 
             let totalH = 0, totalS = 0, totalI = 0, totalA = 0;
 
             resolvedMonths.forEach((m) => {
                 const monthRecords = studentAttendance.filter(a => a.date?.startsWith(m.key));
-                const h = monthRecords.filter(a => a.status === 'Hadir').length;
-                const s = monthRecords.filter(a => a.status === 'Sakit').length;
-                const i = monthRecords.filter(a => a.status === 'Izin').length;
-                const a = monthRecords.filter(a => a.status === 'Alpha').length;
+                let h = 0, s = 0, i = 0, a = 0;
+                for (const rec of monthRecords) {
+                    const st = getEffectiveAttendanceStatus(rec);
+                    if (st === 'Hadir') h++;
+                    else if (st === 'Sakit') s++;
+                    else if (st === 'Izin') i++;
+                    else if (st === 'Alpha') a++;
+                }
 
                 totalH += h;
                 totalS += s;
@@ -911,8 +952,8 @@ export const exportSemesterAttendanceToExcel = async (
             });
 
             const totalDays = totalH + totalS + totalI + totalA;
-            const percentage = totalDays > 0 ? Math.round((totalH / totalDays) * 100) : 100;
-            rowValues.push(totalS, totalI, totalA, totalH, `${percentage}%`);
+            const percentageLabel = totalDays > 0 ? `${Math.round((totalH / totalDays) * 100)}%` : '-';
+            rowValues.push(totalS, totalI, totalA, totalH, percentageLabel);
 
             const row = ws.addRow(rowValues);
             row.height = 20;

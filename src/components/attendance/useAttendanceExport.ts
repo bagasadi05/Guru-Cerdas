@@ -12,6 +12,14 @@ import { AttendanceStatus, StudentRow, ClassRow, AttendanceRow } from '../../typ
 import { getAutoTable, getJsPDF } from '../../utils/dynamicImports';
 import { exportAttendanceToExcel, exportSemesterAttendanceToExcel, getSemesterMonths } from '../../utils/exportUtils';
 import { addPdfHeader, ensureLogosLoaded } from '../../utils/pdfHeaderUtils';
+import { fetchAllPages } from '../../utils/fetchAllPages';
+
+const STUDENT_ID_CHUNK_SIZE = 150;
+
+/** Format YYYY-MM menggunakan waktu lokal agar tidak mundur 1 bulan saat jam 00:00-06:59 WIB */
+function getLocalYearMonth(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
 
 interface ExportData {
   students: StudentRow[];
@@ -47,7 +55,7 @@ export const useAttendanceExport = (
 ) => {
   const toast = useToast();
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
-  const [exportMonth, setExportMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [exportMonth, setExportMonth] = useState(() => getLocalYearMonth());
   const [selectedExportClasses, setSelectedExportClasses] = useState<string[]>([]);
   const [exportPeriod, setExportPeriod] = useState<'monthly' | 'semester'>('monthly');
   const [exportSemesterId, setExportSemesterId] = useState<string | null>(null);
@@ -84,36 +92,56 @@ export const useAttendanceExport = (
 
     const classIds = exportClasses.map((classRow) => classRow.id);
 
-    // Ambil siswa kelas terpilih dulu, lalu filter attendance by student_ids
-    // (hindari kehilangan data saat attendance > 10.000 baris karena .range)
-    const studentsRes = await supabase
-      .from('students')
-      .select('id, name, class_id, user_id')
-      .in('class_id', classIds)
-      .is('deleted_at', null)
-      .range(0, 1999);
+    // Ambil seluruh siswa kelas terpilih dengan paginasi (PostgREST membatasi 1000 baris per request)
+    const studentRows = await fetchAllPages<StudentRow>((from, to) =>
+      supabase
+        .from('students')
+        .select('id, name, class_id, user_id')
+        .in('class_id', classIds)
+        .is('deleted_at', null)
+        .order('id')
+        .range(from, to)
+    );
 
-    if (studentsRes.error) throw new Error('Gagal mengambil data siswa untuk ekspor.');
-
-    const studentIds = (studentsRes.data || []).map((s) => s.id);
+    const studentIds = studentRows.map((s) => s.id);
     if (studentIds.length === 0) {
       return { students: [], attendance: [], classes: [], teacherNameMap: new Map() };
     }
 
-    const attendanceRes = await supabase
-      .from('attendance')
-      .select('student_id, date, status')
-      .in('student_id', studentIds)
-      .gte('date', startDate)
-      .lte('date', endDate)
-      .is('deleted_at', null)
-      .range(0, 9999);
+    // Pecah studentIds per chunk + paginasi fetchAllPages agar tidak pernah terpotong batas 1000 baris / panjang URL
+    type RawAttendanceExportRow = {
+      id: string;
+      student_id: string;
+      date: string;
+      status: AttendanceStatus;
+      official_status?: AttendanceStatus | null;
+      teacher_status?: AttendanceStatus | null;
+    };
 
-    if (attendanceRes.error) throw new Error('Gagal mengambil data untuk ekspor.');
+    const rawAttendanceRows: RawAttendanceExportRow[] = [];
+    for (let idx = 0; idx < studentIds.length; idx += STUDENT_ID_CHUNK_SIZE) {
+      const idChunk = studentIds.slice(idx, idx + STUDENT_ID_CHUNK_SIZE);
+      const chunkRows = await fetchAllPages<RawAttendanceExportRow>((from, to) =>
+        supabase
+          .from('attendance')
+          .select('id, student_id, date, status, official_status, teacher_status')
+          .in('student_id', idChunk)
+          .gte('date', startDate)
+          .lte('date', endDate)
+          .is('deleted_at', null)
+          .order('id')
+          .range(from, to)
+      );
+      rawAttendanceRows.push(...chunkRows);
+    }
+
+    // Prioritaskan status resmi wali kelas (official_status) -> teacher_status -> status asli
+    const attendanceRows = rawAttendanceRows.map((row) => ({
+      ...row,
+      status: (row.official_status || row.teacher_status || row.status) as AttendanceStatus,
+    })) as unknown as AttendanceRow[];
 
     const classRows = exportClasses;
-    const studentRows = (studentsRes.data || []) as unknown as StudentRow[];
-    const attendanceRows = (attendanceRes.data || []) as unknown as AttendanceRow[];
     const classMap = new Map(classRows.map(c => [c.id, { name: c.name }]));
     const studentsWithClasses = studentRows.map((s: StudentRow) => ({
       ...s,
@@ -140,12 +168,13 @@ export const useAttendanceExport = (
 
     const { data: tcaRows } = await supabase
       .from('teacher_class_assignments')
-      .select('class_id, teacher_user_id')
+      .select('class_id, teacher_user_id, semester_id')
       .in('class_id', classIds)
       .eq('assignment_role', 'homeroom')
       .is('deleted_at', null);
 
     if (tcaRows && tcaRows.length > 0) {
+      const targetSemesterId = exportPeriod === 'semester' ? exportSemesterId : activeSemester?.id;
       const tcaUserIds = Array.from(new Set(tcaRows.map(t => t.teacher_user_id).filter(Boolean) as string[]));
       if (tcaUserIds.length > 0) {
         const { data: tcaRoleRows } = await supabase
@@ -153,11 +182,21 @@ export const useAttendanceExport = (
           .select('user_id, full_name')
           .in('user_id', tcaUserIds);
         const tcaMap = new Map((tcaRoleRows || []).map(r => [r.user_id, r.full_name]));
+        // Isi fallback dulu, lalu timpa dengan penugasan semester target agar akurat
         tcaRows.forEach(t => {
-          if (t.class_id && t.teacher_user_id && tcaMap.get(t.teacher_user_id)) {
+          if (t.class_id && t.teacher_user_id && tcaMap.get(t.teacher_user_id) && !teacherNameMap.has(t.class_id)) {
             teacherNameMap.set(t.class_id, tcaMap.get(t.teacher_user_id)!);
           }
         });
+        if (targetSemesterId) {
+          tcaRows
+            .filter(t => t.semester_id === targetSemesterId)
+            .forEach(t => {
+              if (t.class_id && t.teacher_user_id && tcaMap.get(t.teacher_user_id)) {
+                teacherNameMap.set(t.class_id, tcaMap.get(t.teacher_user_id)!);
+              }
+            });
+        }
       }
     }
 
@@ -216,6 +255,13 @@ export const useAttendanceExport = (
         const doc = new jsPDF({ orientation: 'landscape' });
         const pageHeight = doc.internal.pageSize.getHeight();
         const pageWidth = doc.internal.pageSize.getWidth();
+        const attendanceMap = new Map<string, Map<string, AttendanceStatus>>();
+        attendance.forEach((r: AttendanceRow) => {
+          const stdMap = attendanceMap.get(r.student_id) || new Map<string, AttendanceStatus>();
+          stdMap.set(r.date, r.status as AttendanceStatus);
+          attendanceMap.set(r.student_id, stdMap);
+        });
+
         let isFirstClass = true;
 
         for (const classData of studentsByClass) {
@@ -240,12 +286,7 @@ export const useAttendanceExport = (
           doc.line(14, headerY + 6.5, pageWidthHeader - 14, headerY + 6.5);
           doc.setDrawColor(0, 0, 0);
 
-          const attendanceMap = new Map<string, Map<string, AttendanceStatus>>();
-          attendance.forEach((r: AttendanceRow) => {
-            const stdMap = attendanceMap.get(r.student_id) || new Map<string, AttendanceStatus>();
-            stdMap.set(r.date, r.status as AttendanceStatus);
-            attendanceMap.set(r.student_id, stdMap);
-          });
+
 
           const tableHead = [
             [
@@ -380,6 +421,13 @@ export const useAttendanceExport = (
         const totalMonthCols = resolvedMonths.length * 4;
         const totalStartCol = 2 + totalMonthCols;
 
+        const attendanceByStudent = new Map<string, AttendanceRow[]>();
+        attendance.forEach((a: AttendanceRow) => {
+          const list = attendanceByStudent.get(a.student_id) || [];
+          list.push(a);
+          attendanceByStudent.set(a.student_id, list);
+        });
+
         for (const classData of studentsByClass) {
           if (!isFirstClass) doc.addPage('landscape');
           isFirstClass = false;
@@ -433,7 +481,7 @@ export const useAttendanceExport = (
           ];
 
           const rows = classData.students.map((student: StudentRow, index: number) => {
-            const studentAttendance = attendance.filter((a: AttendanceRow) => a.student_id === student.id);
+            const studentAttendance = attendanceByStudent.get(student.id) || [];
             const rowData: string[] = [String(index + 1), student.name];
             let totalH = 0, totalS = 0, totalI = 0, totalA = 0;
 
@@ -458,7 +506,7 @@ export const useAttendanceExport = (
             });
 
             const totalDays = totalH + totalS + totalI + totalA;
-            const percentage = totalDays > 0 ? `${Math.round((totalH / totalDays) * 100)}%` : '100%';
+            const percentage = totalDays > 0 ? `${Math.round((totalH / totalDays) * 100)}%` : '-';
 
             rowData.push(
               String(totalS),
