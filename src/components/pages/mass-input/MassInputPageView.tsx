@@ -260,6 +260,18 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                     mode={mode}
                     selectedClass={selectedClass}
                     classes={classes}
+                    onShowAdjustment={mode === 'academic_print' ? () => setShowAdjustmentModal(true) : undefined}
+                    onPrintGrades={mode === 'academic_print' ? () => handleSubmit() : undefined}
+                    isExporting={isExporting}
+                    selectedStudentCount={selectedStudentIds.size}
+                    hasSubject={Boolean(subjectGradeInfo.subject)}
+                    katrolScopeLabel={
+                        mode === 'academic_print'
+                            ? (resolvedKatrolAssessment === '__ALL__'
+                                ? `${availableAcademicAssessments?.length || 0} ${academicPrintCategory === 'sas' ? 'SAS' : 'PH'}`
+                                : resolvedKatrolAssessment)
+                            : undefined
+                    }
                 />
 
                 {/* Horizontal Breadcrumbs Status Bar when Configuration is Collapsed */}

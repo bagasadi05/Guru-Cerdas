@@ -10,6 +10,7 @@ import { InputMode, ClassRow } from '../types';
 import { QUIZ_ACTIVITY_CATEGORIES, QUIZ_CATEGORY_DEFAULT_NAMES, QUIZ_ACTIVITY_SUGGESTIONS, BINTANG_ATTITUDE_ASPECTS, ATTITUDE_SUGGESTIONS } from '../constants';
 import { SemesterSelector } from '../../../ui/SemesterSelector';
 import { isSasAssessmentName } from '../hooks/mutations/useSubjectGradeMutation';
+import { getTargetAvgRange } from '../../../../services/gradeAdjustmentService';
 
 
 /**
@@ -691,8 +692,8 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                                 .map(name => ({ value: name, label: name }))),
                                         ]}
                                     />
-                                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                        Pilih penilaian tertentu (misal PH 1 atau SAS) untuk mengkatrol &amp; menyimpan nilai ke database, atau pilih Semua untuk mencetak rekap PDF.
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                                        Pilih <strong>Semua</strong> untuk mengkatrol &amp; mencetak seluruh {academicPrintCategory === 'sas' ? 'SAS/SAT' : 'PH'} sekaligus, atau pilih satu penilaian untuk fokus per kolom.
                                     </p>
                                 </div>
 
@@ -725,6 +726,24 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                         }}
                                         className="h-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-900 dark:text-white rounded-xl text-center font-bold"
                                     />
+                                    {(() => {
+                                        const range = getTargetAvgRange(selectedClassName);
+                                        return (
+                                            <div className="mt-2 p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/80 dark:border-emerald-500/20 flex items-center justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                                                        Batas Katrol {selectedClassName || 'Kelas'}
+                                                    </p>
+                                                    <p className="text-[10px] text-emerald-700/80 dark:text-emerald-300/70">
+                                                        Kls 1–3: 81–98 • Kls 4–6: 84–98
+                                                    </p>
+                                                </div>
+                                                <span className="px-2 py-1 rounded-lg text-xs font-extrabold bg-emerald-600 text-white shrink-0 tabular-nums">
+                                                    {range.min}–{range.max}
+                                                </span>
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
                             </>
                         )}

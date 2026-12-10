@@ -13,6 +13,7 @@ import { BatchFillInput } from '../../../ui/BatchFillInput';
 import { VoiceGradeModal } from './VoiceGradeModal';
 import { Step2_StudentTableRow, Step2_StudentMobileCard } from './Step2_StudentItems';
 import { isSasAssessmentName } from '../hooks/mutations/useSubjectGradeMutation';
+import { getTargetAvgRange } from '../../../../services/gradeAdjustmentService';
 import type { StudentViolationStatus } from '../violationInsights';
 import { Mic, ChevronDown, ChevronUp, Zap, Star, Sparkles } from 'lucide-react';
 
@@ -121,9 +122,22 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
         }
     }, [registerGridRef]);
 
-    const academicDisplayMap = useMemo(() => {
-        const map = new Map<string, { text: string; hasGrade: boolean }>();
-        if (mode !== 'academic_print' || !subjectAllGrades) return map;
+    const activeClassName = useMemo(
+        () => classes?.find(c => c.id === selectedClass)?.name || '',
+        [classes, selectedClass]
+    );
+
+    const activeKatrolRange = useMemo(
+        () => getTargetAvgRange(activeClassName),
+        [activeClassName]
+    );
+
+    const { academicDisplayMap, academicSummary } = useMemo(() => {
+        const map = new Map<string, { text: string; hasGrade: boolean; entries: Array<{ name: string; score: number }> }>();
+        const emptySummary = { assessmentCount: 0, gradedStudents: 0, belowKkmCount: 0, avgScore: 0 };
+        if (mode !== 'academic_print' || !subjectAllGrades) {
+            return { academicDisplayMap: map, academicSummary: emptySummary };
+        }
 
         const filtered = subjectAllGrades.filter(r => {
             const name = r.assessment_name || '';
@@ -135,27 +149,51 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
             return true;
         });
 
+        const uniqueAssessments = new Set<string>();
+        const allScores: number[] = [];
+        let belowKkmCount = 0;
+
         const byStudent = new Map<string, Array<{ name: string; score: number }>>();
         filtered.forEach(r => {
+            const name = r.assessment_name || '-';
+            const score = Number(r.score);
+            uniqueAssessments.add(name);
+            if (Number.isFinite(score)) {
+                allScores.push(score);
+                if (score < kkm) belowKkmCount++;
+            }
             const arr = byStudent.get(r.student_id) || [];
-            arr.push({ name: r.assessment_name || '-', score: Number(r.score) });
+            arr.push({ name, score });
             byStudent.set(r.student_id, arr);
         });
 
         byStudent.forEach((entries, studentId) => {
             if (entries.length === 0) return;
             entries.sort((a, b) => a.name.localeCompare(b.name, 'id', { numeric: true, sensitivity: 'base' }));
-            if (academicPrintAssessment && academicPrintAssessment !== '__ALL__') {
-                map.set(studentId, { text: String(entries[0].score), hasGrade: true });
-            } else {
-                // Show per-PH / per-SAS breakdown rather than averaging them together
-                const perAssessmentText = entries.map(e => `${e.name}: ${e.score}`).join(' · ');
-                map.set(studentId, { text: perAssessmentText, hasGrade: true });
-            }
+            const perAssessmentText = entries.map(e => `${e.name}: ${e.score}`).join(' · ');
+            map.set(studentId, {
+                text: academicPrintAssessment && academicPrintAssessment !== '__ALL__'
+                    ? String(entries[0].score)
+                    : perAssessmentText,
+                hasGrade: true,
+                entries,
+            });
         });
 
-        return map;
-    }, [mode, subjectAllGrades, academicPrintCategory, academicPrintAssessment]);
+        const avgScore = allScores.length > 0
+            ? Math.round((allScores.reduce((a, b) => a + b, 0) / allScores.length) * 10) / 10
+            : 0;
+
+        return {
+            academicDisplayMap: map,
+            academicSummary: {
+                assessmentCount: uniqueAssessments.size,
+                gradedStudents: map.size,
+                belowKkmCount,
+                avgScore,
+            },
+        };
+    }, [mode, subjectAllGrades, academicPrintCategory, academicPrintAssessment, kkm]);
 
     const isDesktop = useMediaQuery('(min-width: 768px)');
 
@@ -312,16 +350,33 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                         />
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={() => setIsVoiceModalOpen(true)}
-                        className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] h-11 sm:h-10 px-3 sm:px-3.5 rounded-xl text-xs sm:text-sm font-bold transition-all bg-brand-600 hover:bg-brand-700 text-white shadow-sm shadow-brand-600/20 active:scale-95 flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
-                        title="Input nilai menggunakan suara (Dikte)"
-                    >
-                        <Mic className="w-3.5 h-3.5 text-brand-100" />
-                        <span className="whitespace-nowrap">Dikte</span>
-                        <span className="hidden md:inline whitespace-nowrap">Suara</span>
-                    </button>
+                    {mode === 'subject_grade' && (
+                        <button
+                            type="button"
+                            onClick={() => setIsVoiceModalOpen(true)}
+                            className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] h-11 sm:h-10 px-3 sm:px-3.5 rounded-xl text-xs sm:text-sm font-bold transition-all bg-brand-600 hover:bg-brand-700 text-white shadow-sm shadow-brand-600/20 active:scale-95 flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+                            title="Input nilai menggunakan suara (Dikte)"
+                        >
+                            <Mic className="w-3.5 h-3.5 text-brand-100" />
+                            <span className="whitespace-nowrap">Dikte</span>
+                            <span className="hidden md:inline whitespace-nowrap">Suara</span>
+                        </button>
+                    )}
+
+                    {mode === 'academic_print' && students && students.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => handleSelectAllStudents(!isAllSelected)}
+                            className={`flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] h-11 sm:h-10 px-3 sm:px-3.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex-shrink-0 border ${
+                                isAllSelected
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                            title={isAllSelected ? 'Batalkan pilihan semua siswa' : 'Pilih semua siswa untuk cetak PDF'}
+                        >
+                            <span className="whitespace-nowrap">{isAllSelected ? 'Batal Pilih' : 'Pilih Semua'}</span>
+                        </button>
+                    )}
 
                     {mode === 'subject_grade' && (
                         <button
@@ -361,6 +416,36 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                         </button>
                     )}
                 </div>
+
+                {/* Compact Academic Summary Strip for Cetak Nilai Akademik */}
+                {mode === 'academic_print' && students && students.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+                        <div className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Penilaian</p>
+                            <p className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                                {academicSummary.assessmentCount} {academicPrintCategory === 'sas' ? 'SAS/SAT' : 'PH'}
+                            </p>
+                        </div>
+                        <div className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Rata-rata Asli</p>
+                            <p className={`text-sm font-extrabold tabular-nums mt-0.5 ${academicSummary.avgScore >= kkm ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                                {academicSummary.avgScore > 0 ? academicSummary.avgScore : '-'}
+                            </p>
+                        </div>
+                        <div className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Di Bawah KKM ({kkm})</p>
+                            <p className={`text-sm font-extrabold tabular-nums mt-0.5 ${academicSummary.belowKkmCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                {academicSummary.belowKkmCount > 0 ? `${academicSummary.belowKkmCount} nilai` : 'Semua Tuntas'}
+                            </p>
+                        </div>
+                        <div className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Batas Katrol</p>
+                            <p className="text-sm font-extrabold text-sky-600 dark:text-sky-400 tabular-nums mt-0.5">
+                                {activeKatrolRange.min}–{activeKatrolRange.max}
+                            </p>
+                        </div>
+                    </div>
+                )}
 
                 {/* Collapsible Batch Fill Bar */}
                 {showBatchFill && mode === 'subject_grade' && (
@@ -461,6 +546,8 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                                                         gradeRecord={existingGradesMap.get(s.id)}
                                                         academicDisplayText={academicDisplayMap.get(s.id)?.text}
                                                         academicHasGrade={academicDisplayMap.get(s.id)?.hasGrade}
+                                                        academicEntries={academicDisplayMap.get(s.id)?.entries}
+                                                        katrolMax={activeKatrolRange.max}
                                                         classNameLabel={selectedClass === 'all' && classes ? (classMap.get(s.class_id || '') || 'Unknown Class') : undefined}
                                                         studentQuizPoints={studentQuizPointsCountMap.get(s.id) || 0}
                                                         todayQuizRecords={studentQuizTodayMap.get(s.id) || NO_RECORDS}
@@ -510,6 +597,8 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                                                 gradeRecord={existingGradesMap.get(s.id)}
                                                 academicDisplayText={academicDisplayMap.get(s.id)?.text}
                                                 academicHasGrade={academicDisplayMap.get(s.id)?.hasGrade}
+                                                academicEntries={academicDisplayMap.get(s.id)?.entries}
+                                                katrolMax={activeKatrolRange.max}
                                                 classNameLabel={selectedClass === 'all' && classes ? (classMap.get(s.class_id || '') || 'Unknown') : undefined}
                                                 studentQuizPoints={studentQuizPointsCountMap.get(s.id) || 0}
                                                 todayQuizRecords={studentQuizTodayMap.get(s.id) || NO_RECORDS}

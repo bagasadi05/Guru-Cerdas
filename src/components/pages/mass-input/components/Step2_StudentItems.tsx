@@ -17,6 +17,8 @@ export interface StudentItemProps {
     gradeRecord?: AcademicRecordRow;
     academicDisplayText?: string;
     academicHasGrade?: boolean;
+    academicEntries?: Array<{ name: string; score: number }>;
+    katrolMax?: number;
     classNameLabel?: string;
     studentQuizPoints: number;
     todayQuizRecords: QuizPointRow[];
@@ -48,6 +50,8 @@ export const Step2_StudentTableRow: React.FC<StudentItemProps> = React.memo(({
     gradeRecord,
     academicDisplayText,
     academicHasGrade,
+    academicEntries,
+    katrolMax = 98,
     classNameLabel,
     studentQuizPoints,
     todayQuizRecords,
@@ -264,9 +268,33 @@ export const Step2_StudentTableRow: React.FC<StudentItemProps> = React.memo(({
                         </span>
                     )
                 ) : mode === 'academic_print' ? (
-                    <span className={`font-bold px-3.5 py-1.5 rounded-lg text-xs sm:text-sm tabular-nums whitespace-nowrap ${(academicHasGrade ?? hasGrade) ? 'bg-brand-100 dark:bg-brand-500/30 text-brand-700 dark:text-brand-200 border border-brand-200 dark:border-brand-500/30' : 'bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-gray-400 border border-slate-200 dark:border-white/5'}`}>
-                        {academicDisplayText ?? (hasGrade ? String(gradeRecord?.score) : 'Belum ada')}
-                    </span>
+                    academicEntries && academicEntries.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {academicEntries.map(entry => {
+                                const isBelowKkm = entry.score < kkm;
+                                const isAboveCap = entry.score > katrolMax;
+                                const pillStyle = isBelowKkm
+                                    ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
+                                    : isAboveCap
+                                        ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30'
+                                        : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30';
+                                return (
+                                    <span
+                                        key={entry.name}
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold tabular-nums border whitespace-nowrap ${pillStyle}`}
+                                        title={isBelowKkm ? `${entry.name}: Di bawah KKM (${kkm})` : isAboveCap ? `${entry.name}: Di atas batas katrol (${katrolMax})` : `${entry.name}: Tuntas`}
+                                    >
+                                        <span className="opacity-75 font-semibold">{entry.name}:</span>
+                                        <span>{entry.score}</span>
+                                    </span>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <span className={`font-bold px-3 py-1.5 rounded-lg text-xs tabular-nums whitespace-nowrap ${(academicHasGrade ?? hasGrade) ? 'bg-brand-100 dark:bg-brand-500/30 text-brand-700 dark:text-brand-200 border border-brand-200 dark:border-brand-500/30' : 'bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-white/5'}`}>
+                            {academicDisplayText ?? (hasGrade ? String(gradeRecord?.score) : 'Belum ada nilai')}
+                        </span>
+                    )
                 ) : isSelected ? (
                     <span className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-400/10 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-400/20 w-fit">
                         <CheckSquareIcon className="w-4 h-4" />Terpilih
@@ -293,7 +321,9 @@ export const Step2_StudentMobileCard: React.FC<StudentItemProps> = React.memo(({
     mode,
     gradeRecord,
     academicDisplayText,
-    academicHasGrade,
+    academicHasGrade: _academicHasGrade,
+    academicEntries,
+    katrolMax = 98,
     classNameLabel,
     studentQuizPoints,
     todayQuizRecords,
@@ -499,11 +529,34 @@ export const Step2_StudentMobileCard: React.FC<StudentItemProps> = React.memo(({
                     <span className="text-xxs text-slate-400 font-medium whitespace-nowrap flex-shrink-0">Poin Keaktifan</span>
                 </div>
             ) : mode === 'academic_print' ? (
-                <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-200 dark:border-white/10">
-                    <span className="text-sm text-slate-600 dark:text-brand-200">Nilai Saat Ini</span>
-                    <span className={`font-bold px-4 py-2 rounded-xl text-sm sm:text-base tabular-nums ${(academicHasGrade ?? hasGrade) ? 'bg-brand-100 dark:bg-brand-500/30 text-brand-700 dark:text-white border border-brand-200 dark:border-brand-500/30' : 'bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-white/50 border border-slate-200 dark:border-white/5'}`}>
-                        {academicDisplayText ?? (hasGrade ? String(gradeRecord?.score) : 'Belum ada')}
-                    </span>
+                <div className="flex flex-col gap-2 mt-3 pt-3 border-t border-slate-200 dark:border-white/10">
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Nilai Saat Ini</span>
+                    {academicEntries && academicEntries.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {academicEntries.map(entry => {
+                                const isBelowKkm = entry.score < kkm;
+                                const isAboveCap = entry.score > katrolMax;
+                                const pillStyle = isBelowKkm
+                                    ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
+                                    : isAboveCap
+                                        ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30'
+                                        : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30';
+                                return (
+                                    <span
+                                        key={entry.name}
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold tabular-nums border ${pillStyle}`}
+                                    >
+                                        <span className="opacity-75 font-semibold">{entry.name}:</span>
+                                        <span>{entry.score}</span>
+                                    </span>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
+                            {academicDisplayText ?? (hasGrade ? String(gradeRecord?.score) : 'Belum ada nilai')}
+                        </span>
+                    )}
                 </div>
             ) : (
                 <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-200 dark:border-white/10">
