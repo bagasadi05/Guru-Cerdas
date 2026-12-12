@@ -66,17 +66,23 @@ describe('api/_auth — authenticateRequest', () => {
   });
 
   it('successfully validates token with Supabase auth endpoint', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ id: 'user-uuid-123', email: 'teacher@school.id' }),
-    } as Response);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'user-uuid-123', email: 'teacher@school.id' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [{ role: 'teacher', is_approved: true }],
+      } as Response);
 
     const req = createMockReq({ authorization: 'Bearer valid-jwt-token' });
     const result = await authenticateRequest(req);
 
     expect(result.authorized).toBe(true);
     expect(result.userId).toBe('user-uuid-123');
-    expect(fetchSpy).toHaveBeenCalledWith(
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      1,
       'https://test-project.supabase.co/auth/v1/user',
       expect.objectContaining({
         headers: {
@@ -85,6 +91,35 @@ describe('api/_auth — authenticateRequest', () => {
         },
       })
     );
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      2,
+      'https://test-project.supabase.co/rest/v1/user_roles?select=role%2Cis_approved&user_id=eq.user-uuid-123&is_approved=eq.true&deleted_at=is.null&limit=1',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer valid-jwt-token',
+          apikey: 'test-anon-key',
+        }),
+      })
+    );
+  });
+
+  it('rejects authenticated users pending admin approval with 403', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'pending-user-1', email: 'new@school.id' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [],
+      } as Response);
+
+    const req = createMockReq({ authorization: 'Bearer pending-jwt-token' });
+    const result = await authenticateRequest(req);
+
+    expect(result.authorized).toBe(false);
+    expect(result.statusCode).toBe(403);
+    expect(result.error).toContain('pending admin approval');
   });
 
   it('rejects invalid or expired session tokens', async () => {
@@ -121,6 +156,10 @@ describe('api/_auth — authenticateAdminRequest', () => {
       } as Response)
       .mockResolvedValueOnce({
         ok: true,
+        json: async () => [{ role: 'teacher', is_approved: true }],
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
         json: async () => false,
       } as Response);
 
@@ -139,6 +178,10 @@ describe('api/_auth — authenticateAdminRequest', () => {
       } as Response)
       .mockResolvedValueOnce({
         ok: true,
+        json: async () => [{ role: 'admin', is_approved: true }],
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
         json: async () => true,
       } as Response);
 
@@ -148,7 +191,7 @@ describe('api/_auth — authenticateAdminRequest', () => {
     expect(result.authorized).toBe(true);
     expect(result.userId).toBe('admin-123');
     expect(fetchSpy).toHaveBeenNthCalledWith(
-      2,
+      3,
       'https://test-project.supabase.co/rest/v1/rpc/is_admin_user',
       expect.objectContaining({
         method: 'POST',

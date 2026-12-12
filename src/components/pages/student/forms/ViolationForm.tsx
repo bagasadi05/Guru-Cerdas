@@ -11,6 +11,17 @@ import { violationList, ViolationItem, type BintangAspect } from '../../../../se
 import { SEVERITY_LEVELS, SeverityLevel } from '../violationMeta';
 import { AlertTriangle, Camera, Upload, Search, ChevronDown, Check, X } from 'lucide-react';
 import { schoolDate } from '../../../../utils/reminderDates';
+import { useToast } from '../../../../hooks/useToast';
+import { validateFile, SIZE_LIMITS } from '../../../../utils/fileValidation';
+
+const ALLOWED_VIOLATION_EVIDENCE_TYPES = [
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'application/pdf',
+] as const;
+
+const MAX_VIOLATION_EVIDENCE_SIZE = SIZE_LIMITS.image; // 5MB
 
 interface ViolationFormProps {
     defaultValues: ViolationRow | null;
@@ -28,9 +39,12 @@ const ASPECT_FILTERS: Array<{ value: 'SEMUA' | BintangAspect; label: string }> =
 ];
 
 export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onSubmit, onClose, isPending, conflictFields = [] }) => {
+    const toast = useToast();
     const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
     const [evidencePreview, setEvidencePreview] = useState<string | null>(defaultValues?.evidence_url || null);
+    const [evidenceError, setEvidenceError] = useState<string | null>(null);
     const [removeEvidence, setRemoveEvidence] = useState(false);
+    const evidenceInputRef = useRef<HTMLInputElement>(null);
     const defaultSeverity = defaultValues?.severity;
     const normalizedSeverity =
         defaultSeverity === 'ringan' || defaultSeverity === 'sedang' || defaultSeverity === 'berat'
@@ -178,21 +192,43 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
         return violation?.points || null;
     }, [selectedDescription]);
 
-    const handleEvidenceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleEvidenceChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (file) {
-            setEvidenceFile(file);
-            setRemoveEvidence(false);
-            if (file.type.startsWith('image/')) {
-                setEvidencePreview(URL.createObjectURL(file));
-            } else {
-                setEvidencePreview(null);
-            }
+        e.target.value = '';
+        if (evidenceInputRef.current) {
+            evidenceInputRef.current.value = '';
+        }
+        if (!file) return;
+
+        const validation = await validateFile(file, {
+            allowedTypes: ALLOWED_VIOLATION_EVIDENCE_TYPES,
+            maxSize: MAX_VIOLATION_EVIDENCE_SIZE,
+            checkSignature: true,
+        });
+
+        if (!validation.valid) {
+            const message = validation.errors[0] || 'File bukti tidak valid. Gunakan gambar (JPG, PNG, WebP) atau PDF maksimal 5MB.';
+            setEvidenceError(message);
+            toast.error(message);
+            return;
+        }
+
+        setEvidenceError(null);
+        if (evidencePreview && !defaultValues?.evidence_url) {
+            URL.revokeObjectURL(evidencePreview);
+        }
+        setEvidenceFile(file);
+        setRemoveEvidence(false);
+        if (file.type.startsWith('image/')) {
+            setEvidencePreview(URL.createObjectURL(file));
+        } else {
+            setEvidencePreview(null);
         }
     };
 
-    const handleRemoveEvidence = () => {
+    const clearEvidenceState = () => {
         setEvidenceFile(null);
+        setEvidenceError(null);
         if (evidencePreview && !defaultValues?.evidence_url) {
             URL.revokeObjectURL(evidencePreview);
         }
@@ -202,7 +238,29 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
         }
     };
 
-    const handleFormSubmit: SubmitHandler<ViolationFormValues> = (data) => {
+    const handleRemoveEvidence = () => {
+        clearEvidenceState();
+        if (evidenceInputRef.current) {
+            evidenceInputRef.current.value = '';
+        }
+    };
+
+    const handleFormSubmit: SubmitHandler<ViolationFormValues> = async (data) => {
+        if (evidenceFile) {
+            const validation = await validateFile(evidenceFile, {
+                allowedTypes: ALLOWED_VIOLATION_EVIDENCE_TYPES,
+                maxSize: MAX_VIOLATION_EVIDENCE_SIZE,
+                checkSignature: true,
+            });
+            if (!validation.valid) {
+                const message = validation.errors[0] || 'File bukti tidak valid. Gunakan gambar (JPG, PNG, WebP) atau PDF maksimal 5MB.';
+                clearEvidenceState();
+                setEvidenceError(message);
+                toast.error(message);
+                return;
+            }
+        }
+
         onSubmit({
             ...data,
             evidence_file: evidenceFile || undefined,
@@ -510,13 +568,14 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
                     <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-lg cursor-pointer hover:border-brand-500 dark:hover:border-brand-500 transition-colors">
                         <div className="flex flex-col items-center justify-center pt-5 pb-6">
                             <Upload className="w-8 h-8 mb-2 text-gray-400" />
-                            <p className="text-sm text-gray-500 dark:text-gray-400">Klik untuk upload bukti foto</p>
-                            <p className="text-xs text-gray-400">PNG, JPG (maks. 5MB)</p>
+                            <p className="text-sm text-gray-500 dark:text-gray-400">Klik untuk upload bukti foto atau dokumen</p>
+                            <p className="text-xs text-gray-400">JPG, PNG, WebP, atau PDF (maks. 5MB)</p>
                         </div>
                         <input
+                            ref={evidenceInputRef}
                             type="file"
                             className="hidden"
-                            accept="image/*"
+                            accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
                             onChange={handleEvidenceChange}
                         />
                     </label>
@@ -544,6 +603,9 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
                             <X className="w-4 h-4" />
                         </button>
                     </div>
+                )}
+                {evidenceError && (
+                    <p className="text-xs text-rose-500 mt-1" role="alert">{evidenceError}</p>
                 )}
             </div>
 

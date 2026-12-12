@@ -69,7 +69,10 @@ Deno.serve(async (req) => {
   // 1. JWT verification
   const authHeader = req.headers.get('Authorization');
   if (!authHeader) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: corsHeaders });
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   }
 
   const userClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -78,28 +81,33 @@ Deno.serve(async (req) => {
   
   const { data: { user }, error: authError } = await userClient.auth.getUser();
   if (authError || !user) {
-    return new Response(JSON.stringify({ error: 'Invalid token' }), { status: 401, headers: corsHeaders });
-  }
-
-  // Hanya guru/admin yang boleh memicu worker — mencegah role authenticated
-  // (siswa/orang tua) memakai kuota Gemini via endpoint ini.
-  const { data: roleData, error: roleError } = await userClient
-    .from('user_roles')
-    .select('role')
-    .eq('user_id', user.id)
-    .in('role', ['admin', 'kepala_sekolah', 'teacher'])
-    .maybeSingle();
-
-  if (roleError || !roleData) {
-    return new Response(
-      JSON.stringify({ error: 'Forbidden: hanya guru/admin yang dapat memicu worker' }),
-      { status: 403, headers: corsHeaders }
-    );
+    return new Response(JSON.stringify({ error: 'Invalid token' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   }
 
   const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  // Hanya guru/admin yang sudah disetujui (is_approved = true, deleted_at IS NULL)
+  // yang boleh memicu worker — mencegah akun pending atau role non-staf memakai kuota AI.
+  const { data: roleData, error: roleError } = await supabaseAdmin
+    .from('user_roles')
+    .select('role, is_approved')
+    .eq('user_id', user.id)
+    .eq('is_approved', true)
+    .is('deleted_at', null)
+    .in('role', ['admin', 'kepala_sekolah', 'kepala_madrasah', 'teacher'])
+    .maybeSingle();
+
+  if (roleError || !roleData) {
+    return new Response(
+      JSON.stringify({ error: 'Forbidden: akun belum disetujui admin atau bukan guru/admin' }),
+      { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
 
   // Release stale jobs before starting
   await supabaseAdmin.rpc('release_stale_modul_ajar_ai_jobs', { p_lease_duration_seconds: 120 });

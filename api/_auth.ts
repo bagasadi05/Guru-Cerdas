@@ -10,8 +10,8 @@ export interface AuthResult {
 const AUTH_TIMEOUT_MS = 5_000;
 
 /**
- * Verifies Supabase Auth JWT token from Authorization header (Bearer <token>).
- * Communicates with Supabase Auth API /auth/v1/user to validate user identity.
+ * Verifies Supabase Auth JWT token from Authorization header (Bearer <token>)
+ * and checks that the user has an approved, non-deleted row in user_roles.
  * In local development (NODE_ENV or VERCEL_ENV = development) a missing token
  * is allowed only when the caller opts in with `allowDevWithoutAuth: true`.
  */
@@ -71,6 +71,44 @@ export async function authenticateRequest(
     }
 
     const user = (await res.json()) as { id?: string };
+    if (!user.id) {
+      return { authorized: false, statusCode: 401, error: 'Unauthorized: Missing user identity' };
+    }
+
+    const roleParams = new URLSearchParams({
+      select: 'role,is_approved',
+      user_id: `eq.${user.id}`,
+      is_approved: 'eq.true',
+      deleted_at: 'is.null',
+      limit: '1',
+    });
+
+    const roleRes = await fetch(`${supabaseUrl}/rest/v1/user_roles?${roleParams.toString()}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: supabaseAnonKey,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+    });
+
+    if (!roleRes.ok) {
+      return {
+        authorized: false,
+        statusCode: 403,
+        error: 'Forbidden: Account approval status could not be verified',
+      };
+    }
+
+    const roles = (await roleRes.json()) as Array<{ role?: string; is_approved?: boolean }>;
+    if (!Array.isArray(roles) || roles.length === 0 || roles[0]?.is_approved !== true) {
+      return {
+        authorized: false,
+        statusCode: 403,
+        error: 'Forbidden: Account pending admin approval',
+      };
+    }
+
     return { authorized: true, userId: user.id };
   } catch (err: unknown) {
     console.error('Authentication service error:', err);
@@ -83,7 +121,7 @@ export async function authenticateRequest(
 }
 
 /**
- * Verifies that the request carries a valid Supabase Auth JWT belonging to an admin user.
+ * Verifies that the request carries a valid Supabase Auth JWT belonging to an approved admin user.
  * Never skips authentication in development so admin-only endpoints stay consistent with Edge Functions.
  */
 export async function authenticateAdminRequest(req: IncomingMessage): Promise<AuthResult> {

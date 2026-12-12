@@ -18,6 +18,8 @@ const allowedFolders = [
   "teacher_avatars",
 ] as const;
 
+const ADMIN_ROLES = ["admin", "kepala_sekolah", "kepala_madrasah"];
+
 const uploadRules = {
   teaching_journals: {
     maxBytes: 5 * 1024 * 1024,
@@ -52,6 +54,37 @@ type R2StorageFolder = keyof typeof uploadRules;
 
 const isR2StorageFolder = (value: string): value is R2StorageFolder =>
   allowedFolders.includes(value as R2StorageFolder);
+
+function validateTargetKey(key: unknown): { valid: true; folder: R2StorageFolder; key: string } | { valid: false } {
+  if (typeof key !== "string" || key.length === 0) {
+    return { valid: false };
+  }
+  if (key.startsWith("/") || key.includes("..") || key.includes("\\") || key.includes("\0")) {
+    return { valid: false };
+  }
+
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(key);
+  } catch {
+    return { valid: false };
+  }
+  if (decoded.startsWith("/") || decoded.includes("..") || decoded.includes("\\") || decoded.includes("\0")) {
+    return { valid: false };
+  }
+
+  const segments = key.split("/");
+  if (segments.length < 2 || segments.some((seg) => seg === "" || seg === "." || seg === "..")) {
+    return { valid: false };
+  }
+
+  const folder = segments[0];
+  if (!isR2StorageFolder(folder)) {
+    return { valid: false };
+  }
+
+  return { valid: true, folder, key };
+}
 
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -95,6 +128,21 @@ Deno.serve(async (req) => {
       console.error("getUser failed for token:", token.substring(0, 15) + "...", "Error:", userError);
       return jsonResponse({ error: "Unauthorized user session" }, 401);
     }
+
+    // Verify user is approved and not soft-deleted
+    const { data: roleData, error: roleError } = await supabase
+      .from("user_roles")
+      .select("role, is_approved")
+      .eq("user_id", user.id)
+      .eq("is_approved", true)
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (roleError || !roleData) {
+      return jsonResponse({ error: "Forbidden: Account is not approved" }, 403);
+    }
+
+    const isAdmin = ADMIN_ROLES.includes(roleData.role);
 
     // 2. Load R2 configuration
     const accountId = Deno.env.get("R2_ACCOUNT_ID");
@@ -165,9 +213,11 @@ Deno.serve(async (req) => {
         return jsonResponse({ error: `File size must be between 1 byte and ${rule.maxBytes} bytes.` }, 400);
       }
 
-      // Generate unique file key path
-      const cleanFilename = uploadFile.name.replace(/[^a-zA-Z0-9.-]/g, "_");
-      const key = `${folder}/${crypto.randomUUID()}-${cleanFilename}`;
+      // Generate unique user-scoped file key path so ownership can be verified on delete
+      const cleanFilename = uploadFile.name
+        .replace(/[^a-zA-Z0-9.-]/g, "_")
+        .replace(/\.{2,}/g, "_");
+      const key = `${folder}/${user.id}/${crypto.randomUUID()}-${cleanFilename}`;
       // The AWS SDK's stream adapters are not consistent across Edge Runtime
       // versions. Files are capped at 5 MB, so a Uint8Array is reliable and
       // keeps the upload entirely server-side.
@@ -197,10 +247,10 @@ Deno.serve(async (req) => {
     }
 
     if (action === "delete") {
-      const { key, publicUrl } = body;
-      let targetKey = key;
+      const { key, publicUrl } = body as { key?: unknown; publicUrl?: unknown };
+      let targetKey: unknown = key;
 
-      if (!targetKey && publicUrl) {
+      if (!targetKey && typeof publicUrl === "string" && publicUrl.length > 0) {
         // Extract key from publicUrl
         try {
           const cleanBase = publicUrlBase.endsWith("/") ? publicUrlBase : `${publicUrlBase}/`;
@@ -228,16 +278,34 @@ Deno.serve(async (req) => {
         return jsonResponse({ error: "Missing required parameter 'key' or 'publicUrl' to delete file." }, 400);
       }
 
+      const validated = validateTargetKey(targetKey);
+      if (!validated.valid) {
+        return jsonResponse(
+          { error: "Forbidden: Invalid or disallowed storage key." },
+          403
+        );
+      }
+
+      // Enforce object ownership: users may only delete objects under their own
+      // user.id prefix; admins may delete any object within allowedFolders.
+      const isOwnedByUser = validated.key.startsWith(`${validated.folder}/${user.id}/`);
+      if (!isOwnedByUser && !isAdmin) {
+        return jsonResponse(
+          { error: "Forbidden: You do not have permission to delete this file." },
+          403
+        );
+      }
+
       // Send delete command to R2
       const command = new DeleteObjectCommand({
         Bucket: bucketName,
-        Key: targetKey,
+        Key: validated.key,
       });
       await s3.send(command);
 
       return jsonResponse({
         success: true,
-        message: `Successfully deleted object: ${targetKey}`,
+        message: `Successfully deleted object: ${validated.key}`,
       });
     }
 

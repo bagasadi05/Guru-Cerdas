@@ -8,6 +8,16 @@ import { writeAuditLog } from '../../../../services/auditTrail';
 import { queryKeys } from '../../../../lib/queryKeys';
 import { dedupeAcademicRecords, buildQuizPointDailyKey } from '../../../../utils/academicRecordUtils';
 import { normalizeStudentName } from '../../../../utils/textSanitizer';
+import { validateFile, SIZE_LIMITS } from '../../../../utils/fileValidation';
+
+const ALLOWED_COMMUNICATION_ATTACHMENT_TYPES = [
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'application/pdf',
+] as const;
+
+const MAX_COMMUNICATION_ATTACHMENT_SIZE = SIZE_LIMITS.document; // 10MB
 
 const DUPLICATE_GUARD_WINDOW_MINUTES = 10;
 
@@ -479,14 +489,31 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
             // Upload attachment if provided
             if (params.attachment) {
                 const file = params.attachment.file;
-                const fileExt = file.name.split('.').pop();
+                const validation = await validateFile(file, {
+                    allowedTypes: ALLOWED_COMMUNICATION_ATTACHMENT_TYPES,
+                    maxSize: MAX_COMMUNICATION_ATTACHMENT_SIZE,
+                    checkSignature: true,
+                });
+                if (!validation.valid) {
+                    throw new Error(
+                        validation.errors[0] ||
+                        'File lampiran tidak valid. Hanya gambar (JPG, PNG, WebP) atau PDF maksimal 10MB yang diizinkan.'
+                    );
+                }
+
+                const rawExt = validation.metadata?.extension || file.name.split('.').pop()?.toLowerCase() || '';
+                const fileExt = rawExt.replace(/[^a-z0-9]/g, '');
+                if (!fileExt) {
+                    throw new Error('Ekstensi file lampiran tidak valid.');
+                }
                 const fileName = `${studentId}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
 
                 const { error: uploadError } = await supabase.storage
                     .from('communication_attachments')
                     .upload(fileName, file, {
                         cacheControl: '3600',
-                        upsert: false
+                        upsert: false,
+                        contentType: file.type,
                     });
 
                 if (uploadError) {

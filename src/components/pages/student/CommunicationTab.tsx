@@ -6,6 +6,17 @@ import { MessageSquareIcon, UsersIcon, CheckCircleIcon, PencilIcon, TrashIcon, S
 import { CommunicationRow } from './types';
 import { MESSAGE_TEMPLATES, TEMPLATE_CATEGORIES, MessageTemplate, applyTemplate } from '../../../data/messageTemplates';
 import { StudentCommunicationSignal } from './studentDetailHelpers';
+import { useToast } from '../../../hooks/useToast';
+import { validateFile, SIZE_LIMITS } from '../../../utils/fileValidation';
+
+const ALLOWED_COMMUNICATION_ATTACHMENT_TYPES = [
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'application/pdf',
+] as const;
+
+const MAX_COMMUNICATION_ATTACHMENT_SIZE = SIZE_LIMITS.document; // 10MB
 
 // Paperclip Icon (not in Icons.tsx)
 const PaperclipIcon = ({ className }: { className?: string }) => (
@@ -59,8 +70,10 @@ export const CommunicationTab: React.FC<CommunicationTabProps> = ({
     const [filter, setFilter] = useState<FilterType>('all');
     const [showTemplates, setShowTemplates] = useState(false);
     const [selectedCategory, setSelectedCategory] = useState<MessageTemplate['category'] | 'all'>('all');
+    const toast = useToast();
     const [showSearch, setShowSearch] = useState(false);
     const [attachment, setAttachment] = useState<AttachmentData | null>(null);
+    const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const prevLengthRef = useRef(communications.length);
@@ -123,25 +136,54 @@ export const CommunicationTab: React.FC<CommunicationTabProps> = ({
         };
     }, [attachment?.preview]);
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (newMessage.trim() || attachment) {
-            onSendMessage(newMessage, attachment ? { file: attachment.file, type: attachment.type } : undefined);
-            setNewMessage('');
-            setAttachment(null);
+        if (!newMessage.trim() && !attachment) return;
+
+        if (attachment) {
+            const validation = await validateFile(attachment.file, {
+                allowedTypes: ALLOWED_COMMUNICATION_ATTACHMENT_TYPES,
+                maxSize: MAX_COMMUNICATION_ATTACHMENT_SIZE,
+                checkSignature: true,
+            });
+            if (!validation.valid) {
+                const message = validation.errors[0] || 'Lampiran tidak valid. Gunakan gambar (JPG, PNG, WebP) atau PDF maksimal 10MB.';
+                handleRemoveAttachment();
+                setAttachmentError(message);
+                toast.error(message);
+                return;
+            }
         }
+
+        onSendMessage(newMessage, attachment ? { file: attachment.file, type: attachment.type } : undefined);
+        setNewMessage('');
+        setAttachment(null);
+        setAttachmentError(null);
     };
 
-    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
+        // Reset input so re-selecting the same file triggers onChange
+        e.target.value = '';
+        if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+        }
         if (!file) return;
 
-        // Check file size (max 10MB)
-        if (file.size > 10 * 1024 * 1024) {
-            alert('Ukuran file maksimal 10MB');
+        const validation = await validateFile(file, {
+            allowedTypes: ALLOWED_COMMUNICATION_ATTACHMENT_TYPES,
+            maxSize: MAX_COMMUNICATION_ATTACHMENT_SIZE,
+            checkSignature: true,
+        });
+
+        if (!validation.valid) {
+            const message = validation.errors[0] || 'File tidak valid. Gunakan gambar (JPG, PNG, WebP) atau PDF maksimal 10MB.';
+            setAttachmentError(message);
+            toast.error(message);
             return;
         }
 
+        setAttachmentError(null);
         const isImage = file.type.startsWith('image/');
         const preview = isImage ? URL.createObjectURL(file) : '';
 
@@ -150,11 +192,6 @@ export const CommunicationTab: React.FC<CommunicationTabProps> = ({
             preview,
             type: isImage ? 'image' : 'document'
         });
-
-        // Reset input
-        if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-        }
     };
 
     const handleRemoveAttachment = () => {
@@ -162,6 +199,7 @@ export const CommunicationTab: React.FC<CommunicationTabProps> = ({
             URL.revokeObjectURL(attachment.preview);
         }
         setAttachment(null);
+        setAttachmentError(null);
     };
 
     const handleSelectTemplate = (template: MessageTemplate) => {
@@ -477,11 +515,17 @@ export const CommunicationTab: React.FC<CommunicationTabProps> = ({
                         </div>
                     )}
 
+                    {attachmentError && (
+                        <p className="text-xs text-rose-600 dark:text-rose-400" role="alert">
+                            {attachmentError}
+                        </p>
+                    )}
+
                     {/* Hidden File Input */}
                     <input
                         ref={fileInputRef}
                         type="file"
-                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                        accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
                         onChange={handleFileSelect}
                         className="hidden"
                     />
