@@ -128,7 +128,8 @@ export function useMassInputExport({
                     const behaviorSummary = data.violations.length > 0
                         ? `${data.violations.length} pelanggaran dengan total ${data.violations.reduce((sum, v) => sum + v.points, 0)} poin.`
                         : 'Perilaku baik, tidak ada pelanggaran.';
-                    const attendanceSummary = `Sakit: ${data.attendanceRecords.filter(r => r.status === 'Sakit').length}, Izin: ${data.attendanceRecords.filter(r => r.status === 'Izin').length}, Alpha: ${data.attendanceRecords.filter(r => r.status === 'Alpha').length}.`;
+                    const effectiveStatus = (r: { status: string; official_status?: string | null }) => (r as { status: string; official_status?: string | null }).official_status ?? r.status;
+                    const attendanceSummary = `Sakit: ${data.attendanceRecords.filter(r => effectiveStatus(r) === 'Sakit').length}, Izin: ${data.attendanceRecords.filter(r => effectiveStatus(r) === 'Izin').length}, Alpha: ${data.attendanceRecords.filter(r => effectiveStatus(r) === 'Alpha').length}.`;
                     return { studentId: data.student.id, studentName: data.student.name, academicSummary, behaviorSummary, attendanceSummary };
                 });
                 const systemInstruction = `Anda adalah wali kelas yang menulis catatan rapor SINGKAT. ATURAN KETAT:

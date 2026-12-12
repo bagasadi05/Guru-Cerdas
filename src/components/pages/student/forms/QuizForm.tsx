@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { quizRules, QuizFormValues } from '../schemas';
 import { validationResolver } from '../../../../utils/formValidation';
+import { schoolDate } from '../../../../utils/reminderDates';
 import { Button } from '../../../ui/Button';
 import { Input } from '../../../ui/Input';
 import { QuizPointRow } from '../types';
@@ -69,7 +70,7 @@ export const QuizForm: React.FC<QuizFormProps> = ({ defaultValues, onSubmit, onC
     const { register, handleSubmit, control, setValue, formState: { errors } } = useForm<QuizFormValues>({
         resolver: validationResolver<QuizFormValues>(quizRules),
         defaultValues: {
-            quiz_date: defaultValues?.quiz_date || new Date().toISOString().slice(0, 10),
+            quiz_date: defaultValues?.quiz_date || schoolDate(),
             subject: defaultValues?.subject || '',
             quiz_name: defaultValues?.quiz_name || '',
             category: defaultValues?.category || null,

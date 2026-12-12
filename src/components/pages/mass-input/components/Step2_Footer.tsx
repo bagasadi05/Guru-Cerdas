@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Button } from '../../../ui/Button';
 import { XCircleIcon, DownloadIcon, BarChartIcon, SparklesIcon } from '../../../Icons';
 import { InputMode, ViolationRow } from '../types';
@@ -6,9 +6,10 @@ import { exportGradesToExcel } from '../../../../utils/gradeExporter';
 import { sanitizeFilename } from '../../../../services/securityEnhanced';
 import { DropdownMenu, DropdownTrigger, DropdownContent, DropdownItem } from '../../../ui/DropdownMenu';
 import { FileTextIcon, FileSpreadsheetIcon } from 'lucide-react';
-import { exportViolationsToPDF, exportViolationsToExcel } from '../../../../services/violationExport';
+import { exportViolationsToPDF, exportBulkViolationsToExcel } from '../../../../services/violationExport';
 import { useAuth } from '../../../../hooks/useAuth';
 import { useToast } from '../../../../hooks/useToast';
+import { useSemester } from '../../../../contexts/SemesterContext';
 
 interface Step2_FooterProps {
     summaryText: string;
@@ -31,16 +32,25 @@ interface Step2_FooterProps {
     onGoToAcademicPrint?: () => void;
     onPrintGrades?: () => void;
     onDeleteSelected?: () => void;
+    isSelectedSemesterLocked?: boolean;
 }
 
 export const Step2_Footer: React.FC<Step2_FooterProps> = ({
     summaryText, mode, selectedStudentIds, gradedCount, onClearRequest,
     isExporting, exportProgress,
     scores, students, subjectGradeInfo, className, kkm, existingViolations, onShowChart,
-    onShowAdjustment, onGoToAcademicPrint, onPrintGrades, onDeleteSelected
+    onShowAdjustment, onGoToAcademicPrint, onPrintGrades, onDeleteSelected, isSelectedSemesterLocked = false
 }) => {
     const { user } = useAuth();
     const toast = useToast();
+    const { activeSemester } = useSemester();
+    const activeSemesterId = activeSemester?.id;
+
+    const semesterViolations = useMemo<ViolationRow[]>(() => {
+        const list = (existingViolations || []) as ViolationRow[];
+        if (!activeSemesterId) return list;
+        return list.filter(v => v.semester_id === activeSemesterId);
+    }, [existingViolations, activeSemesterId]);
 
     const handleExportExcel = async () => {
         if (!scores || !students) return;
@@ -67,22 +77,43 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
     };
 
     const handleViolationExport = async (type: 'pdf' | 'excel') => {
-        if (!existingViolations || !students) return;
+        if (!students || semesterViolations.length === 0) {
+            toast.warning('Tidak ada data pelanggaran pada semester aktif untuk diekspor.');
+            return;
+        }
 
-        const options = {
-            studentName: 'Semua Siswa',
-            className: className || 'Kelas',
-            schoolName: user?.school_name || 'Sekolah',
-            violations: existingViolations as ViolationRow[],
-            teacherName: user?.name
-        };
+        const resolvedClassName = className || 'Kelas';
+        const resolvedSchoolName = user?.school_name || 'Sekolah';
 
-        if (type === 'pdf') {
-            await exportViolationsToPDF(options);
-            toast.success('Mengunduh Laporan Pelanggaran (PDF)...');
-        } else {
-            await exportViolationsToExcel(options);
-            toast.success('Mengunduh Laporan Pelanggaran (Excel)...');
+        try {
+            if (type === 'pdf') {
+                const studentNameById = Object.fromEntries(
+                    students.map(s => [s.id, s.name])
+                );
+                await exportViolationsToPDF({
+                    studentName: 'Semua Siswa',
+                    className: resolvedClassName,
+                    schoolName: resolvedSchoolName,
+                    violations: semesterViolations,
+                    teacherName: user?.name,
+                    studentNameById,
+                });
+                toast.success('Mengunduh Laporan Pelanggaran (PDF)...');
+            } else {
+                await exportBulkViolationsToExcel({
+                    className: resolvedClassName,
+                    schoolName: resolvedSchoolName,
+                    violations: semesterViolations,
+                    students: students.map(s => ({
+                        id: s.id,
+                        name: s.name,
+                    })),
+                    teacherName: user?.name,
+                });
+                toast.success('Mengunduh Laporan Pelanggaran (Excel)...');
+            }
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Gagal export laporan pelanggaran.');
         }
     };
 
@@ -133,18 +164,18 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
                     )}
 
                     {/* Violation Export Button */}
-                    {mode === 'violation' && existingViolations && existingViolations.length > 0 && (
+                    {mode === 'violation' && semesterViolations.length > 0 && (
                         <DropdownMenu>
                             <DropdownTrigger className="relative inline-flex items-center gap-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 transition-all duration-200 text-sm px-3.5 py-2.5 min-h-[44px] rounded-xl font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
                                 <DownloadIcon className="w-4 h-4" />
                                 <span>Export Data</span>
                                 <span className="ml-0.5 flex items-center justify-center min-w-[20px] h-5 px-1.5 text-xxs font-bold rounded-full bg-amber-500 text-white shadow-sm">
-                                    {existingViolations.length}
+                                    {semesterViolations.length}
                                 </span>
                             </DropdownTrigger>
                             <DropdownContent className="min-w-[180px]">
                                 <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-700">
-                                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Export {existingViolations.length} pelanggaran</p>
+                                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Export {semesterViolations.length} pelanggaran</p>
                                 </div>
                                 <DropdownItem
                                     onClick={() => handleViolationExport('pdf')}
@@ -206,7 +237,9 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
                     {mode === 'subject_grade' && selectedStudentIds.size > 0 && onDeleteSelected && (
                         <Button
                             onClick={onDeleteSelected}
-                            className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl font-bold tracking-wide text-white bg-rose-600 hover:bg-rose-700 shadow-sm flex items-center justify-center gap-2 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                            disabled={isSelectedSemesterLocked}
+                            title={isSelectedSemesterLocked ? 'Semester ini sudah dikunci. Nilai tidak bisa dihapus.' : undefined}
+                            className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl font-bold tracking-wide text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm flex items-center justify-center gap-2 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                         >
                             <XCircleIcon className="w-4 h-4 text-white" />
                             Hapus Nilai Terpilih ({selectedStudentIds.size})

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Button } from '../../../ui/Button';
 import { CustomDropdown } from '../../../ui/CustomDropdown';
 import { DownloadIcon, FileTextIcon, FileSpreadsheetIcon, ShieldAlertIcon, SearchIcon } from '../../../Icons';
@@ -54,7 +54,19 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
     const { user } = useAuth();
     const { activeSemester } = useSemester();
     const [semesterFilter, setSemesterFilter] = useState<string>(() => activeSemester?.id || 'all');
+    const hasManualSemesterChange = useRef(false);
     const { schoolName } = useUserSettings();
+
+    useEffect(() => {
+        if (activeSemester?.id && !hasManualSemesterChange.current) {
+            setSemesterFilter(activeSemester.id);
+        }
+    }, [activeSemester?.id]);
+
+    const handleSemesterFilterChange = (value: string) => {
+        hasManualSemesterChange.current = true;
+        setSemesterFilter(value);
+    };
 
     const effectiveSemesterFilter = semesterFilter;
 
@@ -132,12 +144,13 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
         if (type === 'pdf') {
             // Export each student to a separate PDF file
             const { exportViolationsToPDF } = await import('../../../../services/violationExport');
-            
+            let exportedCount = 0;
+
             for (const student of selectedStudents) {
                 const studentViolations = filteredViolations.filter(v => v.student_id === student.id);
-                
+
                 if (studentViolations.length === 0) continue;
-                
+
                 // Type assertion: mass-input ViolationRow is compatible with student ViolationRow
                 await exportViolationsToPDF({
                     studentName: student.name,
@@ -146,12 +159,17 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
                     violations: studentViolations as any,
                     teacherName: user?.name
                 });
-                
+                exportedCount += 1;
+
                 // Small delay between downloads to prevent browser blocking
                 await new Promise(resolve => setTimeout(resolve, 300));
             }
-            
-            toast.success(`${selectedStudents.length} file PDF rapor pelanggaran berhasil diunduh!`);
+
+            if (exportedCount === 0) {
+                toast.warning('Tidak ada siswa terpilih yang memiliki data pelanggaran untuk diekspor.');
+            } else {
+                toast.success(`${exportedCount} file PDF rapor pelanggaran berhasil diunduh!`);
+            }
         } else {
             // Excel: still use bulk export as one file
             const options = {
@@ -206,7 +224,7 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
 
                             <div>
                                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Filter Semester</label>
-                                <SemesterSelector value={semesterFilter} onChange={setSemesterFilter} showIcon={true} />
+                                <SemesterSelector value={semesterFilter} onChange={handleSemesterFilterChange} showIcon={true} />
                             </div>
                         </div>
                     </div>

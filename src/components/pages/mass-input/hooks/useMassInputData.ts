@@ -6,12 +6,15 @@ import { getAssignedSubjects, TeacherClassAssignmentRow } from '../../../../serv
 import { dedupeAcademicRecords, dedupeQuizPoints } from '../../../../utils/academicRecordUtils';
 import { SUBJECTS, mergeSubjectLists } from '../../../../constants/subjects';
 import { fetchAllPages } from '../../../../utils/fetchAllPages';
+import { useSemester } from '../../../../contexts/SemesterContext';
 
 // Dulu daftar ini disalin manual di sini. Salinannya sempat melenceng dari
 // src/constants/subjects.ts dan jadi salah satu sumber beda nama mapel.
 const DEFAULT_SUBJECT_OPTIONS = SUBJECTS;
 
 const VIOLATION_COLUMNS = 'id, student_id, date, description, points, type, severity, semester_id, follow_up_status, follow_up_notes, evidence_url, parent_notified, parent_notified_at, created_at, user_id';
+const QUIZ_POINT_COLUMNS = 'id, student_id, user_id, quiz_date, quiz_name, subject, points, max_points, category, is_used, semester_id, created_at';
+const STUDENT_ID_CHUNK_SIZE = 100;
 
 // PostgREST caps a single response at the project's max_rows (1000 by
 // default). The school already has more violations than that, so an
@@ -24,6 +27,8 @@ export function fetchAllViolationPages(
 
 export const useMassInputData = (selectedClass: string, subject?: string, assessmentName?: string, mode?: string, semesterId?: string) => {
     const { user } = useAuth();
+    const { activeSemester, isLoading: isLoadingSemesters } = useSemester();
+    const effectiveQuizSemesterId = semesterId || activeSemester?.id;
 
     const { data: teacherAssignments = [] } = useQuery({
         queryKey: ['teacherClassAssignments', user?.id],
@@ -264,25 +269,57 @@ export const useMassInputData = (selectedClass: string, subject?: string, assess
     });
 
     const { data: existingQuizPoints, isLoading: isLoadingQuizPoints } = useQuery({
-        queryKey: ['existingQuizPointsForMassInput', selectedClass, semesterId],
+        queryKey: ['existingQuizPointsForMassInput', selectedClass, effectiveQuizSemesterId],
         queryFn: async (): Promise<QuizPointRow[]> => {
             if (!selectedClass || !studentsData || studentsData.length === 0) return [];
 
-            let query = supabase
-                .from('quiz_points')
-                .select('id, student_id, user_id, quiz_date, quiz_name, subject, points, max_points, category, is_used, semester_id, created_at')
-                .in('student_id', studentsData.map(s => s.id))
-                .is('deleted_at', null);
+            // Follow existingViolations pattern: paginate all rows (PostgREST caps at 1000)
+            // and avoid .in(student_id, 600+ ids) URL overflow on "Semua Kelas (Lintas Kelas)".
+            if (selectedClass === 'all') {
+                const all = await fetchAllPages<QuizPointRow>((from, to) => {
+                    let query = supabase
+                        .from('quiz_points')
+                        .select(QUIZ_POINT_COLUMNS)
+                        .is('deleted_at', null);
 
-            if (semesterId) {
-                query = query.eq('semester_id', semesterId);
+                    if (effectiveQuizSemesterId) {
+                        query = query.eq('semester_id', effectiveQuizSemesterId);
+                    }
+
+                    return query
+                        .order('quiz_date', { ascending: false })
+                        .order('id')
+                        .range(from, to);
+                });
+                const studentIds = new Set(studentsData.map(s => s.id));
+                return dedupeQuizPoints(all.filter(qp => studentIds.has(qp.student_id)));
             }
 
-            const { data, error } = await query;
-            if (error) throw error;
-            return dedupeQuizPoints((data || []) as unknown as QuizPointRow[]);
+            const classStudentIds = studentsData.map(s => s.id);
+            const rows: QuizPointRow[] = [];
+            for (let i = 0; i < classStudentIds.length; i += STUDENT_ID_CHUNK_SIZE) {
+                const chunk = classStudentIds.slice(i, i + STUDENT_ID_CHUNK_SIZE);
+                const chunkRows = await fetchAllPages<QuizPointRow>((from, to) => {
+                    let query = supabase
+                        .from('quiz_points')
+                        .select(QUIZ_POINT_COLUMNS)
+                        .in('student_id', chunk)
+                        .is('deleted_at', null);
+
+                    if (effectiveQuizSemesterId) {
+                        query = query.eq('semester_id', effectiveQuizSemesterId);
+                    }
+
+                    return query
+                        .order('quiz_date', { ascending: false })
+                        .order('id')
+                        .range(from, to);
+                });
+                rows.push(...chunkRows);
+            }
+            return dedupeQuizPoints(rows);
         },
-        enabled: (mode === 'quiz' || mode === 'attitude') && !!selectedClass && !!studentsData && studentsData.length > 0,
+        enabled: (mode === 'quiz' || mode === 'attitude') && !!selectedClass && !!studentsData && studentsData.length > 0 && (Boolean(semesterId) || !isLoadingSemesters),
     });
 
     return {

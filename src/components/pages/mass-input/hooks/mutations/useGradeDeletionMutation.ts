@@ -12,6 +12,8 @@ interface UseGradeDeletionMutationParams {
     existingGrades: AcademicRecordRow[] | undefined;
     selectedStudentIds: Set<string>;
     setScores: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+    scoreBaseline?: Record<string, string> | null;
+    setScoreBaseline?: React.Dispatch<React.SetStateAction<Record<string, string> | null>>;
     setSelectedStudentIds: React.Dispatch<React.SetStateAction<Set<string>>>;
     isScoresDirtyRef: React.MutableRefObject<boolean>;
     setIsScoresDirty?: (isDirty: boolean) => void;
@@ -25,6 +27,8 @@ export function useGradeDeletionMutation({
     existingGrades,
     selectedStudentIds,
     setScores,
+    scoreBaseline,
+    setScoreBaseline,
     setSelectedStudentIds,
     isScoresDirtyRef,
     setIsScoresDirty,
@@ -70,19 +74,33 @@ export function useGradeDeletionMutation({
                 ? `${deletedRecords.length} data nilai berhasil dihapus.`
                 : 'Nilai yang dipilih berhasil dibersihkan dari daftar input.';
         },
-        onSuccess: (message) => {
+        onSuccess: (message, variables) => {
             toast.success(message);
-            // Clear local scores for deleted students and update dirty state atomically from next scores
+            const deletedIds = new Set(variables.studentIds);
+            const nextBaseline: Record<string, string> | null = scoreBaseline
+                ? Object.fromEntries(Object.entries(scoreBaseline).filter(([id]) => !deletedIds.has(id)))
+                : null;
+            if (setScoreBaseline) {
+                setScoreBaseline(prev => {
+                    if (!prev) return prev;
+                    const updated = { ...prev };
+                    deletedIds.forEach(id => { delete updated[id]; });
+                    return updated;
+                });
+            }
+            // Clear local scores for deleted students and recompute dirty state against updated baseline
             setScores(prev => {
                 const next = { ...prev };
-                selectedStudentIds.forEach(id => {
+                deletedIds.forEach(id => {
                     delete next[id];
                 });
-                const hasRemaining = Object.values(next).some(v => typeof v === 'string' && v.trim() !== '');
+                const hasUnsavedChanges = nextBaseline
+                    ? Object.entries(next).some(([id, val]) => (val || '').trim() !== (nextBaseline[id] || '').trim())
+                    : false;
                 if (isScoresDirtyRef) {
-                    isScoresDirtyRef.current = hasRemaining;
+                    isScoresDirtyRef.current = hasUnsavedChanges;
                 }
-                setIsScoresDirty?.(hasRemaining);
+                setIsScoresDirty?.(hasUnsavedChanges);
                 return next;
             });
             queryClient.invalidateQueries({ queryKey: ['existingGrades'] });

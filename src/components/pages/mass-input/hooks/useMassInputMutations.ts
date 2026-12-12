@@ -135,6 +135,8 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
         existingGrades,
         selectedStudentIds,
         setScores,
+        scoreBaseline,
+        setScoreBaseline,
         setSelectedStudentIds,
         isScoresDirtyRef,
         setIsScoresDirty,

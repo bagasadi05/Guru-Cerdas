@@ -14,6 +14,7 @@ interface ViolationExportOptions {
     schoolName: string;
     violations: ViolationRow[];
     teacherName?: string;
+    studentNameById?: Record<string, string>;
 }
 
 const formatExportDate = () =>
@@ -65,7 +66,8 @@ const addSignatureBlocks = (
  * Export Violations to a Formal PDF Report
  */
 export const exportViolationsToPDF = async (options: ViolationExportOptions) => {
-    const { studentName, className, schoolName, violations, teacherName } = options;
+    const { studentName, className, schoolName, violations, teacherName, studentNameById } = options;
+    const includeStudentColumn = Boolean(studentNameById);
     const totalPoints = getTotalViolationPoints(violations);
     const totalViolations = violations.length;
 
@@ -126,20 +128,66 @@ export const exportViolationsToPDF = async (options: ViolationExportOptions) => 
     const tableStartY = y + 10;
 
     // -- Table with improved styling --
-    const tableBody = violations.map((v, index) => [
-        index + 1,
-        new Date(v.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }),
-        v.description,
-        v.points,
-        v.severity ? (v.severity.charAt(0).toUpperCase() + v.severity.slice(1)) : '-',
-        v.follow_up_status === 'resolved' ? 'Selesai' :
-            v.follow_up_status === 'in_progress' ? 'Proses' : 'Belum',
-        v.context_notes || '-'
-    ]);
+    const tableBody = violations.map((v, index) => {
+        const formattedDate = new Date(v.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        const severity = v.severity ? (v.severity.charAt(0).toUpperCase() + v.severity.slice(1)) : '-';
+        const status = v.follow_up_status === 'resolved' ? 'Selesai' :
+            v.follow_up_status === 'in_progress' ? 'Proses' : 'Belum';
+        const notes = v.context_notes || '-';
+
+        if (includeStudentColumn) {
+            const resolvedStudentName = studentNameById?.[v.student_id] || v.students?.name || '-';
+            return [
+                index + 1,
+                resolvedStudentName,
+                formattedDate,
+                v.description,
+                v.points,
+                severity,
+                status,
+                notes
+            ];
+        }
+
+        return [
+            index + 1,
+            formattedDate,
+            v.description,
+            v.points,
+            severity,
+            status,
+            notes
+        ];
+    });
+
+    const tableHead = includeStudentColumn
+        ? [['No', 'Nama Siswa', 'Tanggal', 'Pelanggaran', 'Poin', 'Kategori', 'Status', 'Keterangan']]
+        : [['No', 'Tanggal', 'Pelanggaran', 'Poin', 'Kategori', 'Status', 'Keterangan']];
+
+    const columnStyles: Record<string, { cellWidth: number | 'auto'; halign: 'left' | 'center' | 'right' }> = includeStudentColumn
+        ? {
+            0: { cellWidth: 9, halign: 'center' as const },   // No
+            1: { cellWidth: 30, halign: 'left' as const },    // Nama Siswa
+            2: { cellWidth: 21, halign: 'center' as const },  // Tanggal
+            3: { cellWidth: 'auto' as const, halign: 'left' as const }, // Pelanggaran
+            4: { cellWidth: 12, halign: 'center' as const },  // Poin
+            5: { cellWidth: 18, halign: 'center' as const },  // Kategori
+            6: { cellWidth: 16, halign: 'center' as const },  // Status
+            7: { cellWidth: 'auto' as const, halign: 'left' as const }, // Keterangan
+        }
+        : {
+            0: { cellWidth: 10, halign: 'center' as const }, // No
+            1: { cellWidth: 24, halign: 'center' as const }, // Tanggal
+            2: { cellWidth: 'auto' as const, halign: 'left' as const }, // Desc
+            3: { cellWidth: 13, halign: 'center' as const }, // Poin
+            4: { cellWidth: 20, halign: 'center' as const }, // Category
+            5: { cellWidth: 18, halign: 'center' as const }, // Status
+            6: { cellWidth: 'auto' as const, halign: 'left' as const }, // Keterangan
+        };
 
     autoTable(doc, {
         startY: tableStartY,
-        head: [['No', 'Tanggal', 'Pelanggaran', 'Poin', 'Kategori', 'Status', 'Keterangan']],
+        head: tableHead,
         body: tableBody,
         theme: 'grid',
         headStyles: { 
@@ -155,15 +203,7 @@ export const exportViolationsToPDF = async (options: ViolationExportOptions) => 
             lineColor: [0, 0, 0],
             lineWidth: 0.1
         },
-        columnStyles: {
-            0: { cellWidth: 10, halign: 'center' }, // No
-            1: { cellWidth: 24, halign: 'center' }, // Tanggal
-            2: { cellWidth: 'auto', halign: 'left' }, // Desc
-            3: { cellWidth: 13, halign: 'center' }, // Poin
-            4: { cellWidth: 20, halign: 'center' }, // Category
-            5: { cellWidth: 18, halign: 'center' }, // Status
-            6: { cellWidth: 'auto', halign: 'left' }, // Keterangan
-        }
+        columnStyles
     });
 
     // -- Footer / Signature Section --
@@ -172,6 +212,9 @@ export const exportViolationsToPDF = async (options: ViolationExportOptions) => 
     if (finalY < 235) {
         const signatureY = finalY + 15;
         addSignatureBlocks(doc, pageWidth, signatureY, teacherName);
+    } else {
+        doc.addPage();
+        addSignatureBlocks(doc, pageWidth, 25, teacherName);
     }
 
     doc.save(`Pelanggaran_${studentName.replace(/\s+/g, '_')}_${className || 'Kelas'}_${buildExportFileName([])}.pdf`);
@@ -232,7 +275,8 @@ export const exportViolationsToExcel = async (options: ViolationExportOptions): 
         { wch: 8 },  // Poin
         { wch: 10 }, // Severity
         { wch: 15 }, // Status
-        { wch: 30 }  // Catatan
+        { wch: 30 }, // Catatan
+        { wch: 30 }  // Keterangan
     ];
     ws['!cols'] = wscols;
 
@@ -409,6 +453,9 @@ export const exportBulkViolationsToPDF = async (options: BulkViolationExportOpti
         if (finalY < 235) {
             const signatureY = finalY + 15;
             addSignatureBlocks(doc, pageWidth, signatureY, teacherName);
+        } else {
+            doc.addPage();
+            addSignatureBlocks(doc, pageWidth, 25, teacherName);
         }
     });
 

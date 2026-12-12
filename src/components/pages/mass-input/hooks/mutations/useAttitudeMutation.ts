@@ -328,28 +328,30 @@ export async function executeAttitudeMutation({
             );
         }
 
-        let duplicateStudentIds = new Set<string>();
+        const duplicateStudentIds = new Set<string>();
         let quizPointsSaved = false;
 
         try {
             if (!shouldBypassGuard) {
-                let existingAttitudeQuery = supabase
-                    .from('quiz_points')
-                    .select('id, student_id')
-                    .in('student_id', targetStudentIds)
-                    .eq('user_id', user.id)
-                    .eq('quiz_name', resolvedName)
-                    .eq('category', resolvedCategory)
-                    .eq('quiz_date', resolvedDate)
-                    .is('deleted_at', null);
+                for (let i = 0; i < targetStudentIds.length; i += 100) {
+                    let existingAttitudeQuery = supabase
+                        .from('quiz_points')
+                        .select('id, student_id')
+                        .in('student_id', targetStudentIds.slice(i, i + 100))
+                        .eq('user_id', user.id)
+                        .eq('quiz_name', resolvedName)
+                        .eq('category', resolvedCategory)
+                        .eq('quiz_date', resolvedDate)
+                        .is('deleted_at', null);
 
-                existingAttitudeQuery = semesterId
-                    ? existingAttitudeQuery.eq('semester_id', semesterId)
-                    : existingAttitudeQuery.is('semester_id', null);
+                    existingAttitudeQuery = semesterId
+                        ? existingAttitudeQuery.eq('semester_id', semesterId)
+                        : existingAttitudeQuery.is('semester_id', null);
 
-                const { data: existingRows, error: existingError } = await existingAttitudeQuery;
-                if (existingError) throw existingError;
-                duplicateStudentIds = new Set((existingRows || []).map((row) => row.student_id));
+                    const { data: existingRows, error: existingError } = await existingAttitudeQuery;
+                    if (existingError) throw existingError;
+                    for (const row of existingRows || []) duplicateStudentIds.add(row.student_id);
+                }
             }
 
             const finalStudentIds = targetStudentIds.filter((student_id) => !duplicateStudentIds.has(student_id));

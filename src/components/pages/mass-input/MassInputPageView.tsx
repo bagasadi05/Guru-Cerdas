@@ -149,6 +149,7 @@ export interface MassInputPageViewProps {
     bypassDuplicateGuard: boolean;
     setBypassDuplicateGuard: (v: boolean) => void;
     onDeleteSelected?: () => void;
+    isSelectedSemesterLocked?: boolean;
     duplicateList: { student_id: string; student_name: string; recorded_by_name: string | null; description: string; date: string; points: number }[];
     showDuplicateDialog: boolean;
     setShowDuplicateDialog: (v: boolean) => void;
@@ -206,6 +207,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
         handleDeleteConfirmClick, handleImport, handleImportConfirm, pendingImportData, setPendingImportData,
         bypassDuplicateGuard, setBypassDuplicateGuard,
         onDeleteSelected,
+        isSelectedSemesterLocked,
         duplicateList, showDuplicateDialog,
         setShowDuplicateDialog, onHandleSubmit, isCheckingDuplicates,
         isScoresDirty, setIsScoresDirty, saveSubjectGradeDraft,
@@ -431,6 +433,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                         onGoToAcademicPrint={handleGoToAcademicPrint}
                         onPrintGrades={() => handleSubmit()}
                         onDeleteSelected={onDeleteSelected}
+                        isSelectedSemesterLocked={isSelectedSemesterLocked}
                     />
                 )}
 

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Input';
 import { Modal } from '../../ui/Modal';
@@ -7,6 +7,8 @@ import { bintangService } from '../../../services/bintangService';
 import { useToast } from '../../../hooks/useToast';
 import { Star, HelpCircle, Lightbulb, Presentation, MessageSquare, FileCheck, Zap } from 'lucide-react';
 import { formatLocalDate } from '../../../hooks/dashboard/dashboardHelpers';
+import { useSemester } from '../../../contexts/SemesterContext';
+import { findSemesterForDate } from '../../../utils/semesterUtils';
 
 // ─── Kategori Aktivitas ────────────────────────────────────────────────────
 
@@ -51,6 +53,7 @@ export const BintangKeaktifanModal: React.FC<BintangKeaktifanModalProps> = ({
     semesterId,
 }) => {
     const toast = useToast();
+    const { semesters, activeSemester } = useSemester();
 
     // ── Form state ─────────────────────────────────────────────────────────
     const [inputMode, setInputMode] = useState<'single' | 'bulk'>('single');
@@ -62,6 +65,13 @@ export const BintangKeaktifanModal: React.FC<BintangKeaktifanModalProps> = ({
     const [isSubmitting, setIsSubmitting] = useState(false);
     const isSubmittingRef = useRef(false);
     const [studentSearch, setStudentSearch] = useState('');
+
+    // Reset tanggal ke hari ini setiap kali modal dibuka agar tidak membawa tanggal lama
+    useEffect(() => {
+        if (isOpen) {
+            setQuizDate(formatLocalDate());
+        }
+    }, [isOpen]);
 
     // ── Filtered students for bulk selection ────────────────────────────────
     const filteredStudents = useMemo(() => {
@@ -113,6 +123,9 @@ export const BintangKeaktifanModal: React.FC<BintangKeaktifanModalProps> = ({
         isSubmittingRef.current = true;
         setIsSubmitting(true);
         try {
+            const resolvedSemesterId =
+                findSemesterForDate(semesters, quizDate)?.id || semesterId || activeSemester?.id || null;
+
             const inserts = targetIds.map(studentId => ({
                 student_id: studentId,
                 user_id: userId,
@@ -123,7 +136,7 @@ export const BintangKeaktifanModal: React.FC<BintangKeaktifanModalProps> = ({
                 max_points: 1,
                 category,
                 is_used: false,
-                semester_id: semesterId || null,
+                semester_id: resolvedSemesterId,
             }));
 
             const insertedRows = await bintangService.insertQuizPoints(inserts);

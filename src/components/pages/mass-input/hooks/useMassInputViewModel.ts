@@ -433,6 +433,11 @@ export function useMassInputViewModel() {
             return;
         }
         state.handleBack();
+        if (typeof userSettings?.kkm === 'number') {
+            state.setKkm(userSettings.kkm);
+        } else {
+            hasSeededKkm.current = false;
+        }
     };
 
     // Unsaved scores belong to one assessment context (class, subject,
@@ -494,6 +499,11 @@ export function useMassInputViewModel() {
 
         if (action.kind === 'back') {
             state.handleBack();
+            if (typeof userSettings?.kkm === 'number') {
+                state.setKkm(userSettings.kkm);
+            } else {
+                hasSeededKkm.current = false;
+            }
             return;
         }
 
@@ -544,12 +554,22 @@ export function useMassInputViewModel() {
             scores: importedScores,
             selectedStudentIds: Array.from(state.selectedStudentIds),
         });
-        state.setScores(importedScores);
+        // Route through handleBatchScoreChange so 0-100 validationErrors stay in sync
+        // and dirty flag is set atomically.
+        state.handleBatchScoreChange(mappedScores);
         state.setPendingImportData(null);
-        // Do not let an in-flight existing-grades query overwrite imported
-        // values before the teacher explicitly saves them.
-        state.setIsScoresDirty(true);
-        toast.success(`Berhasil memproses dan menerapkan ${Object.keys(mappedScores).length} nilai siswa. Klik Simpan untuk menyimpannya ke database.`);
+
+        const invalidCount = Object.values(mappedScores).filter((val) => {
+            if (!val || val.trim() === '') return false;
+            const num = Number(val.trim().replace(',', '.'));
+            return Number.isNaN(num) || num < 0 || num > 100;
+        }).length;
+
+        if (invalidCount > 0) {
+            toast.warning(`${Object.keys(mappedScores).length} nilai diterapkan, tetapi ${invalidCount} nilai tidak valid (harus 0-100). Perbaiki yang bertanda merah sebelum menyimpan.`);
+        } else {
+            toast.success(`Berhasil memproses dan menerapkan ${Object.keys(mappedScores).length} nilai siswa. Klik Simpan untuk menyimpannya ke database.`);
+        }
     };
 
     const handleDeleteConfirmClick = () => {
@@ -653,6 +673,10 @@ export function useMassInputViewModel() {
             toast.error('Sesi login tidak ditemukan.');
             return;
         }
+        if (isSelectedSemesterLocked) {
+            toast.warning('Semester ini sudah dikunci. Nilai katrol tidak bisa disimpan.');
+            return;
+        }
         if (!state.subjectGradeInfo.subject || !resolvedKatrolAssessment) {
             toast.warning('Pilih mata pelajaran dan penilaian terlebih dahulu.');
             return;
@@ -696,6 +720,10 @@ export function useMassInputViewModel() {
     ) => {
         if (!user) {
             toast.error('Sesi login tidak ditemukan.');
+            return;
+        }
+        if (isSelectedSemesterLocked) {
+            toast.warning('Semester ini sudah dikunci. Nilai katrol tidak bisa disimpan.');
             return;
         }
         if (!state.subjectGradeInfo.subject) {
@@ -859,7 +887,13 @@ export function useMassInputViewModel() {
         isSubmitting: mutations.isSubmitting,
         isCheckingDuplicates: mutations.isCheckingDuplicates,
         isDeleting: mutations.isDeleting,
-        onDeleteSelected: mutations.handleDeleteSelected,
+        onDeleteSelected: () => {
+            if (isSelectedSemesterLocked) {
+                toast.warning('Semester ini sudah dikunci. Nilai tidak bisa dihapus.');
+                return;
+            }
+            mutations.handleDeleteSelected();
+        },
         studentsData: data.studentsData,
         existingViolations: data.existingViolations,
         isLoadingViolations: data.isLoadingViolations,

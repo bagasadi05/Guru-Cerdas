@@ -135,7 +135,7 @@ export async function executeQuizPointsMutation({
 
             const { data, error } = await supabase.from('quiz_points').insert(records).select();
             if (error) throw error;
-            await recordAction(user.id, 'create', 'quiz_points', data.map(d => d.id));
+            await recordAction(user.id, 'create', 'quiz_points', (data || []).map(d => d.id));
             return duplicateStudentIds.size > 0
                 ? `Poin keaktifan (+1 ${normalizedQuizName}) untuk ${records.length} siswa berhasil disimpan! ${duplicateStudentIds.size} data duplikat dilewati.`
                 : `Poin keaktifan (+1 ${normalizedQuizName}) untuk ${records.length} siswa berhasil disimpan! 🌟`;
