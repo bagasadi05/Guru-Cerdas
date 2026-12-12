@@ -48,13 +48,13 @@ export function useStudentViolationActions({
 }: UseStudentViolationActionsParams) {
     const [duplicateDialog, setDuplicateDialog] = useState<{
         existingViolation: DuplicateViolationData;
-        pendingData: ViolationFormValues & { evidence_file?: File };
+        pendingData: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean };
     } | null>(null);
     const [violationConflictFields, setViolationConflictFields] = useState<string[]>([]);
     const isSubmittingViolationRef = useRef(false);
 
     const executeViolationSubmit = async (
-        data: ViolationFormValues & { evidence_file?: File },
+        data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean },
         options?: { allowDuplicate?: boolean }
     ) => {
         if (!user || !studentId) return;
@@ -74,6 +74,15 @@ export function useStudentViolationActions({
                 toast.error(`Gagal unggah bukti: ${error instanceof Error ? error.message : String(error)}`);
                 return;
             }
+        } else if (data.remove_evidence) {
+            if (existingViolationRecord?.evidence_url) {
+                try {
+                    await r2StorageService.deleteFile({ publicUrl: existingViolationRecord.evidence_url });
+                } catch (e) {
+                    console.warn('Gagal menghapus bukti lama:', e);
+                }
+            }
+            evidenceUrl = null;
         }
 
         const violationPayload = {
@@ -98,7 +107,7 @@ export function useStudentViolationActions({
         }
     };
 
-    const handleViolationSubmit = async (data: ViolationFormValues & { evidence_file?: File }) => {
+    const handleViolationSubmit = async (data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => {
         if (!user || !studentId || isSubmittingViolationRef.current || violationMutation.isPending) return;
         isSubmittingViolationRef.current = true;
 

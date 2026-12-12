@@ -21,7 +21,7 @@ interface BintangAddViolationModalProps {
   onStudentSearchChange: (val: string) => void;
   students: Array<{ id: string; name: string }>;
   filteredStudents: Array<{ id: string; name: string }>;
-  onSubmit: (values: ViolationFormValues, photoFile?: File | null) => Promise<void>;
+  onSubmit: (values: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => Promise<void>;
   isSaving: boolean;
 }
 

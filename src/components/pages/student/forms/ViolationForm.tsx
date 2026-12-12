@@ -10,10 +10,11 @@ import { ViolationRow } from '../types';
 import { violationList, ViolationItem, type BintangAspect } from '../../../../services/violations.data';
 import { SEVERITY_LEVELS, SeverityLevel } from '../violationMeta';
 import { AlertTriangle, Camera, Upload, Search, ChevronDown, Check, X } from 'lucide-react';
+import { schoolDate } from '../../../../utils/reminderDates';
 
 interface ViolationFormProps {
     defaultValues: ViolationRow | null;
-    onSubmit: (data: ViolationFormValues & { evidence_file?: File }) => void;
+    onSubmit: (data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => void;
     onClose: () => void;
     isPending: boolean;
     conflictFields?: string[];
@@ -29,6 +30,7 @@ const ASPECT_FILTERS: Array<{ value: 'SEMUA' | BintangAspect; label: string }> =
 export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onSubmit, onClose, isPending, conflictFields = [] }) => {
     const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
     const [evidencePreview, setEvidencePreview] = useState<string | null>(defaultValues?.evidence_url || null);
+    const [removeEvidence, setRemoveEvidence] = useState(false);
     const defaultSeverity = defaultValues?.severity;
     const normalizedSeverity =
         defaultSeverity === 'ringan' || defaultSeverity === 'sedang' || defaultSeverity === 'berat'
@@ -38,7 +40,7 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
     const { register, handleSubmit, control, setValue, formState: { errors } } = useForm<ViolationFormValues>({
         resolver: validationResolver<ViolationFormValues>(violationRules),
         defaultValues: {
-            date: defaultValues?.date || new Date().toISOString().slice(0, 10),
+            date: defaultValues?.date || schoolDate(),
             description: defaultValues?.description || '',
             severity: normalizedSeverity,
             context_notes: defaultValues?.context_notes || '',
@@ -180,6 +182,7 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
         const file = e.target.files?.[0];
         if (file) {
             setEvidenceFile(file);
+            setRemoveEvidence(false);
             if (file.type.startsWith('image/')) {
                 setEvidencePreview(URL.createObjectURL(file));
             } else {
@@ -194,12 +197,16 @@ export const ViolationForm: React.FC<ViolationFormProps> = ({ defaultValues, onS
             URL.revokeObjectURL(evidencePreview);
         }
         setEvidencePreview(null);
+        if (defaultValues?.evidence_url) {
+            setRemoveEvidence(true);
+        }
     };
 
     const handleFormSubmit: SubmitHandler<ViolationFormValues> = (data) => {
         onSubmit({
             ...data,
-            evidence_file: evidenceFile || undefined
+            evidence_file: evidenceFile || undefined,
+            remove_evidence: removeEvidence || undefined,
         });
     };
 

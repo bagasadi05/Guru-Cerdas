@@ -59,9 +59,8 @@ export function buildViolationStatusMap(
     const map = new Map<string, StudentViolationStatus>();
     for (const row of rows ?? []) {
         const inSemester = opts.semesterId ? row.semester_id === opts.semesterId : false;
-        // The guard filters on semester_id too (null when no semester is active).
-        const sameSemester = (row.semester_id ?? null) === (opts.semesterId ?? null);
-        const sameRecord = !!opts.description && sameSemester
+        // Match save-time duplicate guard (student + date + description, regardless of semester_id).
+        const sameRecord = !!opts.description
             && row.date === opts.date && row.description === opts.description;
         if (!inSemester && !sameRecord) continue;
 

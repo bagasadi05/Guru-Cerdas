@@ -120,7 +120,7 @@ export async function executeViolationMutation({
 
         const { data, error } = await supabase.from('violations').insert(records).select();
         if (error) throw error;
-        await recordAction(user.id, 'create', 'violations', data.map(d => d.id));
+        await recordAction(user.id, 'create', 'violations', (data || []).map(d => d.id));
         return duplicateStudentIds.size > 0
             ? `Pelanggaran untuk ${records.length} siswa berhasil dicatat. ${duplicateStudentIds.size} siswa yang sudah tercatat sebelumnya dilewati.`
             : `Pelanggaran untuk ${records.length} siswa berhasil dicatat.`;

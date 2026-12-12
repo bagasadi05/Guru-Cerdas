@@ -16,7 +16,7 @@ interface EditViolationModalProps {
   onClose: () => void;
   editingViolation: ViolationRow | null;
   studentName?: string;
-  onSubmit: (values: ViolationFormValues, photoFile?: File | null) => Promise<void>;
+  onSubmit: (values: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => Promise<void>;
   isSaving: boolean;
 }
 

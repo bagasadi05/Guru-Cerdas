@@ -53,7 +53,7 @@ interface StudentDetailModalsProps {
     handleReportSubmit: (data: ReportFormValues & { attachment_file?: File }) => void;
     handleAcademicSubmit: (data: AcademicFormValues) => void;
     handleQuizSubmit: (data: QuizFormValues) => void;
-    handleViolationSubmit: (data: ViolationFormValues & { evidence_file?: File }) => void;
+    handleViolationSubmit: (data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => void;
     handleAchievementSubmit: (data: AchievementFormValues & { evidence_file?: File | null; certificate_removed?: boolean }) => Promise<void>;
     handleCommunicationSubmit: (data: CommunicationFormValues) => void;
     // Conflict & duplicate handlers

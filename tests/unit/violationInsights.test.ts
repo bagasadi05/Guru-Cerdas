@@ -37,8 +37,8 @@ describe('buildViolationStatusMap', () => {
     it('flags same violation on the same date and sums semester points', () => {
         const map = buildViolationStatusMap(rows, { description: 'Terlambat masuk sekolah', date: '2026-10-03', semesterId: 'sem-1' });
         expect(map.get('s-1')).toEqual({ recordedOnDate: true, semesterPoints: 6 });
-        // Other semester: the save guard wouldn't match it, so neither does the badge.
-        expect(map.get('s-2')).toBeUndefined();
+        // Other semester: still flagged as recordedOnDate by save guard, but excluded from semesterPoints.
+        expect(map.get('s-2')).toEqual({ recordedOnDate: true, semesterPoints: 0 });
         expect(map.get('s-3')).toEqual({ recordedOnDate: false, semesterPoints: 10 });
     });
 

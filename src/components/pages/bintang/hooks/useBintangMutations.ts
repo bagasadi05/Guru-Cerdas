@@ -11,6 +11,7 @@ import { useConfirmation } from '../../../ui/ConfirmationDialog';
 import { useToast } from '../../../../hooks/useToast';
 import { useAuth } from '../../../../hooks/useAuth';
 import { useSemester } from '../../../../contexts/SemesterContext';
+import { findSemesterForDate } from '../../../../utils/semesterUtils';
 import {
     getViolationSeverityFromCategory,
     type BintangStudent,
@@ -53,6 +54,8 @@ export function useBintangMutations({
     toast,
     getStudentName,
 }: UseBintangMutationsOptions) {
+    const { semesters } = useSemester();
+
     // ── Violation state ──────────────────────────────────────────────────────
     const [isViolationModalOpen, setIsViolationModalOpen] = useState(false);
     const [editingViolation, setEditingViolation] = useState<ViolationRow | null>(null);
@@ -263,7 +266,7 @@ export function useBintangMutations({
         setIsViolationModalOpen(true);
     };
 
-    const handleSaveViolation = async (data: ViolationFormValues & { evidence_file?: File }) => {
+    const handleSaveViolation = async (data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => {
         if (!user || !editingViolation || isViolationSaving) return;
         setIsViolationSaving(true);
         try {
@@ -280,6 +283,15 @@ export function useBintangMutations({
                     }
                 }
                 evidenceUrl = result.publicUrl;
+            } else if (data.remove_evidence) {
+                if (editingViolation.evidence_url) {
+                    try {
+                        await r2StorageService.deleteFile({ publicUrl: editingViolation.evidence_url });
+                    } catch (e) {
+                        console.warn('Gagal menghapus bukti lama:', e);
+                    }
+                }
+                evidenceUrl = null;
             }
 
             const payload = {
@@ -287,6 +299,7 @@ export function useBintangMutations({
                 description: data.description,
                 context_notes: data.context_notes || null,
                 points: selectedViolation?.points ?? editingViolation.points ?? 0,
+                type: selectedViolation?.code || editingViolation.type || 'general',
                 severity:
                     data.severity ||
                     getViolationSeverityFromCategory(selectedViolation?.category) ||
@@ -360,7 +373,7 @@ export function useBintangMutations({
         });
     };
 
-    const handleAddViolation = async (data: ViolationFormValues & { evidence_file?: File }) => {
+    const handleAddViolation = async (data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => {
         if (!user || isViolationSaving) return;
 
         const targetIds =
@@ -449,6 +462,7 @@ export function useBintangMutations({
                             description: data.description,
                             context_notes: data.context_notes || existingRow.context_notes || null,
                             points: selectedViolation?.points ?? existingRow.points ?? 0,
+                            type: selectedViolation?.code || 'general',
                             severity:
                                 data.severity ||
                                 getViolationSeverityFromCategory(selectedViolation?.category) ||
@@ -512,6 +526,7 @@ export function useBintangMutations({
                 data.severity || getViolationSeverityFromCategory(selectedViolation?.category) || null;
             const type = selectedViolation?.code || 'general';
 
+            const resolvedSemesterId = (findSemesterForDate(semesters, data.date) ?? activeSemester)?.id || null;
             const payloads = idsToInsert.map((student_id) => ({
                 date: data.date,
                 description: data.description,
@@ -522,7 +537,7 @@ export function useBintangMutations({
                 evidence_url: evidenceUrl,
                 student_id,
                 user_id: user.id,
-                semester_id: activeSemester?.id || null,
+                semester_id: resolvedSemesterId,
             }));
 
             await bintangService.bulkInsertViolations(payloads);

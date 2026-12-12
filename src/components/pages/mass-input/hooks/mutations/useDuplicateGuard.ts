@@ -79,24 +79,21 @@ export function useDuplicateGuard({
                 onProceed();
                 return;
             }
-            const semester = violationSemester === undefined ? activeSemester : violationSemester;
+            // Keep violationSemester referenced for callers; intentionally omit
+            // semester_id filter here to match executeViolationMutation (back-dated
+            // entries or legacy rows may hold a different/null semester_id).
+            void violationSemester;
             // Chunked like the save path so a large "Semua Kelas" selection
             // doesn't overflow the request URL.
             const existingRows: { id: string; student_id: string; user_id: string }[] = [];
             for (let i = 0; i < studentIds.length; i += 100) {
-                let query = supabase
+                const { data } = await supabase
                     .from('violations')
                     .select('id, student_id, user_id')
                     .in('student_id', studentIds.slice(i, i + 100))
                     .eq('date', violationDate)
                     .eq('description', selectedViolation.description)
                     .is('deleted_at', null);
-
-                query = semester?.id
-                    ? query.eq('semester_id', semester.id)
-                    : query.is('semester_id', null);
-
-                const { data } = await query;
                 existingRows.push(...(data || []));
             }
             if (!existingRows || existingRows.length === 0) {
