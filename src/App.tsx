@@ -189,10 +189,13 @@ function AppContent() {
   }, [registerShortcut]);
 
   const location = useLocation();
+  const isCbtExamRoute =
+    location.pathname === '/cbt/ujian' || location.pathname.startsWith('/cbt/ujian/');
 
   React.useEffect(() => {
+    if (isCbtExamRoute) return;
     window.dispatchEvent(new CustomEvent('app-check-sw-update'));
-  }, [location.pathname]);
+  }, [location.pathname, isCbtExamRoute]);
 
   React.useEffect(() => {
     const handleOpenHelp = () => setShowHelp(true);
@@ -273,8 +276,8 @@ function AppContent() {
           </Routes>
           </Suspense>
 
-          <PwaPrompt />
-          <SWUpdateBanner />
+          {!isCbtExamRoute && <PwaPrompt />}
+          {!isCbtExamRoute && <SWUpdateBanner />}
           <LazyGlobalSearchModal onSelect={handleSearchResult} />
           {showHelp && (
             <Suspense fallback={null}>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Button } from './ui/Button';
 import { DownloadCloudIcon } from './Icons';
 import { Share, PlusSquare, X } from 'lucide-react';
@@ -15,7 +16,12 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+const isCbtExamPath = (pathname: string) =>
+  pathname === '/cbt/ujian' || pathname.startsWith('/cbt/ujian/');
+
 const PwaPrompt: React.FC = () => {
+  const { pathname } = useLocation();
+  const isCbtRoute = isCbtExamPath(pathname);
   const [installPromptEvent, setInstallPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
   
   const [isIOSPrompt] = useState(() => {
@@ -26,12 +32,15 @@ const PwaPrompt: React.FC = () => {
 
   const [isVisible, setIsVisible] = useState(() => {
     if (typeof window === 'undefined') return false;
+    if (isCbtExamPath(window.location.pathname)) return false;
     if (sessionStorage.getItem('pwa-prompt-dismissed')) return false;
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
     return isIOS && !isIOSPWAInstalled();
   });
 
   useEffect(() => {
+    if (isCbtRoute) return;
+
     // 0. Force show prompt if URL has ?pwa=true parameter (useful for testing/preview)
     if (typeof window !== 'undefined' && window.location.search.includes('pwa=true')) {
       sessionStorage.removeItem('pwa-prompt-dismissed');
@@ -69,7 +78,7 @@ const PwaPrompt: React.FC = () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('show-pwa-prompt', handleForceShow);
     };
-  }, []);
+  }, [isCbtRoute]);
 
   const handleInstallClick = () => {
     if (!installPromptEvent) {
@@ -95,7 +104,7 @@ const PwaPrompt: React.FC = () => {
       sessionStorage.setItem('pwa-prompt-dismissed', 'true');
   };
 
-  if (!isVisible) {
+  if (isCbtRoute || !isVisible) {
     return null;
   }
 
@@ -191,7 +200,7 @@ const PwaPrompt: React.FC = () => {
 };
 
 export const triggerPwaInstall = () => {
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && !isCbtExamPath(window.location.pathname)) {
     sessionStorage.removeItem('pwa-prompt-dismissed');
     window.dispatchEvent(new Event('show-pwa-prompt'));
   }

@@ -119,6 +119,7 @@ export interface CbtStartExamResponse {
     duration_minutes: number;
     max_cheat_violations: number;
     min_submit_minutes: number;
+    randomize_options?: boolean;
   };
   remaining_seconds?: number;
   cheat_count?: number;

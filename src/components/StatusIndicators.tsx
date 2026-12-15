@@ -684,9 +684,16 @@ export const LoadingWithStatus: React.FC<LoadingWithStatusProps> = ({
 /** How long "Nanti" postpones the update dialog. */
 const UPDATE_SNOOZE_MS = 10 * 60 * 1000;
 
-/** Release notes are written for teachers; parents and the login screens skip them. */
+/** Student CBT exam routes must never trigger SW auto-reloads or update modals. */
+const isCbtExamPath = (pathname: string) =>
+    pathname === '/cbt/ujian' || pathname.startsWith('/cbt/ujian/');
+
+/** Release notes are written for teachers; parents, CBT exam, and login screens skip them. */
 const isTeacherArea = (pathname: string) =>
-    pathname !== '/' && !pathname.startsWith('/guru-login') && !pathname.startsWith('/portal');
+    pathname !== '/' &&
+    !pathname.startsWith('/guru-login') &&
+    !pathname.startsWith('/portal') &&
+    !isCbtExamPath(pathname);
 
 /**
  * Shows "Apa yang baru" when a new version is deployed, before the user
@@ -708,7 +715,7 @@ export const SWUpdateBanner: React.FC = () => {
     }, [pathname]);
 
     const executeReboot = useCallback(() => {
-        if (rebootTriggeredRef.current) return;
+        if (rebootTriggeredRef.current || isCbtExamPath(pathnameRef.current)) return;
         rebootTriggeredRef.current = true;
 
         // The user just read these notes; don't repeat them after the reload.
@@ -734,6 +741,10 @@ export const SWUpdateBanner: React.FC = () => {
     useEffect(() => {
         const handler = async (e: Event) => {
             const { updateSW } = (e as CustomEvent).detail as { updateSW: (reload?: boolean) => void };
+            if (isCbtExamPath(pathnameRef.current)) {
+                // Never auto-reload or interrupt an active student CBT exam session.
+                return;
+            }
             if (!isTeacherArea(pathnameRef.current)) {
                 // Outside the teacher app, update quietly as before.
                 updateSW(true);
@@ -783,6 +794,10 @@ export const SWUpdateBanner: React.FC = () => {
         if (snoozeTimerRef.current) clearTimeout(snoozeTimerRef.current);
         snoozeTimerRef.current = setTimeout(() => setMode('update'), UPDATE_SNOOZE_MS);
     };
+
+    if (isCbtExamPath(pathname)) {
+        return null;
+    }
 
     return (
         <WhatsNewDialog

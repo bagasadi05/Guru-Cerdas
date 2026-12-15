@@ -3,11 +3,14 @@
  * Route: /cbt (inside <PrivateRoutes /> in src/App.tsx)
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
+  Calendar,
   Eye,
+  Lock,
   Pencil,
   X,
   BookOpen,
@@ -29,6 +32,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import type { CbtExam, CbtQuestion, CbtQuestionBank, CbtQuestionType } from '@/types/cbt';
+import * as cbtService from '@/services/cbtService';
 import {
   type CbtClassSummary,
   type CbtEssayAnswerRow,
@@ -63,6 +67,9 @@ import {
 import { parseDocxQuestions, toUpsertQuestionInput } from './cbtWordImporter';
 import { exportCbtResultsToExcel, printParticipantLoginCards } from './cbtExportUtils';
 import { schoolDate } from '@/utils/reminderDates';
+import { useSemester } from '@/contexts/SemesterContext';
+import { useToast } from '@/hooks/useToast';
+import { getSemesterDisplayName } from '@/utils/semesterUtils';
 
 type TabKey = 'banks' | 'exams' | 'monitoring' | 'results';
 
@@ -75,10 +82,39 @@ const LABEL_CLASS =
 const CARD_CLASS =
   'rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 shadow-sm';
 
+function extractCbtMediaPath(publicUrl: string): string | null {
+  if (!publicUrl) return null;
+  const marker = '/cbt_media/';
+  const idx = publicUrl.indexOf(marker);
+  if (idx === -1) return null;
+  const rawPath = publicUrl.slice(idx + marker.length).split('?')[0];
+  if (!rawPath) return null;
+  try {
+    return decodeURIComponent(rawPath);
+  } catch {
+    return rawPath;
+  }
+}
+
 const CbtDashboardPage: React.FC = () => {
+  const toast = useToast();
+  const { activeSemester, activeAcademicYear, semesters, isLoading: semesterLoading, isLocked } = useSemester();
+
   const [activeTab, setActiveTab] = useState<TabKey>('banks');
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  // Semester target for Academic Records sync (#3 CRITICAL)
+  const [syncSemesterId, setSyncSemesterId] = useState<string>('');
+
+  // Controlled essay grading state (#15 HIGH)
+  const [essayDraftScores, setEssayDraftScores] = useState<Record<string, string>>({});
+  const [essaySavingIds, setEssaySavingIds] = useState<Record<string, boolean>>({});
+  const [essayErrorMap, setEssayErrorMap] = useState<Record<string, string>>({});
+  const essaySavePromisesRef = useRef<Map<string, Promise<boolean>>>(new Map());
+  const operationalInFlightRef = useRef(false);
+  const operationalRequestSeqRef = useRef(0);
 
   const [classes, setClasses] = useState<CbtClassSummary[]>([]);
   const [banks, setBanks] = useState<CbtQuestionBank[]>([]);
@@ -139,10 +175,83 @@ const CbtDashboardPage: React.FC = () => {
   const [examMaxCheat, setExamMaxCheat] = useState(3);
   const [examToken, setExamToken] = useState(() => generateExamToken());
 
-  const notify = (type: 'success' | 'error', text: string) => {
-    setFeedback({ type, text });
-    window.setTimeout(() => setFeedback(null), 5000);
-  };
+  const notify = useCallback(
+    (type: 'success' | 'error', text: string) => {
+      setFeedback({ type, text });
+      if (type === 'success') {
+        toast.success(text);
+      } else {
+        toast.error(text);
+      }
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      feedbackTimerRef.current = window.setTimeout(() => {
+        setFeedback(null);
+        feedbackTimerRef.current = null;
+      }, 5000);
+    },
+    [toast]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!syncSemesterId && activeSemester?.id) {
+      setSyncSemesterId(activeSemester.id);
+    }
+  }, [activeSemester?.id, syncSemesterId]);
+
+  const effectiveSyncSemesterId = syncSemesterId || activeSemester?.id || '';
+  const selectedSyncSemester = useMemo(
+    () => semesters.find((s) => s.id === effectiveSyncSemesterId) ?? null,
+    [semesters, effectiveSyncSemesterId]
+  );
+  const isSyncSemesterLocked = Boolean(
+    effectiveSyncSemesterId && (selectedSyncSemester?.is_locked || isLocked(effectiveSyncSemesterId))
+  );
+
+  const formatSemesterOptionLabel = useCallback(
+    (sem: {
+      name?: string | null;
+      start_date?: string | null;
+      is_active?: boolean | null;
+      is_locked?: boolean | null;
+      academic_years?: { name?: string | null } | null;
+    }) => {
+      const yearPrefix = sem.academic_years?.name ? `${sem.academic_years.name} — ` : '';
+      const semName = getSemesterDisplayName(sem.name, sem.start_date, 'full');
+      const flags: string[] = [];
+      if (sem.is_active) flags.push('Aktif');
+      if (sem.is_locked) flags.push('Terkunci');
+      return `${yearPrefix}${semName}${flags.length > 0 ? ` (${flags.join(', ')})` : ''}`;
+    },
+    []
+  );
+
+  const savingEssayCount = useMemo(
+    () => Object.values(essaySavingIds).filter(Boolean).length,
+    [essaySavingIds]
+  );
+  const hasSavingEssays = savingEssayCount > 0;
+
+  const hasInvalidEssays = useMemo(
+    () =>
+      essayRows.some((er) => {
+        if (essayErrorMap[er.id]) return true;
+        const raw = (essayDraftScores[er.id] ?? String(er.score_obtained)).trim();
+        if (raw === '') return true;
+        const num = Number(raw);
+        return !Number.isFinite(num) || num < 0 || num > er.max_score;
+      }),
+    [essayRows, essayDraftScores, essayErrorMap]
+  );
 
   const loadCoreData = useCallback(async () => {
     setLoading(true);
@@ -163,7 +272,7 @@ const CbtDashboardPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
     void loadCoreData();
@@ -179,37 +288,87 @@ const CbtDashboardPage: React.FC = () => {
       .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal memuat soal.'));
   }, [selectedBankId]);
 
-  const loadExamOperationalData = useCallback(async (examId: string) => {
-    if (!examId) return;
-    setLoading(true);
-    try {
-      const [mon, res, ess] = await Promise.all([
-        getExamMonitoring(examId),
-        getExamResults(examId),
-        listEssayAnswers(examId),
-      ]);
-      setMonitoringRows(mon);
-      setResultRows(res);
-      setEssayRows(ess);
-    } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Gagal memuat monitoring/hasil.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadExamOperationalData = useCallback(
+    async (
+      examId: string,
+      options?: { background?: boolean; scope?: 'monitoring' | 'results' | 'all' }
+    ) => {
+      if (!examId) return;
+      const isBackground = options?.background ?? false;
+      const scope = options?.scope ?? 'all';
+
+      if (isBackground && operationalInFlightRef.current) {
+        return;
+      }
+
+      const seq = ++operationalRequestSeqRef.current;
+      operationalInFlightRef.current = true;
+      if (!isBackground) {
+        setLoading(true);
+      }
+
+      try {
+        if (scope === 'monitoring') {
+          const mon = await getExamMonitoring(examId);
+          if (seq !== operationalRequestSeqRef.current) return;
+          setMonitoringRows(mon);
+        } else if (scope === 'results') {
+          const [res, ess] = await Promise.all([
+            getExamResults(examId),
+            listEssayAnswers(examId),
+          ]);
+          if (seq !== operationalRequestSeqRef.current) return;
+          setResultRows(res);
+          setEssayRows(ess);
+          setEssayDraftScores(Object.fromEntries(ess.map((er) => [er.id, String(er.score_obtained)])));
+          setEssayErrorMap({});
+        } else {
+          const [mon, res, ess] = await Promise.all([
+            getExamMonitoring(examId),
+            getExamResults(examId),
+            listEssayAnswers(examId),
+          ]);
+          if (seq !== operationalRequestSeqRef.current) return;
+          setMonitoringRows(mon);
+          setResultRows(res);
+          setEssayRows(ess);
+          setEssayDraftScores(Object.fromEntries(ess.map((er) => [er.id, String(er.score_obtained)])));
+          setEssayErrorMap({});
+        }
+      } catch (err) {
+        if (seq !== operationalRequestSeqRef.current) return;
+        if (!isBackground) {
+          notify('error', err instanceof Error ? err.message : 'Gagal memuat monitoring/hasil.');
+        }
+      } finally {
+        if (seq === operationalRequestSeqRef.current) {
+          operationalInFlightRef.current = false;
+        }
+        if (!isBackground) {
+          setLoading(false);
+        }
+      }
+    },
+    [notify]
+  );
 
   useEffect(() => {
     setAnalysisRows([]);
     setExpandedCheatId(null);
-    if ((activeTab === 'monitoring' || activeTab === 'results') && selectedExamId) {
-      void loadExamOperationalData(selectedExamId);
+    setEssayDraftScores({});
+    setEssaySavingIds({});
+    setEssayErrorMap({});
+    if (activeTab === 'monitoring' && selectedExamId) {
+      void loadExamOperationalData(selectedExamId, { scope: 'monitoring' });
+    } else if (activeTab === 'results' && selectedExamId) {
+      void loadExamOperationalData(selectedExamId, { scope: 'results' });
     }
   }, [activeTab, selectedExamId, loadExamOperationalData]);
 
   useEffect(() => {
     if (activeTab !== 'monitoring' || !autoRefreshMon || !selectedExamId) return;
     const id = window.setInterval(() => {
-      void loadExamOperationalData(selectedExamId);
+      void loadExamOperationalData(selectedExamId, { background: true, scope: 'monitoring' });
     }, 20000);
     return () => window.clearInterval(id);
   }, [activeTab, autoRefreshMon, selectedExamId, loadExamOperationalData]);
@@ -432,20 +591,35 @@ const CbtDashboardPage: React.FC = () => {
         return;
       }
       for (const item of validItems) {
+        const uploadedPathsForQuestion: string[] = [];
+        let questionUploadedCount = 0;
         try {
           if (item.question_image_blob && !item.question_image_url) {
             item.question_image_url = await uploadCbtImage(item.question_image_blob, 'question');
-            uploadedImages += 1;
+            const qPath = extractCbtMediaPath(item.question_image_url);
+            if (qPath) uploadedPathsForQuestion.push(qPath);
+            questionUploadedCount += 1;
           }
           for (const opt of item.options) {
             if (opt.option_image_blob && !opt.option_image_url) {
               opt.option_image_url = await uploadCbtImage(opt.option_image_blob, 'option');
-              uploadedImages += 1;
+              const optPath = extractCbtMediaPath(opt.option_image_url);
+              if (optPath) uploadedPathsForQuestion.push(optPath);
+              questionUploadedCount += 1;
             }
           }
           await upsertQuestionWithOptions(toUpsertQuestionInput(selectedBankId, item));
           importedCount += 1;
+          uploadedImages += questionUploadedCount;
         } catch (itemErr) {
+          if (uploadedPathsForQuestion.length > 0) {
+            const removeMedia = (
+              cbtService as unknown as { removeCbtMediaPaths?: (paths: string[]) => Promise<unknown> }
+            ).removeCbtMediaPaths;
+            if (typeof removeMedia === 'function') {
+              await removeMedia(uploadedPathsForQuestion).catch(() => undefined);
+            }
+          }
           failedCount += 1;
           lastErrorMsg = itemErr instanceof Error ? itemErr.message : 'Gagal menyimpan salah satu soal.';
         }
@@ -488,6 +662,7 @@ const CbtDashboardPage: React.FC = () => {
         bank_id: bank.id,
         title: examTitle,
         subject: bank.subject,
+        semester_id: activeSemester?.id ?? null,
         target_class_ids: examClassIds,
         exam_date: examDate,
         start_time: examStart,
@@ -508,16 +683,175 @@ const CbtDashboardPage: React.FC = () => {
     }
   };
 
+  const handleEssayScoreChange = (er: CbtEssayAnswerRow, rawValue: string) => {
+    setEssayDraftScores((prev) => ({ ...prev, [er.id]: rawValue }));
+    const trimmed = rawValue.trim();
+    if (trimmed === '') {
+      setEssayErrorMap((prev) => ({ ...prev, [er.id]: 'Skor wajib diisi.' }));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setEssayErrorMap((prev) => ({ ...prev, [er.id]: 'Skor harus berupa angka valid.' }));
+      return;
+    }
+    setEssayErrorMap((prev) => {
+      if (!(er.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[er.id];
+      return next;
+    });
+  };
+
+  const commitEssayScore = useCallback(
+    async (er: CbtEssayAnswerRow, rawOverride?: string): Promise<boolean> => {
+      const inFlight = essaySavePromisesRef.current.get(er.id);
+      if (inFlight) {
+        return inFlight;
+      }
+
+      const raw = (rawOverride ?? essayDraftScores[er.id] ?? String(er.score_obtained)).trim();
+      if (raw === '') {
+        setEssayErrorMap((prev) => ({ ...prev, [er.id]: 'Skor wajib diisi.' }));
+        notify('error', `Skor essay ${er.student_name} wajib diisi.`);
+        return false;
+      }
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed)) {
+        setEssayErrorMap((prev) => ({ ...prev, [er.id]: 'Skor harus berupa angka valid.' }));
+        notify('error', `Skor essay ${er.student_name} tidak valid.`);
+        return false;
+      }
+
+      const clamped = Math.min(er.max_score, Math.max(0, parsed));
+      setEssayDraftScores((prev) => ({ ...prev, [er.id]: String(clamped) }));
+      setEssayErrorMap((prev) => {
+        if (!(er.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[er.id];
+        return next;
+      });
+
+      if (clamped === er.score_obtained) {
+        return true;
+      }
+
+      setEssaySavingIds((prev) => ({ ...prev, [er.id]: true }));
+      const savePromise = (async (): Promise<boolean> => {
+        try {
+          const res = await gradeEssayAnswer(er.id, clamped);
+          const savedScore =
+            typeof res.score_obtained === 'number' && Number.isFinite(res.score_obtained)
+              ? res.score_obtained
+              : clamped;
+
+          setEssayRows((prev) =>
+            prev.map((row) => (row.id === er.id ? { ...row, score_obtained: savedScore } : row))
+          );
+          setEssayDraftScores((prev) => ({ ...prev, [er.id]: String(savedScore) }));
+          setEssayErrorMap((prev) => {
+            if (!(er.id in prev)) return prev;
+            const next = { ...prev };
+            delete next[er.id];
+            return next;
+          });
+
+          if (selectedExamId) {
+            try {
+              const refreshedResults = await getExamResults(selectedExamId);
+              setResultRows(refreshedResults);
+            } catch {
+              // Keep saved essay score even if results table refresh fails transiently
+            }
+          }
+
+          notify(
+            'success',
+            `Skor essay ${er.student_name} disimpan (${savedScore}/${er.max_score}, Nilai akhir: ${res.final_grade ?? '-'}).`
+          );
+          return true;
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : 'Gagal menyimpan skor essay.';
+          setEssayErrorMap((prev) => ({ ...prev, [er.id]: errMsg }));
+          notify('error', errMsg);
+          return false;
+        } finally {
+          setEssaySavingIds((prev) => {
+            const next = { ...prev };
+            delete next[er.id];
+            return next;
+          });
+        }
+      })();
+
+      essaySavePromisesRef.current.set(er.id, savePromise);
+      try {
+        return await savePromise;
+      } finally {
+        if (essaySavePromisesRef.current.get(er.id) === savePromise) {
+          essaySavePromisesRef.current.delete(er.id);
+        }
+      }
+    },
+    [essayDraftScores, notify, selectedExamId]
+  );
+
   const handleSyncToAcademicRecords = async () => {
     if (!selectedExamId) return;
+
+    if (hasSavingEssays || essaySavePromisesRef.current.size > 0) {
+      notify('error', 'Masih ada skor esai yang sedang disimpan. Tunggu hingga selesai sebelum sinkronisasi.');
+      return;
+    }
+
+    if (hasInvalidEssays) {
+      notify('error', 'Perbaiki skor esai yang belum valid sebelum menyinkronkan nilai.');
+      return;
+    }
+
+    // Flush any pending modified essay inputs before syncing
+    const dirtyEssays = essayRows.filter((er) => {
+      const raw = (essayDraftScores[er.id] ?? String(er.score_obtained)).trim();
+      const num = Number(raw);
+      if (!Number.isFinite(num)) return false;
+      const clamped = Math.min(er.max_score, Math.max(0, num));
+      return clamped !== er.score_obtained;
+    });
+    if (dirtyEssays.length > 0) {
+      const saveResults = await Promise.all(dirtyEssays.map((er) => commitEssayScore(er)));
+      if (saveResults.some((ok) => !ok)) {
+        notify('error', 'Sinkronisasi dibatalkan karena sebagian skor esai gagal disimpan.');
+        return;
+      }
+    }
+
+    const targetSemesterId = effectiveSyncSemesterId || activeSemester?.id || null;
+    if (!targetSemesterId) {
+      notify('error', 'Semester tujuan belum tersedia. Aktifkan atau pilih semester sebelum menyinkronkan nilai.');
+      return;
+    }
+    if (isSyncSemesterLocked) {
+      notify('error', 'Semester tujuan sedang terkunci. Pilih semester yang aktif dan tidak terkunci.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const res = await syncResultsToAcademicRecords(selectedExamId);
-      if (res.success) {
-        await loadExamOperationalData(selectedExamId);
-        notify('success', `${res.synced_count ?? 0} nilai siswa disinkronkan ke Nilai Akademik.`);
+      const res = await syncResultsToAcademicRecords(selectedExamId, undefined, targetSemesterId);
+      if (res && res.success) {
+        await loadExamOperationalData(selectedExamId, { scope: 'results' });
+        const semLabel = selectedSyncSemester
+          ? formatSemesterOptionLabel(selectedSyncSemester)
+          : activeSemester
+            ? formatSemesterOptionLabel(activeSemester)
+            : 'semester aktif';
+        notify('success', `${res.synced_count ?? 0} nilai siswa disinkronkan ke Nilai Akademik (${semLabel}).`);
       } else {
-        notify('error', res.message ?? 'Sinkronisasi gagal.');
+        const errMsg =
+          (res as { message?: string; error?: string } | null)?.message ||
+          (res as { message?: string; error?: string } | null)?.error ||
+          'Sinkronisasi gagal.';
+        notify('error', errMsg);
       }
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal sinkronisasi nilai.');
@@ -546,6 +880,31 @@ const CbtDashboardPage: React.FC = () => {
         notify('error', 'Tidak ada siswa aktif pada kelas peserta ujian ini.');
         return;
       }
+      const examSemester = exam.semester_id
+        ? semesters.find((s) => s.id === exam.semester_id) ?? null
+        : null;
+      const rawAcademicYear =
+        examSemester?.academic_years?.name ||
+        selectedSyncSemester?.academic_years?.name ||
+        activeAcademicYear?.name ||
+        (activeSemester as { academic_year?: string | null; academic_years?: { name?: string | null } | null } | null)?.academic_year ||
+        (activeSemester as { academic_years?: { name?: string | null } | null } | null)?.academic_years?.name ||
+        '';
+      const examYearNum = Number(exam.exam_date?.slice(0, 4));
+      const examMonthNum = Number(exam.exam_date?.slice(5, 7));
+      const fallbackYearRange =
+        Number.isFinite(examYearNum) && examYearNum > 2000
+          ? examMonthNum >= 7
+            ? `${examYearNum}/${examYearNum + 1}`
+            : `${examYearNum - 1}/${examYearNum}`
+          : '';
+      const resolvedAcademicYear = rawAcademicYear.trim() || fallbackYearRange;
+      const academicYear = resolvedAcademicYear
+        ? /tahun pelajaran/i.test(resolvedAcademicYear)
+          ? resolvedAcademicYear
+          : `Tahun Pelajaran ${resolvedAcademicYear}`
+        : undefined;
+
       await printParticipantLoginCards({
         examTitle: exam.title,
         subject: exam.subject,
@@ -553,6 +912,7 @@ const CbtDashboardPage: React.FC = () => {
         examTime: `${exam.start_time.slice(0, 5)}–${exam.end_time.slice(0, 5)}`,
         examToken: exam.token,
         examUrl: `${window.location.origin}/cbt/ujian`,
+        ...(academicYear ? { academicYear } : {}),
         students,
       });
     } catch (err) {
@@ -566,13 +926,80 @@ const CbtDashboardPage: React.FC = () => {
     if (!window.confirm(`Paksa kumpulkan ujian atas nama "${row.student_name}" sekarang?`)) return;
     setLoading(true);
     try {
-      await forceSubmitParticipant(row.id);
+      const res = await forceSubmitParticipant(row.id);
+      if (!res || res.success === false) {
+        const errMsg =
+          (res as { message?: string; error?: string } | null)?.message ||
+          (res as { message?: string; error?: string } | null)?.error ||
+          'Gagal memaksa kumpulkan ujian.';
+        notify('error', errMsg);
+        return;
+      }
       notify('success', `Ujian ${row.student_name} berhasil dipaksa kumpulkan.`);
-      await loadExamOperationalData(selectedExamId);
+      await loadExamOperationalData(selectedExamId, { scope: 'monitoring' });
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal memaksa kumpulkan ujian.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleExtendDeadline = async (row: CbtMonitoringRow, extraMinutes = 15) => {
+    setLoading(true);
+    try {
+      const res = await extendParticipantDeadline(row.id, extraMinutes);
+      if (!res || res.success === false) {
+        const errMsg =
+          (res as { message?: string; error?: string } | null)?.message ||
+          (res as { message?: string; error?: string } | null)?.error ||
+          'Gagal menambah waktu peserta.';
+        notify('error', errMsg);
+        return;
+      }
+      notify('success', `Waktu ${row.student_name} ditambah +${extraMinutes} menit.`);
+      await loadExamOperationalData(selectedExamId, { scope: 'monitoring' });
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menambah waktu peserta.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFinalizeExpired = async () => {
+    if (!selectedExamId) return;
+    setLoading(true);
+    try {
+      const res = await finalizeExpiredParticipants(selectedExamId);
+      if (!res || res.success === false) {
+        const errMsg =
+          (res as { message?: string; error?: string } | null)?.message ||
+          (res as { message?: string; error?: string } | null)?.error ||
+          'Gagal finalisasi peserta kedaluwarsa.';
+        notify('error', errMsg);
+        return;
+      }
+      notify('success', `${res.finalized_count ?? 0} peserta kedaluwarsa berhasil difinalisasi.`);
+      await loadExamOperationalData(selectedExamId, { scope: 'monitoring' });
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal finalisasi massal.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetStudentSession = async (row: CbtMonitoringRow) => {
+    if (row.status === 'SUBMITTED' || row.status === 'FORCE_SUBMITTED') {
+      const confirmed = window.confirm(
+        `Peserta "${row.student_name}" sudah berstatus ${row.status}. Yakin ingin mereset sesi login peserta ini?`
+      );
+      if (!confirmed) return;
+    }
+    try {
+      await resetStudentSession(row.exam_id, row.student_id);
+      notify('success', `Sesi login ${row.student_name} berhasil direset.`);
+      await loadExamOperationalData(selectedExamId, { scope: 'monitoring' });
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mereset sesi siswa.');
     }
   };
 
@@ -1528,7 +1955,7 @@ const CbtDashboardPage: React.FC = () => {
             </select>
             <button
               type="button"
-              onClick={() => void loadExamOperationalData(selectedExamId)}
+              onClick={() => void loadExamOperationalData(selectedExamId, { scope: 'monitoring' })}
               className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -1548,15 +1975,7 @@ const CbtDashboardPage: React.FC = () => {
             <button
               type="button"
               disabled={loading || !selectedExamId}
-              onClick={() => {
-                if (!selectedExamId) return;
-                void finalizeExpiredParticipants(selectedExamId)
-                  .then((res) => {
-                    notify('success', `${res.finalized_count ?? 0} peserta kedaluwarsa berhasil difinalisasi.`);
-                    return loadExamOperationalData(selectedExamId);
-                  })
-                  .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal finalisasi massal.'));
-              }}
+              onClick={() => void handleFinalizeExpired()}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
             >
               Finalisasi Expired
@@ -1630,14 +2049,7 @@ const CbtDashboardPage: React.FC = () => {
                             <button
                               type="button"
                               disabled={loading}
-                              onClick={() => {
-                                void extendParticipantDeadline(row.id, 15)
-                                  .then(() => {
-                                    notify('success', `Waktu ${row.student_name} ditambah +15 menit.`);
-                                    return loadExamOperationalData(selectedExamId);
-                                  })
-                                  .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal tambah waktu.'));
-                              }}
+                              onClick={() => void handleExtendDeadline(row, 15)}
                               className="inline-flex items-center gap-1 px-2.5 min-h-[38px] py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/60 dark:text-sky-300 text-sky-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                               title="Tambah waktu 15 menit"
                             >
@@ -1647,16 +2059,7 @@ const CbtDashboardPage: React.FC = () => {
                         )}
                         <button
                           type="button"
-                          onClick={() =>
-                            void resetStudentSession(row.exam_id, row.student_id)
-                              .then(() => {
-                                notify('success', `Sesi login ${row.student_name} berhasil direset.`);
-                                return loadExamOperationalData(selectedExamId);
-                              })
-                              .catch((err) =>
-                                notify('error', err instanceof Error ? err.message : 'Gagal mereset sesi siswa.')
-                              )
-                          }
+                          onClick={() => void handleResetStudentSession(row)}
                           className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
                         >
                           <Unlock className="w-3.5 h-3.5" /> Reset Login
@@ -1724,14 +2127,7 @@ const CbtDashboardPage: React.FC = () => {
                                 <button
                                   type="button"
                                   disabled={loading}
-                                  onClick={() => {
-                                    void extendParticipantDeadline(row.id, 15)
-                                      .then(() => {
-                                        notify('success', `Waktu ${row.student_name} ditambah +15 menit.`);
-                                        return loadExamOperationalData(selectedExamId);
-                                      })
-                                      .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal tambah waktu.'));
-                                  }}
+                                  onClick={() => void handleExtendDeadline(row, 15)}
                                   className="inline-flex items-center gap-1 px-2.5 min-h-[36px] py-1.5 rounded-lg bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/60 dark:text-sky-300 text-sky-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                                   title="Tambah waktu 15 menit"
                                 >
@@ -1741,16 +2137,7 @@ const CbtDashboardPage: React.FC = () => {
                             )}
                             <button
                               type="button"
-                              onClick={() =>
-                                void resetStudentSession(row.exam_id, row.student_id)
-                                  .then(() => {
-                                    notify('success', `Sesi login ${row.student_name} berhasil direset.`);
-                                    return loadExamOperationalData(selectedExamId);
-                                  })
-                                  .catch((err) =>
-                                    notify('error', err instanceof Error ? err.message : 'Gagal mereset sesi siswa.')
-                                  )
-                              }
+                              onClick={() => void handleResetStudentSession(row)}
                               className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
                             >
                               <Unlock className="w-3.5 h-3.5" /> Reset Login
@@ -1804,39 +2191,124 @@ const CbtDashboardPage: React.FC = () => {
       {/* TAB 4: HASIL & SINKRONISASI NILAI */}
       {activeTab === 'results' && (
         <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <select
-              aria-label="Pilih ujian untuk hasil nilai"
-              value={selectedExamId}
-              onChange={(e) => setSelectedExamId(e.target.value)}
-              className={`${INPUT_CLASS} sm:max-w-md`}
-            >
-              {exams.length === 0 && <option value="">Belum ada ujian</option>}
-              {exams.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.title} ({ex.subject})
-                </option>
-              ))}
-            </select>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleExportExcel()}
-                disabled={loading || resultRows.length === 0}
-                className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/70 dark:bg-brand-950/40 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-700 dark:text-brand-300 text-sm font-semibold disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                <span>Ekspor Excel (.xlsx)</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSyncToAcademicRecords}
-                disabled={loading || resultRows.length === 0}
-                className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
-              >
-                <Send className="w-4 h-4 shrink-0" />
-                <span>Sinkronkan ke Nilai Akademik</span>
-              </button>
+          <div className="space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
+                <select
+                  aria-label="Pilih ujian untuk hasil nilai"
+                  value={selectedExamId}
+                  onChange={(e) => setSelectedExamId(e.target.value)}
+                  className={`${INPUT_CLASS} sm:max-w-sm`}
+                >
+                  {exams.length === 0 && <option value="">Belum ada ujian</option>}
+                  {exams.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.title} ({ex.subject})
+                    </option>
+                  ))}
+                </select>
+                <div className="relative flex items-center sm:min-w-[260px]">
+                  <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400 absolute left-3 pointer-events-none" />
+                  <select
+                    aria-label="Pilih semester tujuan sinkronisasi"
+                    value={effectiveSyncSemesterId}
+                    onChange={(e) => setSyncSemesterId(e.target.value)}
+                    disabled={semesterLoading || loading}
+                    className={`${INPUT_CLASS} pl-9`}
+                  >
+                    {semesters.length === 0 && !activeSemester && (
+                      <option value="">
+                        {semesterLoading ? 'Memuat semester...' : 'Belum ada semester aktif'}
+                      </option>
+                    )}
+                    {semesters.length === 0 && activeSemester && (
+                      <option value={activeSemester.id}>
+                        {formatSemesterOptionLabel(activeSemester)}
+                      </option>
+                    )}
+                    {semesters.map((sem) => (
+                      <option key={sem.id} value={sem.id}>
+                        {formatSemesterOptionLabel(sem)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleExportExcel()}
+                  disabled={loading || resultRows.length === 0}
+                  className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/70 dark:bg-brand-950/40 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-700 dark:text-brand-300 text-sm font-semibold disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                  <span>Ekspor Excel (.xlsx)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSyncToAcademicRecords()}
+                  disabled={
+                    loading ||
+                    semesterLoading ||
+                    resultRows.length === 0 ||
+                    !effectiveSyncSemesterId ||
+                    isSyncSemesterLocked ||
+                    hasSavingEssays ||
+                    hasInvalidEssays
+                  }
+                  className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] transition-all cursor-pointer"
+                >
+                  {hasSavingEssays ? (
+                    <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                  ) : (
+                    <Send className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {hasSavingEssays
+                      ? `Menyimpan Skor Esai (${savingEssayCount})...`
+                      : 'Sinkronkan ke Nilai Akademik'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Semester Target & Sync Readiness Banner */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs bg-slate-50/80 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/80">
+              {isSyncSemesterLocked ? (
+                <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-medium">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>
+                    Semester tujuan terkunci — nilai tidak dapat disinkronkan. Pilih semester aktif yang tidak terkunci.
+                  </span>
+                </div>
+              ) : !effectiveSyncSemesterId && !semesterLoading ? (
+                <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-medium">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    Semester aktif belum ditemukan. Atur semester aktif di Pengaturan Semester agar nilai muncul di Daftar Nilai &amp; Rapor.
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                  <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    Target sinkronisasi Daftar Nilai &amp; Rapor:{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {selectedSyncSemester
+                        ? formatSemesterOptionLabel(selectedSyncSemester)
+                        : activeSemester
+                          ? formatSemesterOptionLabel(activeSemester)
+                          : 'Memuat...'}
+                    </strong>
+                  </span>
+                </div>
+              )}
+              {hasInvalidEssays && (
+                <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400 font-semibold">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  Perbaiki skor esai tidak valid sebelum sinkronisasi
+                </span>
+              )}
             </div>
           </div>
 
@@ -1938,53 +2410,97 @@ const CbtDashboardPage: React.FC = () => {
                 Koreksi Jawaban Essay ({essayRows.length})
               </h3>
               <div className="space-y-3">
-                {essayRows.map((er) => (
-                  <div
-                    key={er.id}
-                    className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 space-y-2.5"
-                  >
-                    <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      {er.student_name} <span className="font-normal text-slate-400">({er.student_nis})</span>
-                      <div className="font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                        {er.question_text}
+                {essayRows.map((er) => {
+                  const draftValue = essayDraftScores[er.id] ?? String(er.score_obtained);
+                  const isSavingThis = Boolean(essaySavingIds[er.id]);
+                  const serverError = essayErrorMap[er.id];
+                  const trimmedDraft = draftValue.trim();
+                  const parsedDraft = Number(trimmedDraft);
+                  const isOutOfRange =
+                    trimmedDraft !== '' &&
+                    Number.isFinite(parsedDraft) &&
+                    (parsedDraft < 0 || parsedDraft > er.max_score);
+                  const isModified =
+                    trimmedDraft !== '' &&
+                    Number.isFinite(parsedDraft) &&
+                    Math.min(er.max_score, Math.max(0, parsedDraft)) !== er.score_obtained;
+
+                  return (
+                    <div
+                      key={er.id}
+                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 space-y-2.5"
+                    >
+                      <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        {er.student_name} <span className="font-normal text-slate-400">({er.student_nis})</span>
+                        <div className="font-normal text-slate-500 dark:text-slate-400 mt-0.5">
+                          {er.question_text}
+                        </div>
                       </div>
+                      <div className="text-sm text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/80 dark:border-slate-700 whitespace-pre-line">
+                        {er.student_answer || '(Tidak dijawab)'}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <label
+                          htmlFor={`essay-score-${er.id}`}
+                          className="text-xs font-semibold text-slate-600 dark:text-slate-300"
+                        >
+                          Skor:
+                        </label>
+                        <input
+                          id={`essay-score-${er.id}`}
+                          type="number"
+                          min={0}
+                          max={er.max_score}
+                          step={0.5}
+                          value={draftValue}
+                          disabled={isSavingThis}
+                          onChange={(e) => handleEssayScoreChange(er, e.target.value)}
+                          onBlur={(e) => void commitEssayScore(er, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void commitEssayScore(er, e.currentTarget.value);
+                            }
+                          }}
+                          className={`w-24 px-3 py-1.5 min-h-[40px] rounded-xl border bg-white dark:bg-slate-900 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 disabled:opacity-60 ${
+                            serverError || isOutOfRange
+                              ? 'border-rose-400 dark:border-rose-600 focus:ring-rose-500'
+                              : 'border-slate-300 dark:border-slate-700 focus:ring-brand-500'
+                          }`}
+                        />
+                        <span className="text-xs text-slate-500 dark:text-slate-400">/ maks {er.max_score}</span>
+                        {isSavingThis ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 dark:text-brand-400">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Menyimpan...
+                          </span>
+                        ) : isModified ? (
+                          <button
+                            type="button"
+                            onClick={() => void commitEssayScore(er)}
+                            className="px-2.5 py-1 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition cursor-pointer"
+                          >
+                            Simpan
+                          </button>
+                        ) : (
+                          !serverError &&
+                          !isOutOfRange && (
+                            <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Tersimpan
+                            </span>
+                          )
+                        )}
+                      </div>
+                      {(serverError || isOutOfRange) && (
+                        <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                          {serverError ||
+                            `Nilai harus antara 0 dan ${er.max_score} (akan otomatis disesuaikan saat disimpan).`}
+                        </p>
+                      )}
                     </div>
-                    <div className="text-sm text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/80 dark:border-slate-700 whitespace-pre-line">
-                      {er.student_answer || '(Tidak dijawab)'}
-                    </div>
-                    <div className="flex items-center gap-2.5">
-                      <label htmlFor={`essay-score-${er.id}`} className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Skor:
-                      </label>
-                      <input
-                        id={`essay-score-${er.id}`}
-                        type="number"
-                        min={0}
-                        max={er.max_score}
-                        step={0.5}
-                        defaultValue={er.score_obtained}
-                        onBlur={(e) => {
-                          const val = Number(e.target.value);
-                          if (!Number.isNaN(val) && val !== er.score_obtained) {
-                            void gradeEssayAnswer(er.id, val)
-                              .then((res) => {
-                                notify(
-                                  'success',
-                                  `Skor essay ${er.student_name} disimpan (Nilai akhir: ${res.final_grade ?? '-'}).`
-                                );
-                                return loadExamOperationalData(selectedExamId);
-                              })
-                              .catch((err) =>
-                                notify('error', err instanceof Error ? err.message : 'Gagal menyimpan skor essay.')
-                              );
-                          }
-                        }}
-                        className="w-24 px-3 py-1.5 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                      />
-                      <span className="text-xs text-slate-500 dark:text-slate-400">/ maks {er.max_score}</span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

@@ -37,6 +37,18 @@ import {
 const DEVICE_FP_KEY = 'guru_cerdas_cbt_device_fp';
 const QUEUE_KEY_PREFIX = 'guru_cerdas_cbt_queue_';
 const CHEAT_QUEUE_PREFIX = 'guru_cerdas_cbt_cheats_';
+const ACTIVE_SESSION_KEY = 'guru_cerdas_cbt_active_session';
+const ESSAY_MAX_LENGTH = 15000;
+
+let inMemoryDeviceFp: string | null = null;
+
+interface PersistedCbtSession {
+  session: CbtStartExamResponse;
+  deadlineMs: number;
+  currentIdx: number;
+  answers: Record<string, { answer: unknown; is_doubt: boolean }>;
+  cheatCount: number;
+}
 
 function safeReadStorage(key: string): string | null {
   try {
@@ -62,12 +74,61 @@ function safeRemoveStorage(key: string): void {
   }
 }
 
+function safeReadSessionStorage(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeWriteSessionStorage(key: string, value: string): void {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // Ignore quota/private-mode storage errors
+  }
+}
+
+function safeRemoveSessionStorage(key: string): void {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage removal errors
+  }
+}
+
 function getOrCreateDeviceFingerprint(): string {
-  const existing = safeReadStorage(DEVICE_FP_KEY);
-  if (existing) return existing;
+  const fromLocal = safeReadStorage(DEVICE_FP_KEY);
+  if (fromLocal) {
+    inMemoryDeviceFp = fromLocal;
+    safeWriteSessionStorage(DEVICE_FP_KEY, fromLocal);
+    return fromLocal;
+  }
+  const fromSession = safeReadSessionStorage(DEVICE_FP_KEY);
+  if (fromSession) {
+    inMemoryDeviceFp = fromSession;
+    safeWriteStorage(DEVICE_FP_KEY, fromSession);
+    return fromSession;
+  }
+  if (inMemoryDeviceFp) return inMemoryDeviceFp;
+
   const created = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  inMemoryDeviceFp = created;
   safeWriteStorage(DEVICE_FP_KEY, created);
+  safeWriteSessionStorage(DEVICE_FP_KEY, created);
   return created;
+}
+
+function getOrientationAngle(): number | null {
+  try {
+    if (typeof window !== 'undefined' && window.screen?.orientation && typeof window.screen.orientation.angle === 'number') {
+      return window.screen.orientation.angle;
+    }
+  } catch {
+    // Ignore unsupported orientation API
+  }
+  return null;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -78,16 +139,144 @@ function formatClock(totalSeconds: number): string {
   return [h, m, sec].map((v) => String(v).padStart(2, '0')).join(':');
 }
 
-function isAnswerFilled(ans: unknown): boolean {
-  if (ans === undefined || ans === null || ans === '') return false;
+function safeParseJson<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function isAnswerFilled(ans: unknown, question?: CbtSanitizedQuestion): boolean {
+  if (ans === undefined || ans === null) return false;
+  if (question?.question_type === 'ESSAY') {
+    return typeof ans === 'string' && ans.trim().length > 0;
+  }
+  if (typeof ans === 'string') {
+    return ans.trim().length > 0;
+  }
   if (Array.isArray(ans)) return ans.length > 0;
   if (typeof ans === 'object') {
-    return Object.values(ans as Record<string, unknown>).some(
-      (v) => v !== undefined && v !== null && String(v).trim() !== ''
-    );
+    const ansMap = ans as Record<string, unknown>;
+    if (
+      (question?.question_type === 'BENAR_SALAH' || question?.question_type === 'MENJODOHKAN') &&
+      question.options.length > 0
+    ) {
+      return question.options.every((opt) => {
+        const val = ansMap[opt.option_label];
+        return val !== undefined && val !== null && String(val).trim() !== '';
+      });
+    }
+    const vals = Object.values(ansMap);
+    return vals.length > 0 && vals.every((v) => v !== undefined && v !== null && String(v).trim() !== '');
   }
   return true;
 }
+
+function isAnswerPartial(ans: unknown, question?: CbtSanitizedQuestion): boolean {
+  if (!question || (question.question_type !== 'BENAR_SALAH' && question.question_type !== 'MENJODOHKAN')) {
+    return false;
+  }
+  if (isAnswerFilled(ans, question)) return false;
+  if (!ans || typeof ans !== 'object' || Array.isArray(ans)) return false;
+  return Object.values(ans as Record<string, unknown>).some(
+    (v) => v !== undefined && v !== null && String(v).trim() !== ''
+  );
+}
+
+interface RetryableExamImageProps {
+  src: string;
+  alt: string;
+  className?: string;
+  loading?: 'eager' | 'lazy';
+  title?: string;
+  onClick?: (e: React.MouseEvent<HTMLElement>) => void;
+  useSpanRetryTrigger?: boolean;
+}
+
+const RetryableExamImage: React.FC<RetryableExamImageProps> = ({
+  src,
+  alt,
+  className,
+  loading,
+  title,
+  onClick,
+  useSpanRetryTrigger = false,
+}) => {
+  const [loadState, setLoadState] = useState<{ src: string; failed: boolean; retryCount: number }>({
+    src,
+    failed: false,
+    retryCount: 0,
+  });
+
+  const isCurrentSrc = loadState.src === src;
+  const failed = isCurrentSrc && loadState.failed;
+  const retryCount = isCurrentSrc ? loadState.retryCount : 0;
+
+  if (failed) {
+    const handleRetry = (e: React.SyntheticEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      setLoadState((prev) => ({
+        src,
+        failed: false,
+        retryCount: (prev.src === src ? prev.retryCount : 0) + 1,
+      }));
+    };
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="inline-flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-800 dark:text-amber-200 mt-1"
+      >
+        <span>Gambar gagal dimuat.</span>
+        {useSpanRetryTrigger ? (
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={handleRetry}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') handleRetry(e);
+            }}
+            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
+          >
+            Muat Ulang
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
+          >
+            Muat Ulang
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const effectiveSrc =
+    retryCount > 0 ? `${src}${src.includes('?') ? '&' : '?'}retry=${retryCount}` : src;
+
+  return (
+    <img
+      src={effectiveSrc}
+      alt={alt}
+      loading={loading}
+      decoding="async"
+      title={title}
+      onClick={onClick}
+      onError={() =>
+        setLoadState((prev) => ({
+          src,
+          failed: true,
+          retryCount: prev.src === src ? prev.retryCount : 0,
+        }))
+      }
+      className={className}
+    />
+  );
+};
 
 const CbtStudentExamPage: React.FC = () => {
   // Login state
@@ -129,6 +318,25 @@ const CbtStudentExamPage: React.FC = () => {
   const dirtyQueueRef = useRef<Map<string, CbtBatchAnswerItem>>(new Map());
   const lastCheatTsRef = useRef<number>(0);
   const autoSubmittedRef = useRef<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
+  const autoSubmitRetryCountRef = useRef<number>(0);
+  const autoSubmitNextRetryAtRef = useRef<number>(0);
+  const lastOrientationRef = useRef<number | null>(getOrientationAngle());
+  const lastInternalInteractTsRef = useRef<number>(0);
+  const blurTimerRef = useRef<number | null>(null);
+  const restoredFromStorageRef = useRef<boolean>(false);
+  const flushAnswerQueueRef = useRef<(forceHeartbeat?: boolean) => Promise<boolean>>(async () => false);
+  const isFlushingCheatsRef = useRef<boolean>(false);
+  const lastZoomEscTsRef = useRef<number>(0);
+
+  const clearSensitiveLoginInputs = useCallback(() => {
+    setNis('');
+    setAccessCode('');
+  }, []);
+
+  const clearActiveSessionStorage = useCallback(() => {
+    safeRemoveSessionStorage(ACTIVE_SESSION_KEY);
+  }, []);
 
   const questions: CbtSanitizedQuestion[] = useMemo(
     () => session?.questions ?? [],
@@ -137,9 +345,84 @@ const CbtStudentExamPage: React.FC = () => {
   const currentQ = questions[currentIdx];
 
   const answeredCount = useMemo(
-    () => questions.filter((q) => isAnswerFilled(answers[q.question_id]?.answer)).length,
+    () => questions.filter((q) => isAnswerFilled(answers[q.question_id]?.answer, q)).length,
     [answers, questions]
   );
+
+  // Restore active exam metadata (without raw credentials) across reload or mobile tab eviction
+  useEffect(() => {
+    const raw = safeReadSessionStorage(ACTIVE_SESSION_KEY);
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as Partial<PersistedCbtSession>;
+      if (
+        !parsed?.session?.session_token ||
+        !parsed.session.participant_id ||
+        !Array.isArray(parsed.session.questions)
+      ) {
+        safeRemoveSessionStorage(ACTIVE_SESSION_KEY);
+        return;
+      }
+
+      const pid = parsed.session.participant_id;
+      const merged: Record<string, { answer: unknown; is_doubt: boolean }> = {
+        ...(parsed.session.saved_answers ?? {}),
+        ...(parsed.answers ?? {}),
+      };
+      const rawQueue = safeReadStorage(`${QUEUE_KEY_PREFIX}${pid}`);
+      dirtyQueueRef.current.clear();
+      if (rawQueue) {
+        try {
+          const parsedQueue = JSON.parse(rawQueue);
+          if (Array.isArray(parsedQueue)) {
+            for (const item of parsedQueue as CbtBatchAnswerItem[]) {
+              if (item && typeof item.question_id === 'string') {
+                merged[item.question_id] = { answer: item.answer, is_doubt: Boolean(item.is_doubt) };
+                dirtyQueueRef.current.set(item.question_id, item);
+              }
+            }
+          }
+        } catch {
+          safeRemoveStorage(`${QUEUE_KEY_PREFIX}${pid}`);
+        }
+      }
+
+      const restoredDeadline =
+        typeof parsed.deadlineMs === 'number' && parsed.deadlineMs > 0
+          ? parsed.deadlineMs
+          : Date.now() + (parsed.session.remaining_seconds ?? 0) * 1000;
+      const restoredRemaining = Math.max(0, Math.ceil((restoredDeadline - Date.now()) / 1000));
+      const maxIdx = Math.max(0, parsed.session.questions.length - 1);
+      const restoredIdx = Math.min(Math.max(0, Number(parsed.currentIdx) || 0), maxIdx);
+
+      deadlineMsRef.current = restoredDeadline;
+      autoSubmittedRef.current = false;
+      autoSubmitRetryCountRef.current = 0;
+      autoSubmitNextRetryAtRef.current = 0;
+      restoredFromStorageRef.current = true;
+      setAnswers(merged);
+      setRemainingSec(restoredRemaining);
+      setCurrentIdx(restoredIdx);
+      setCheatCount(Number(parsed.cheatCount ?? parsed.session.cheat_count ?? 0));
+      setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
+      setSession(parsed.session);
+    } catch {
+      safeRemoveSessionStorage(ACTIVE_SESSION_KEY);
+    }
+  }, []);
+
+  // Persist active exam metadata (without raw credentials) to sessionStorage
+  useEffect(() => {
+    if (!session?.session_token || !session.participant_id) return;
+    const payload: PersistedCbtSession = {
+      session,
+      deadlineMs: deadlineMsRef.current,
+      currentIdx,
+      answers,
+      cheatCount,
+    };
+    safeWriteSessionStorage(ACTIVE_SESSION_KEY, JSON.stringify(payload));
+  }, [answers, cheatCount, currentIdx, session]);
 
   // Persist offline queue to localStorage so reload/signal drop never loses answers
   const persistDirtyQueue = useCallback((participantId: string) => {
@@ -147,15 +430,18 @@ const CbtStudentExamPage: React.FC = () => {
     safeWriteStorage(`${QUEUE_KEY_PREFIX}${participantId}`, JSON.stringify(arr));
   }, []);
 
-  const flushAnswerQueue = useCallback(async (): Promise<boolean> => {
+  const flushAnswerQueue = useCallback(async (forceHeartbeat = false): Promise<boolean> => {
     if (!session?.session_token || !session.participant_id) return false;
     if (flushPromiseRef.current) return flushPromiseRef.current;
-    if (dirtyQueueRef.current.size === 0 || !navigator.onLine) return dirtyQueueRef.current.size === 0;
+    if (!navigator.onLine) return dirtyQueueRef.current.size === 0;
+    if (dirtyQueueRef.current.size === 0 && !forceHeartbeat) return true;
 
     const run = (async (): Promise<boolean> => {
       isFlushingRef.current = true;
       const batch = Array.from(dirtyQueueRef.current.values());
-      setSyncState('syncing');
+      if (batch.length > 0) {
+        setSyncState('syncing');
+      }
       try {
         const res = await studentSaveAnswersBatch(
           session.session_token!,
@@ -167,10 +453,18 @@ const CbtStudentExamPage: React.FC = () => {
             const latest = dirtyQueueRef.current.get(item.question_id);
             if (latest === item) dirtyQueueRef.current.delete(item.question_id);
           }
-          persistDirtyQueue(session.participant_id!);
+          if (batch.length > 0) {
+            persistDirtyQueue(session.participant_id!);
+          }
           if (typeof res.remaining_seconds === 'number') {
             deadlineMsRef.current = Date.now() + res.remaining_seconds * 1000;
             setRemainingSec(res.remaining_seconds);
+            // If teacher granted +15m time extension, re-enable future auto-submit cleanly
+            if (res.remaining_seconds > 5) {
+              autoSubmittedRef.current = false;
+              autoSubmitRetryCountRef.current = 0;
+              autoSubmitNextRetryAtRef.current = 0;
+            }
           }
           setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
           return true;
@@ -182,7 +476,10 @@ const CbtStudentExamPage: React.FC = () => {
             void document.exitFullscreen().catch(() => undefined);
           }
           if (res.code === 'EXAM_CLOSED') {
+            dirtyQueueRef.current.clear();
             safeRemoveStorage(`${QUEUE_KEY_PREFIX}${session.participant_id}`);
+            clearActiveSessionStorage();
+            clearSensitiveLoginInputs();
             setSubmittedResult({
               success: true,
               message: res.message ?? 'Ujian telah ditutup atau dikumpulkan oleh pengawas.',
@@ -190,16 +487,19 @@ const CbtStudentExamPage: React.FC = () => {
             setSession(null);
           } else if (res.code === 'SESSION_EXPIRED') {
             // Return to login cleanly while keeping localStorage queue intact for resume
+            autoSubmittedRef.current = true;
+            clearActiveSessionStorage();
+            clearSensitiveLoginInputs();
             setSession(null);
           } else if (res.code === 'TIME_EXPIRED') {
             deadlineMsRef.current = Date.now();
             setRemainingSec(0);
           }
         }
-        setSyncState('pending');
+        setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
         return false;
       } catch {
-        setSyncState('pending');
+        setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
         return false;
       } finally {
         isFlushingRef.current = false;
@@ -209,19 +509,136 @@ const CbtStudentExamPage: React.FC = () => {
 
     flushPromiseRef.current = run;
     return run;
-  }, [persistDirtyQueue, session]);
+  }, [clearActiveSessionStorage, clearSensitiveLoginInputs, persistDirtyQueue, session]);
+
+  const flushCheatQueue = useCallback(async (): Promise<void> => {
+    if (!session?.session_token || !session.participant_id) return;
+    if (!navigator.onLine) return;
+    if (isFlushingCheatsRef.current) return;
+
+    const key = `${CHEAT_QUEUE_PREFIX}${session.participant_id}`;
+    const raw = safeReadStorage(key);
+    const parsed = safeParseJson<unknown>(raw, []);
+    const queued = Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      : [];
+    if (queued.length === 0) {
+      if (raw !== null) safeRemoveStorage(key);
+      return;
+    }
+
+    isFlushingCheatsRef.current = true;
+    try {
+      const remaining: string[] = [];
+      let failed = false;
+      for (let i = 0; i < queued.length; i++) {
+        if (failed || !navigator.onLine) {
+          remaining.push(queued[i]);
+          continue;
+        }
+        try {
+          const res = await studentRecordCheat(session.session_token, session.participant_id, queued[i]);
+          if (typeof res.cheat_count === 'number') {
+            setCheatCount(res.cheat_count);
+          }
+          if (res.force_submitted && res.submit_result) {
+            safeRemoveStorage(key);
+            dirtyQueueRef.current.clear();
+            safeRemoveStorage(`${QUEUE_KEY_PREFIX}${session.participant_id}`);
+            clearActiveSessionStorage();
+            clearSensitiveLoginInputs();
+            setFullscreenBlocked(false);
+            if (document.fullscreenElement && document.exitFullscreen) {
+              void document.exitFullscreen().catch(() => undefined);
+            }
+            setSubmittedResult(res.submit_result);
+            setSession(null);
+            return;
+          }
+        } catch {
+          failed = true;
+          remaining.push(queued[i]);
+        }
+      }
+      if (remaining.length > 0) {
+        safeWriteStorage(key, JSON.stringify(remaining.slice(-20)));
+      } else {
+        safeRemoveStorage(key);
+      }
+    } finally {
+      isFlushingCheatsRef.current = false;
+    }
+  }, [clearActiveSessionStorage, clearSensitiveLoginInputs, session]);
+
+  useEffect(() => {
+    flushAnswerQueueRef.current = flushAnswerQueue;
+  }, [flushAnswerQueue]);
+
+  // Immediately re-sync remaining time / force-submit status after restoring from sessionStorage
+  useEffect(() => {
+    if (!session || !restoredFromStorageRef.current) return;
+    restoredFromStorageRef.current = false;
+    void flushAnswerQueue(true);
+    void flushCheatQueue();
+  }, [flushAnswerQueue, flushCheatQueue, session]);
+
+  // Close zoomed image modal on Escape without triggering cheat/fullscreen exit
+  useEffect(() => {
+    if (!zoomedImageUrl) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        lastZoomEscTsRef.current = Date.now();
+        e.preventDefault();
+        e.stopPropagation();
+        setZoomedImageUrl(null);
+      }
+    };
+    window.addEventListener('keydown', onEsc, { capture: true });
+    return () => window.removeEventListener('keydown', onEsc, { capture: true });
+  }, [zoomedImageUrl]);
+
+  const minSubmitMinutes = Math.max(0, Number(session?.exam?.min_submit_minutes ?? 0));
+  const totalDurationSec = Math.max(0, Number(session?.exam?.duration_minutes ?? 0) * 60);
+  const elapsedExamSec = totalDurationSec > 0 ? Math.max(0, totalDurationSec - remainingSec) : 0;
+  const minSubmitRemainingSec =
+    minSubmitMinutes > 0 && remainingSec > 0
+      ? Math.max(0, minSubmitMinutes * 60 - elapsedExamSec)
+      : 0;
+  const canManualSubmit = minSubmitRemainingSec <= 0;
 
   const handleSubmitExam = useCallback(
     async (isAuto = false) => {
       if (!session?.session_token || !session.participant_id) return;
       if (!isAuto) {
+        if (!canManualSubmit) return;
         setShowSubmitModal(true);
         return;
       }
+      if (isSubmittingRef.current) return;
+      if (jitterTimerRef.current !== null) {
+        window.clearTimeout(jitterTimerRef.current);
+        jitterTimerRef.current = null;
+      }
+
+      isSubmittingRef.current = true;
+      autoSubmittedRef.current = true;
       setShowSubmitModal(false);
       setBusy(true);
       setErrorMsg('');
+
+      if (!navigator.onLine) {
+        autoSubmitRetryCountRef.current += 1;
+        const backoffMs = Math.min(60000, 5000 * Math.pow(2, Math.min(autoSubmitRetryCountRef.current - 1, 4)));
+        autoSubmitNextRetryAtRef.current = Date.now() + backoffMs;
+        autoSubmittedRef.current = false;
+        isSubmittingRef.current = false;
+        setBusy(false);
+        setErrorMsg('Koneksi internet terputus. Jawaban aman tersimpan lokal dan akan dikirim ulang otomatis saat online.');
+        return;
+      }
+
       try {
+        await flushCheatQueue().catch(() => undefined);
         if (flushPromiseRef.current) {
           await flushPromiseRef.current;
         }
@@ -232,7 +649,13 @@ const CbtStudentExamPage: React.FC = () => {
           remainingDirty
         );
         if (res.success) {
+          dirtyQueueRef.current.clear();
           safeRemoveStorage(`${QUEUE_KEY_PREFIX}${session.participant_id}`);
+          safeRemoveStorage(`${CHEAT_QUEUE_PREFIX}${session.participant_id}`);
+          clearActiveSessionStorage();
+          clearSensitiveLoginInputs();
+          autoSubmitRetryCountRef.current = 0;
+          autoSubmitNextRetryAtRef.current = 0;
           setFullscreenBlocked(false);
           if (document.fullscreenElement && document.exitFullscreen) {
             void document.exitFullscreen().catch(() => undefined);
@@ -240,24 +663,50 @@ const CbtStudentExamPage: React.FC = () => {
           setSubmittedResult(res);
           setSession(null);
         } else {
-          autoSubmittedRef.current = false;
-          setErrorMsg(res.message ?? 'Gagal mengumpulkan ujian.');
+          const resCode = (res as CbtSubmitExamResponse & { code?: string }).code;
+          if (resCode === 'SESSION_EXPIRED') {
+            // Stop auto-submit loop permanently and prompt student to re-login (keeping local queue intact)
+            autoSubmittedRef.current = true;
+            clearActiveSessionStorage();
+            clearSensitiveLoginInputs();
+            setFullscreenBlocked(false);
+            if (document.fullscreenElement && document.exitFullscreen) {
+              void document.exitFullscreen().catch(() => undefined);
+            }
+            setErrorMsg(
+              res.message ??
+                'Sesi ujian Anda telah berakhir. Silakan login ulang dengan token ujian untuk melanjutkan atau mengumpulkan jawaban.'
+            );
+            setSession(null);
+          } else {
+            autoSubmitRetryCountRef.current += 1;
+            const backoffMs = Math.min(60000, 5000 * Math.pow(2, Math.min(autoSubmitRetryCountRef.current - 1, 4)));
+            autoSubmitNextRetryAtRef.current = Date.now() + backoffMs;
+            autoSubmittedRef.current = false;
+            setErrorMsg(res.message ?? 'Gagal mengumpulkan ujian.');
+          }
         }
       } catch (err) {
+        autoSubmitRetryCountRef.current += 1;
+        const backoffMs = Math.min(60000, 5000 * Math.pow(2, Math.min(autoSubmitRetryCountRef.current - 1, 4)));
+        autoSubmitNextRetryAtRef.current = Date.now() + backoffMs;
         autoSubmittedRef.current = false;
         setErrorMsg(err instanceof Error ? err.message : 'Gagal menghubungi server.');
       } finally {
+        isSubmittingRef.current = false;
         setBusy(false);
       }
     },
-    [session]
+    [canManualSubmit, clearActiveSessionStorage, clearSensitiveLoginInputs, flushCheatQueue, session]
   );
 
   // Network online/offline listeners
   useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
-      void flushAnswerQueue();
+      autoSubmitNextRetryAtRef.current = 0;
+      void flushAnswerQueue(true);
+      void flushCheatQueue();
     };
     const onOffline = () => setIsOnline(false);
     window.addEventListener('online', onOnline);
@@ -266,7 +715,7 @@ const CbtStudentExamPage: React.FC = () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [flushAnswerQueue]);
+  }, [flushAnswerQueue, flushCheatQueue]);
 
   // Periodic batched auto-save every 15-25s (jittered to smooth 100-student write bursts)
   useEffect(() => {
@@ -274,7 +723,18 @@ const CbtStudentExamPage: React.FC = () => {
     const intervalMs = 15000 + Math.floor(Math.random() * 10000);
     const id = window.setInterval(() => {
       void flushAnswerQueue();
+      void flushCheatQueue();
     }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [flushAnswerQueue, flushCheatQueue, session]);
+
+  // Periodic heartbeat every 45-60s even when dirtyQueueRef is empty (syncs +15m extensions & teacher force-submit)
+  useEffect(() => {
+    if (!session) return;
+    const heartbeatMs = 45000 + Math.floor(Math.random() * 15000);
+    const id = window.setInterval(() => {
+      void flushAnswerQueue(true);
+    }, heartbeatMs);
     return () => window.clearInterval(id);
   }, [flushAnswerQueue, session]);
 
@@ -282,12 +742,30 @@ const CbtStudentExamPage: React.FC = () => {
   useEffect(() => {
     if (!session) return;
     const timer = window.setInterval(() => {
-      const left = Math.max(0, Math.ceil((deadlineMsRef.current - Date.now()) / 1000));
+      const now = Date.now();
+      const left = Math.max(0, Math.ceil((deadlineMsRef.current - now) / 1000));
       setRemainingSec(left);
-      if (left <= 0 && !autoSubmittedRef.current) {
+      if (
+        left <= 0 &&
+        !autoSubmittedRef.current &&
+        !isSubmittingRef.current &&
+        now >= autoSubmitNextRetryAtRef.current
+      ) {
+        if (!navigator.onLine) {
+          autoSubmitRetryCountRef.current += 1;
+          const backoffMs = Math.min(60000, 5000 * Math.pow(2, Math.min(autoSubmitRetryCountRef.current - 1, 4)));
+          autoSubmitNextRetryAtRef.current = now + backoffMs;
+          setErrorMsg('Waktu habis saat perangkat offline. Jawaban aman tersimpan lokal dan akan dikirim otomatis saat koneksi kembali.');
+          return;
+        }
         autoSubmittedRef.current = true;
+        if (jitterTimerRef.current !== null) {
+          window.clearTimeout(jitterTimerRef.current);
+          jitterTimerRef.current = null;
+        }
         const jitterMs = 2000 + Math.floor(Math.random() * 13000);
         jitterTimerRef.current = window.setTimeout(() => {
+          jitterTimerRef.current = null;
           void handleSubmitExam(true);
         }, jitterMs);
       }
@@ -309,66 +787,180 @@ const CbtStudentExamPage: React.FC = () => {
 
     const maxLimit = session.exam?.max_cheat_violations ?? 0;
     initialViewportRef.current = { w: window.innerWidth, h: window.innerHeight };
+    lastOrientationRef.current = getOrientationAngle();
 
-    const triggerCheat = (reason: string) => {
+    const triggerCheat = async (reason: string) => {
       const now = Date.now();
       if (now - lastCheatTsRef.current < 1500) return;
       lastCheatTsRef.current = now;
-      void studentRecordCheat(token, pid, reason)
-        .then((res) => {
-          setCheatCount((prev) => {
-            const nextCnt = typeof res.cheat_count === 'number' ? res.cheat_count : prev + 1;
-            setCheatWarningBanner(
-              `Peringatan Pelanggaran #${nextCnt}${maxLimit > 0 ? '/' + maxLimit : ''}: Terdeteksi ${reason.replace(/_/g, ' ')}. Aktivitas ini dicatat ke pengawas.`
-            );
-            return nextCnt;
-          });
-          if (res.force_submitted) {
-            safeRemoveStorage(`${QUEUE_KEY_PREFIX}${pid}`);
-            setFullscreenBlocked(false);
-            if (document.fullscreenElement && document.exitFullscreen) {
-              void document.exitFullscreen().catch(() => undefined);
-            }
-            setSubmittedResult(
-              res.submit_result ?? {
-                success: true,
-                message: 'Ujian dihentikan otomatis karena melewati batas pelanggaran.',
-              }
-            );
-            setSession(null);
-          }
-        })
-        .catch(() => {
-          const raw = safeReadStorage(`${CHEAT_QUEUE_PREFIX}${pid}`);
-          const queued: string[] = raw ? (JSON.parse(raw) as string[]) : [];
-          queued.push(reason);
-          safeWriteStorage(`${CHEAT_QUEUE_PREFIX}${pid}`, JSON.stringify(queued.slice(-20)));
+
+      // Flush pending answers BEFORE recording violation so server-side force_submitted grades latest answers
+      if (dirtyQueueRef.current.size > 0 && navigator.onLine) {
+        await flushAnswerQueueRef.current(false).catch(() => false);
+      }
+
+      try {
+        const res = await studentRecordCheat(token, pid, reason);
+        setCheatCount((prev) => {
+          const nextCnt = typeof res.cheat_count === 'number' ? res.cheat_count : prev + 1;
+          setCheatWarningBanner(
+            `Peringatan Pelanggaran #${nextCnt}${maxLimit > 0 ? '/' + maxLimit : ''}: Terdeteksi ${reason.replace(/_/g, ' ')}. Aktivitas ini dicatat ke pengawas.`
+          );
+          return nextCnt;
         });
+        if (res.force_submitted) {
+          let finalSubmitResult = res.submit_result;
+          // Ensure any remaining unsynced dirty answers are flushed/submitted before clearing local queue
+          if (flushPromiseRef.current) {
+            await flushPromiseRef.current.catch(() => false);
+          }
+          if (dirtyQueueRef.current.size > 0 && navigator.onLine) {
+            const remainingDirty = Array.from(dirtyQueueRef.current.values());
+            await studentSaveAnswersBatch(token, pid, remainingDirty).catch(() => null);
+            const fallbackSubmit = await studentSubmitExam(token, pid, remainingDirty).catch(() => null);
+            if (!finalSubmitResult && fallbackSubmit?.success) {
+              finalSubmitResult = fallbackSubmit;
+            }
+          }
+          dirtyQueueRef.current.clear();
+          safeRemoveStorage(`${QUEUE_KEY_PREFIX}${pid}`);
+          clearActiveSessionStorage();
+          clearSensitiveLoginInputs();
+          setFullscreenBlocked(false);
+          if (document.fullscreenElement && document.exitFullscreen) {
+            void document.exitFullscreen().catch(() => undefined);
+          }
+          setSubmittedResult(
+            finalSubmitResult ?? {
+              success: true,
+              message: 'Ujian dihentikan otomatis karena melewati batas pelanggaran.',
+            }
+          );
+          setSession(null);
+        }
+      } catch {
+        const raw = safeReadStorage(`${CHEAT_QUEUE_PREFIX}${pid}`);
+        const parsed = safeParseJson<unknown>(raw, []);
+        const queued: string[] = Array.isArray(parsed)
+          ? parsed.filter((item): item is string => typeof item === 'string')
+          : [];
+        queued.push(reason);
+        safeWriteStorage(`${CHEAT_QUEUE_PREFIX}${pid}`, JSON.stringify(queued.slice(-20)));
+      }
+    };
+
+    const isInternalExamControl = (el: Element | null): boolean => {
+      if (!el) return false;
+      const tag = (el.tagName ?? '').toUpperCase();
+      if (tag === 'SELECT' || tag === 'OPTION' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') {
+        return true;
+      }
+      return Boolean((el as HTMLElement).closest?.('[role="dialog"]'));
+    };
+
+    const onInternalInteract = (ev: Event) => {
+      const target = ev.target as Element | null;
+      if (isInternalExamControl(target)) {
+        lastInternalInteractTsRef.current = Date.now();
+      }
     };
 
     const onVis = () => {
-      if (document.hidden) triggerCheat('PINDAH_TAB_ATAU_MINIMIZE');
+      if (document.hidden) {
+        persistDirtyQueue(pid);
+        void flushAnswerQueueRef.current(false);
+        void triggerCheat('PINDAH_TAB_ATAU_MINIMIZE');
+      }
     };
-    const onBlur = () => triggerCheat('KELUAR_JENDELA_UJIAN');
+    const onPageHide = () => {
+      persistDirtyQueue(pid);
+      void flushAnswerQueueRef.current(false);
+    };
+    const onFocus = () => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
+      if (orientationTimer !== null) {
+        window.clearTimeout(orientationTimer);
+        orientationTimer = null;
+      }
+    };
+    const onBlur = () => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current);
+      }
+      // Defer briefly so native <select> dropdowns / internal inputs / modals don't trigger false positives
+      blurTimerRef.current = window.setTimeout(() => {
+        blurTimerRef.current = null;
+        if (document.hidden || document.hasFocus()) return;
+        const activeEl = document.activeElement;
+        if (isInternalExamControl(activeEl)) return;
+        if (Date.now() - lastInternalInteractTsRef.current < 400 && activeEl && activeEl !== document.body) {
+          return;
+        }
+        void triggerCheat('KELUAR_JENDELA_UJIAN');
+      }, 150);
+    };
     const onFullscreenChange = () => {
       if (document.fullscreenElement) {
         enteredFullscreenRef.current = true;
         setFullscreenBlocked(false);
+        initialViewportRef.current = { w: window.innerWidth, h: window.innerHeight };
       } else if (enteredFullscreenRef.current) {
+        if (Date.now() - lastZoomEscTsRef.current < 1000) {
+          setZoomedImageUrl(null);
+          return;
+        }
         setFullscreenBlocked(true);
-        triggerCheat('KELUAR_FULLSCREEN');
+        void triggerCheat('KELUAR_FULLSCREEN');
       }
+    };
+    let orientationTimer: number | null = null;
+    const onOrientationChange = () => {
+      lastOrientationRef.current = getOrientationAngle();
+      if (orientationTimer !== null) {
+        window.clearTimeout(orientationTimer);
+      }
+      orientationTimer = window.setTimeout(() => {
+        orientationTimer = null;
+        initialViewportRef.current = { w: window.innerWidth, h: window.innerHeight };
+      }, 200);
     };
     const onResize = () => {
       const init = initialViewportRef.current;
       if (!init) return;
+      const curW = window.innerWidth;
+      const curH = window.innerHeight;
+      const curAngle = getOrientationAngle();
+
+      // Detect phone/tablet screen rotation (orientation angle changed or width/height swapped)
+      const angleChanged =
+        curAngle !== null && lastOrientationRef.current !== null && curAngle !== lastOrientationRef.current;
+      const orientationFlipped = (init.w > init.h) !== (curW > curH);
+      const dimsSwapped =
+        orientationFlipped &&
+        Math.abs(curW - init.h) / Math.max(1, init.h) < 0.3 &&
+        Math.abs(curH - init.w) / Math.max(1, init.w) < 0.3;
+
+      if (angleChanged || dimsSwapped) {
+        lastOrientationRef.current = curAngle;
+        initialViewportRef.current = { w: curW, h: curH };
+        return;
+      }
+
+      if (curW >= init.w && curH >= init.h) {
+        initialViewportRef.current = { w: curW, h: curH };
+        return;
+      }
+
       const activeTag = (document.activeElement?.tagName ?? '').toUpperCase();
-      const isMobileOrInput = window.innerWidth < 768 || activeTag === 'TEXTAREA' || activeTag === 'INPUT';
-      const wDrop = (init.w - window.innerWidth) / Math.max(1, init.w);
-      const hDrop = (init.h - window.innerHeight) / Math.max(1, init.h);
+      const isMobileOrInput = curW < 768 || activeTag === 'TEXTAREA' || activeTag === 'INPUT' || activeTag === 'SELECT';
+      const wDrop = (init.w - curW) / Math.max(1, init.w);
+      const hDrop = (init.h - curH) / Math.max(1, init.h);
       // On mobile or while typing in Essay/Input, ignore height-only drop caused by virtual soft keyboard
       if (wDrop > 0.25 || (!isMobileOrInput && hDrop > 0.25)) {
-        triggerCheat('SPLIT_SCREEN_RESIZE');
+        void triggerCheat('SPLIT_SCREEN_RESIZE');
       }
     };
     const onContextMenu = (ev: MouseEvent) => ev.preventDefault();
@@ -389,13 +981,19 @@ const CbtStudentExamPage: React.FC = () => {
       }
     };
     const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+      persistDirtyQueue(pid);
       ev.preventDefault();
       ev.returnValue = '';
     };
 
     document.addEventListener('visibilitychange', onVis);
+    document.addEventListener('focusin', onInternalInteract);
+    document.addEventListener('pointerdown', onInternalInteract);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('focus', onFocus);
     window.addEventListener('blur', onBlur);
     document.addEventListener('fullscreenchange', onFullscreenChange);
+    window.addEventListener('orientationchange', onOrientationChange);
     window.addEventListener('resize', onResize);
     document.addEventListener('contextmenu', onContextMenu);
     document.addEventListener('copy', onCopyCut);
@@ -403,9 +1001,18 @@ const CbtStudentExamPage: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
       document.removeEventListener('visibilitychange', onVis);
+      document.removeEventListener('focusin', onInternalInteract);
+      document.removeEventListener('pointerdown', onInternalInteract);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('focus', onFocus);
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
+      window.removeEventListener('orientationchange', onOrientationChange);
       window.removeEventListener('resize', onResize);
       document.removeEventListener('contextmenu', onContextMenu);
       document.removeEventListener('copy', onCopyCut);
@@ -413,7 +1020,7 @@ const CbtStudentExamPage: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [session]);
+  }, [clearActiveSessionStorage, clearSensitiveLoginInputs, persistDirtyQueue, session]);
 
   const handleStartExam = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -452,6 +1059,9 @@ const CbtStudentExamPage: React.FC = () => {
       }
 
       autoSubmittedRef.current = false;
+      autoSubmitRetryCountRef.current = 0;
+      autoSubmitNextRetryAtRef.current = 0;
+      clearSensitiveLoginInputs();
       setAnswers(merged);
       deadlineMsRef.current = Date.now() + (res.remaining_seconds ?? 0) * 1000;
       setRemainingSec(res.remaining_seconds ?? 0);
@@ -509,16 +1119,33 @@ const CbtStudentExamPage: React.FC = () => {
           </div>
           {submittedResult.show_score &&
           submittedResult.result?.final_grade !== undefined &&
-          submittedResult.result?.final_grade !== null ? (
-            <div className="p-5 rounded-2xl bg-brand-50 dark:bg-brand-950/40 border border-brand-200/70 dark:border-brand-800/60 space-y-1">
-              <div className="text-xs font-bold uppercase tracking-wider text-brand-700 dark:text-brand-300">
-                Nilai Akhir
+          submittedResult.result?.final_grade !== null ? (() => {
+            const resultObj = submittedResult as CbtSubmitExamResponse & {
+              has_ungraded_essay?: boolean;
+              result?: NonNullable<CbtSubmitExamResponse['result']> & { has_ungraded_essay?: boolean };
+            };
+            const hasUngradedEssay = Boolean(
+              resultObj.has_ungraded_essay ?? resultObj.result?.has_ungraded_essay
+            );
+            return (
+              <div className="p-5 rounded-2xl bg-brand-50 dark:bg-brand-950/40 border border-brand-200/70 dark:border-brand-800/60 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-brand-700 dark:text-brand-300">
+                  {hasUngradedEssay ? 'Nilai Sementara (Menunggu Koreksi Esai)' : 'Nilai Akhir'}
+                </div>
+                <div className="text-5xl font-extrabold text-brand-700 dark:text-brand-300 tracking-tight">
+                  {submittedResult.result.final_grade}
+                </div>
+                {hasUngradedEssay && (
+                  <div className="mt-2 inline-flex items-start gap-1.5 px-3 py-2 rounded-xl bg-amber-100/90 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs text-left leading-relaxed">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <span>
+                      Soal esai belum dikoreksi oleh guru. Nilai di atas bersifat sementara dan akan diperbarui setelah koreksi selesai.
+                    </span>
+                  </div>
+                )}
               </div>
-              <div className="text-5xl font-extrabold text-brand-700 dark:text-brand-300 tracking-tight">
-                {submittedResult.result.final_grade}
-              </div>
-            </div>
-          ) : (
+            );
+          })() : (
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
               Jawaban Anda sudah tersimpan aman di server. Nilai akan diumumkan oleh guru.
             </p>
@@ -526,7 +1153,10 @@ const CbtStudentExamPage: React.FC = () => {
           <div className="space-y-2.5 pt-1">
             <button
               type="button"
-              onClick={() => setSubmittedResult(null)}
+              onClick={() => {
+                clearSensitiveLoginInputs();
+                setSubmittedResult(null);
+              }}
               className="w-full min-h-[48px] py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-md shadow-brand-600/20 active:scale-[0.98] transition-all cursor-pointer"
             >
               Kembali ke Halaman Login Ujian
@@ -561,7 +1191,7 @@ const CbtStudentExamPage: React.FC = () => {
               Portal Ujian CBT
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              MI Al Irsyad Kota Madiun • Masuk dengan Nama Siswa, Kode Akses, dan Token Ujian
+              MI Al Irsyad Kota Madiun • Masuk dengan Nama Siswa / NIS, Kode Akses, dan Token Ujian
             </p>
           </div>
 
@@ -577,12 +1207,12 @@ const CbtStudentExamPage: React.FC = () => {
           <div className="space-y-3.5">
             <div>
               <label htmlFor="cbt-nis" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Nama Siswa
+                Nama Siswa / NIS
               </label>
               <input
                 id="cbt-nis"
                 type="text"
-                placeholder="Ketik nama lengkap atau panggilan"
+                placeholder="Ketik nama lengkap, panggilan, atau NIS"
                 value={nis}
                 onChange={(e) => setNis(e.target.value)}
                 required
@@ -653,6 +1283,10 @@ const CbtStudentExamPage: React.FC = () => {
   // SCREEN 3: ACTIVE EXAM RUNNER
   const curAns = currentQ ? answers[currentQ.question_id] : undefined;
   const maxCheat = session.exam?.max_cheat_violations ?? 0;
+  const randomizeOptions = Boolean(
+    (session.exam as (NonNullable<CbtStartExamResponse['exam']> & { randomize_options?: boolean }) | undefined)
+      ?.randomize_options
+  );
 
   return (
     <div className="min-h-[100svh] bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
@@ -731,6 +1365,12 @@ const CbtStudentExamPage: React.FC = () => {
                 <div className="text-[11px] text-slate-500">Kosong</div>
               </div>
             </div>
+            {!canManualSubmit && (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
+                Pengumpulan manual baru dapat dilakukan setelah {minSubmitMinutes} menit waktu pengerjaan. Sisa waktu tunggu:{' '}
+                <span className="font-mono font-bold">{formatClock(minSubmitRemainingSec)}</span>.
+              </div>
+            )}
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -741,11 +1381,15 @@ const CbtStudentExamPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !canManualSubmit}
                 onClick={() => void handleSubmitExam(true)}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {busy ? 'Mengumpulkan...' : 'Ya, Kumpulkan Sekarang'}
+                {busy
+                  ? 'Mengumpulkan...'
+                  : !canManualSubmit
+                    ? `Tunggu ${formatClock(minSubmitRemainingSec)}`
+                    : 'Ya, Kumpulkan Sekarang'}
               </button>
             </div>
           </div>
@@ -885,20 +1529,14 @@ const CbtStudentExamPage: React.FC = () => {
 
               {currentQ.question_image_url && (
                 <div className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => setZoomedImageUrl(currentQ.question_image_url ?? null)}
-                    className="group relative inline-block text-left cursor-zoom-in focus:outline-none"
+                  <RetryableExamImage
+                    src={currentQ.question_image_url}
+                    alt="Lampiran soal"
+                    loading="eager"
                     title="Ketuk untuk memperbesar gambar"
-                  >
-                    <img
-                      src={currentQ.question_image_url}
-                      alt="Lampiran soal"
-                      loading="eager"
-                      decoding="async"
-                      className="max-h-72 rounded-xl border border-slate-200 dark:border-slate-700 object-contain transition group-hover:opacity-95"
-                    />
-                  </button>
+                    onClick={() => setZoomedImageUrl(currentQ.question_image_url ?? null)}
+                    className="max-h-72 rounded-xl border border-slate-200 dark:border-slate-700 object-contain transition hover:opacity-95 cursor-zoom-in"
+                  />
                   <p className="text-[11px] text-slate-400 dark:text-slate-500">
                     Ketuk gambar untuk memperbesar
                   </p>
@@ -908,8 +1546,10 @@ const CbtStudentExamPage: React.FC = () => {
               {/* Answer Input by Question Type */}
               {currentQ.question_type === 'PG' && (
                 <div className="space-y-2.5">
-                  {currentQ.options.map((opt) => {
+                  {currentQ.options.map((opt, optIdx) => {
                     const selected = curAns?.answer === opt.option_label;
+                    const visualLabel =
+                      randomizeOptions && optIdx < 26 ? String.fromCharCode(65 + optIdx) : opt.option_label;
                     return (
                       <button
                         key={opt.option_label}
@@ -928,15 +1568,15 @@ const CbtStudentExamPage: React.FC = () => {
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                           }`}
                         >
-                          {opt.option_label}
+                          {visualLabel}
                         </span>
-                        <span className="text-sm sm:text-base leading-relaxed pt-0.5 select-none space-y-2">
+                        <span className="min-w-0 flex-1 break-words text-sm sm:text-base leading-relaxed pt-0.5 select-none space-y-2">
                           <span>{opt.option_text}</span>
                           {opt.option_image_url && (
-                            <img
+                            <RetryableExamImage
                               src={opt.option_image_url}
-                              alt={`Lampiran opsi ${opt.option_label}`}
-                              decoding="async"
+                              alt={`Lampiran opsi ${visualLabel}`}
+                              useSpanRetryTrigger
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setZoomedImageUrl(opt.option_image_url ?? null);
@@ -957,9 +1597,11 @@ const CbtStudentExamPage: React.FC = () => {
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Pilih lebih dari satu jawaban yang benar:
                   </p>
-                  {currentQ.options.map((opt) => {
+                  {currentQ.options.map((opt, optIdx) => {
                     const arr = Array.isArray(curAns?.answer) ? (curAns.answer as string[]) : [];
                     const checked = arr.includes(opt.option_label);
+                    const visualLabel =
+                      randomizeOptions && optIdx < 26 ? String.fromCharCode(65 + optIdx) : opt.option_label;
                     return (
                       <button
                         key={opt.option_label}
@@ -983,15 +1625,15 @@ const CbtStudentExamPage: React.FC = () => {
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                           }`}
                         >
-                          {checked ? '✓' : opt.option_label}
+                          {checked ? '✓' : visualLabel}
                         </span>
-                        <span className="text-sm sm:text-base leading-relaxed pt-0.5 select-none space-y-2">
+                        <span className="min-w-0 flex-1 break-words text-sm sm:text-base leading-relaxed pt-0.5 select-none space-y-2">
                           <span>{opt.option_text}</span>
                           {opt.option_image_url && (
-                            <img
+                            <RetryableExamImage
                               src={opt.option_image_url}
-                              alt={`Lampiran opsi ${opt.option_label}`}
-                              decoding="async"
+                              alt={`Lampiran opsi ${visualLabel}`}
+                              useSpanRetryTrigger
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setZoomedImageUrl(opt.option_image_url ?? null);
@@ -1020,15 +1662,14 @@ const CbtStudentExamPage: React.FC = () => {
                         key={opt.option_label}
                         className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
-                        <div className="flex items-start gap-2.5 text-sm sm:text-base">
-                          <span className="font-bold text-brand-600 dark:text-brand-400">{opt.option_label}.</span>
-                          <div className="space-y-1.5">
+                        <div className="min-w-0 flex items-start gap-2.5 text-sm sm:text-base">
+                          <span className="font-bold text-brand-600 dark:text-brand-400 shrink-0">{opt.option_label}.</span>
+                          <div className="min-w-0 space-y-1.5 break-words">
                             <span>{opt.option_text}</span>
                             {opt.option_image_url && (
-                              <img
+                              <RetryableExamImage
                                 src={opt.option_image_url}
                                 alt={`Lampiran pernyataan ${opt.option_label}`}
-                                decoding="async"
                                 onClick={() => setZoomedImageUrl(opt.option_image_url ?? null)}
                                 title="Ketuk gambar untuk memperbesar"
                                 className="max-h-40 rounded-lg border border-slate-200 dark:border-slate-700 object-contain cursor-zoom-in"
@@ -1084,15 +1725,14 @@ const CbtStudentExamPage: React.FC = () => {
                         key={opt.option_label}
                         className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
-                        <div className="flex items-start gap-2.5 text-sm sm:text-base">
-                          <span className="font-bold text-brand-600 dark:text-brand-400">{opt.option_label}.</span>
-                          <div className="space-y-1.5">
+                        <div className="min-w-0 flex items-start gap-2.5 text-sm sm:text-base">
+                          <span className="font-bold text-brand-600 dark:text-brand-400 shrink-0">{opt.option_label}.</span>
+                          <div className="min-w-0 space-y-1.5 break-words">
                             <span>{opt.option_text}</span>
                             {opt.option_image_url && (
-                              <img
+                              <RetryableExamImage
                                 src={opt.option_image_url}
                                 alt={`Lampiran item ${opt.option_label}`}
-                                decoding="async"
                                 onClick={() => setZoomedImageUrl(opt.option_image_url ?? null)}
                                 title="Ketuk gambar untuk memperbesar"
                                 className="max-h-40 rounded-lg border border-slate-200 dark:border-slate-700 object-contain cursor-zoom-in"
@@ -1109,7 +1749,7 @@ const CbtStudentExamPage: React.FC = () => {
                               [opt.option_label]: e.target.value,
                             })
                           }
-                          className="sm:w-56 px-3 min-h-[44px] py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className="w-full sm:w-56 shrink-0 px-3 min-h-[44px] py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                         >
                           <option value="">-- Pilih Pasangan --</option>
                           {pairChoices.map((choice) => (
@@ -1125,13 +1765,31 @@ const CbtStudentExamPage: React.FC = () => {
               )}
 
               {currentQ.question_type === 'ESSAY' && (
-                <textarea
-                  rows={5}
-                  placeholder="Tulis jawaban Anda dengan jelas di sini..."
-                  value={typeof curAns?.answer === 'string' ? curAns.answer : ''}
-                  onChange={(e) => updateAnswer(currentQ.question_id, e.target.value)}
-                  className="w-full p-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/70 text-sm sm:text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
-                />
+                <div className="space-y-1.5">
+                  <textarea
+                    rows={5}
+                    maxLength={ESSAY_MAX_LENGTH}
+                    placeholder="Tulis jawaban Anda dengan jelas di sini..."
+                    value={typeof curAns?.answer === 'string' ? curAns.answer : ''}
+                    onChange={(e) =>
+                      updateAnswer(currentQ.question_id, e.target.value.slice(0, ESSAY_MAX_LENGTH))
+                    }
+                    className="w-full p-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/70 text-sm sm:text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
+                  />
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <span>Maksimal {ESSAY_MAX_LENGTH.toLocaleString('id-ID')} karakter</span>
+                    <span
+                      className={`font-mono font-semibold ${
+                        (typeof curAns?.answer === 'string' ? curAns.answer.length : 0) >= ESSAY_MAX_LENGTH - 500
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : ''
+                      }`}
+                    >
+                      {(typeof curAns?.answer === 'string' ? curAns.answer.length : 0).toLocaleString('id-ID')} /{' '}
+                      {ESSAY_MAX_LENGTH.toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -1165,12 +1823,15 @@ const CbtStudentExamPage: React.FC = () => {
             ) : (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !canManualSubmit}
                 onClick={() => void handleSubmitExam(false)}
-                className="inline-flex items-center justify-center gap-2 px-5 min-h-[46px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50 active:scale-[0.98] transition cursor-pointer"
+                title={!canManualSubmit ? `Menunggu minimal ${minSubmitMinutes} menit pengerjaan` : undefined}
+                className="inline-flex items-center justify-center gap-2 px-5 min-h-[46px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] transition cursor-pointer"
               >
                 <Send className="w-4 h-4" />
-                <span>Kumpulkan Ujian</span>
+                <span>
+                  {!canManualSubmit ? `Kumpulkan (${formatClock(minSubmitRemainingSec)})` : 'Kumpulkan Ujian'}
+                </span>
               </button>
             )}
           </div>
@@ -1193,11 +1854,13 @@ const CbtStudentExamPage: React.FC = () => {
           <div className="grid grid-cols-5 gap-2">
             {questions.map((q, idx) => {
               const st = answers[q.question_id];
-              const answered = isAnswerFilled(st?.answer);
+              const answered = isAnswerFilled(st?.answer, q);
+              const partial = isAnswerPartial(st?.answer, q);
               return (
                 <button
                   key={q.question_id}
                   type="button"
+                  title={partial ? 'Sebagian terjawab' : undefined}
                   onClick={() => {
                     setCurrentIdx(idx);
                     setShowMobileNav(false);
@@ -1209,7 +1872,9 @@ const CbtStudentExamPage: React.FC = () => {
                       ? 'bg-amber-400 text-slate-950 border-amber-500'
                       : answered
                         ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        : partial
+                          ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200 border-sky-400 dark:border-sky-700'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   {idx + 1}
@@ -1217,9 +1882,12 @@ const CbtStudentExamPage: React.FC = () => {
               );
             })}
           </div>
-          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
             <span className="inline-flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" /> Terjawab
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> Sebagian
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> Ragu
@@ -1230,13 +1898,23 @@ const CbtStudentExamPage: React.FC = () => {
           </div>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !canManualSubmit}
             onClick={() => void handleSubmitExam(false)}
-            className="w-full min-h-[46px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 active:scale-[0.98] transition cursor-pointer"
+            title={!canManualSubmit ? `Menunggu minimal ${minSubmitMinutes} menit pengerjaan` : undefined}
+            className="w-full min-h-[46px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] transition cursor-pointer"
           >
             <Send className="w-4 h-4" />
-            <span>Selesai & Kumpulkan</span>
+            <span>
+              {!canManualSubmit
+                ? `Tunggu ${formatClock(minSubmitRemainingSec)}`
+                : 'Selesai & Kumpulkan'}
+            </span>
           </button>
+          {!canManualSubmit && (
+            <p className="text-[11px] text-center text-amber-700 dark:text-amber-300">
+              Minimal pengerjaan {minSubmitMinutes} menit sebelum mengumpulkan.
+            </p>
+          )}
         </aside>
       </main>
 

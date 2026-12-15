@@ -1,6 +1,6 @@
 /**
  * Utility helpers for Teacher CBT Dashboard:
- * - Export Exam Results to Excel (.xlsx) via `exceljs`
+ * - Export Exam Results to Excel (.xlsx) via lazy-loaded `exceljs`
  * - Print Official A4 Participant Login Cards (8 cards/sheet, dual school logos,
  *   auto QR Code to exam URL, cut guides, access code & token highlight box,
  *   proctor signature area, and print preview toolbar)
@@ -8,13 +8,25 @@
  * Place at: src/components/pages/cbt/cbtExportUtils.ts
  */
 
-import ExcelJS from 'exceljs';
 import QRCode from 'qrcode';
-import type { CbtResultRow, CbtStudentCardRow } from '@/services/cbtService';
+import { getExcelJS } from '@/utils/dynamicImports';
+import type {
+  CbtItemAnalysisRow,
+  CbtResultRow,
+  CbtStudentCardRow,
+} from '@/services/cbtService';
 
-function safeExcelCell(raw: string): string {
+export function safeExcelCell(raw: unknown): string {
   const s = String(raw ?? '');
-  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  const trimmed = s.trimStart();
+  if (
+    /^[=+\-@\t\r\n]/.test(s) ||
+    /^[=+\-@]/.test(trimmed) ||
+    /[\r\n]\s*[=+\-@]/.test(s)
+  ) {
+    return `'${s}`;
+  }
+  return s;
 }
 
 function escapeHtml(raw: string): string {
@@ -48,31 +60,87 @@ function formatIndoDate(isoDate: string): string {
   return `${Number(parts[2])} ${months[mIdx]} ${parts[0]}`;
 }
 
+function getDefaultAcademicYearLabel(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const startYear = now.getMonth() >= 6 ? year : year - 1;
+  return `Tahun Pelajaran ${startYear}/${startYear + 1}`;
+}
+
+export interface ExportCbtResultsOptions {
+  examDate?: string;
+  academicYear?: string;
+  schoolName?: string;
+  kkm?: number;
+  itemAnalysis?: CbtItemAnalysisRow[];
+}
+
 export async function exportCbtResultsToExcel(
   examTitle: string,
   subject: string,
-  rows: CbtResultRow[]
+  rows: CbtResultRow[],
+  options: ExportCbtResultsOptions = {}
 ): Promise<void> {
+  const ExcelJSModule = await getExcelJS();
+  const ExcelJS =
+    (ExcelJSModule as unknown as { default?: typeof ExcelJSModule }).default ?? ExcelJSModule;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Hasil CBT');
 
   ws.columns = [
-    { header: 'No', key: 'no', width: 6 },
-    { header: 'NIS', key: 'nis', width: 16 },
-    { header: 'Nama Siswa', key: 'name', width: 32 },
-    { header: 'Kelas', key: 'className', width: 14 },
-    { header: 'Benar', key: 'correct', width: 10 },
-    { header: 'Salah', key: 'wrong', width: 10 },
-    { header: 'Kosong', key: 'unanswered', width: 10 },
-    { header: 'Skor', key: 'score', width: 12 },
-    { header: 'Nilai Akhir', key: 'grade', width: 14 },
-    { header: 'Status', key: 'status', width: 16 },
+    { key: 'no', width: 6 },
+    { key: 'nis', width: 16 },
+    { key: 'name', width: 32 },
+    { key: 'className', width: 14 },
+    { key: 'correct', width: 10 },
+    { key: 'wrong', width: 10 },
+    { key: 'unanswered', width: 10 },
+    { key: 'scoreObtained', width: 15 },
+    { key: 'maxScore', width: 14 },
+    { key: 'scoreRatio', width: 14 },
+    { key: 'grade', width: 14 },
+    { key: 'status', width: 16 },
   ];
 
-  ws.getRow(1).font = { bold: true };
+  // Exam metadata header
+  const titleRow = ws.addRow([safeExcelCell(`HASIL UJIAN CBT — ${examTitle}`)]);
+  titleRow.font = { bold: true, size: 13 };
+
+  const metaParts: string[] = [`Mata Pelajaran: ${subject}`];
+  if (options.examDate) metaParts.push(`Tanggal: ${formatIndoDate(options.examDate)}`);
+  if (typeof options.kkm === 'number') metaParts.push(`KKM: ${options.kkm}`);
+  if (options.schoolName) metaParts.push(options.schoolName);
+  if (options.academicYear) metaParts.push(options.academicYear);
+
+  const metaRow = ws.addRow([safeExcelCell(metaParts.join('  |  '))]);
+  metaRow.font = { italic: true, size: 10 };
+
+  const passedCount = rows.filter((r) => r.is_passed).length;
+  const summaryRow = ws.addRow([
+    safeExcelCell(`Total Peserta: ${rows.length}  |  Tuntas: ${passedCount}  |  Belum Tuntas: ${rows.length - passedCount}`),
+  ]);
+  summaryRow.font = { size: 10 };
+
+  ws.addRow([]);
+
+  const headerRow = ws.addRow([
+    'No',
+    'NIS',
+    'Nama Siswa',
+    'Kelas',
+    'Benar',
+    'Salah',
+    'Kosong',
+    'Skor Diperoleh',
+    'Skor Maksimal',
+    'Rasio Skor',
+    'Nilai Akhir',
+    'Status',
+  ]);
+  headerRow.font = { bold: true };
 
   rows.forEach((r, idx) => {
-    ws.addRow({
+    const addedRow = ws.addRow({
       no: idx + 1,
       nis: safeExcelCell(r.student_nis),
       name: safeExcelCell(r.student_name),
@@ -80,11 +148,69 @@ export async function exportCbtResultsToExcel(
       correct: r.correct_count,
       wrong: r.wrong_count,
       unanswered: r.unanswered_count,
-      score: `${r.total_score_obtained}/${r.total_max_score}`,
+      scoreObtained: r.total_score_obtained,
+      maxScore: r.total_max_score,
+      scoreRatio: `${r.total_score_obtained}/${r.total_max_score}`,
       grade: r.final_grade,
       status: r.is_passed ? 'TUNTAS' : 'BELUM TUNTAS',
     });
+
+    // Force text format on score ratio cell so Excel never auto-parses "8/10" as a date
+    const ratioCell = addedRow.getCell('scoreRatio');
+    ratioCell.numFmt = '@';
   });
+
+  if (options.itemAnalysis && options.itemAnalysis.length > 0) {
+    const wsAnalysis = wb.addWorksheet('Analisis Butir Soal');
+    wsAnalysis.columns = [
+      { key: 'order', width: 8 },
+      { key: 'type', width: 16 },
+      { key: 'question', width: 48 },
+      { key: 'participants', width: 16 },
+      { key: 'correct', width: 14 },
+      { key: 'difficultyP', width: 20 },
+      { key: 'difficultyLabel', width: 18 },
+      { key: 'discriminationD', width: 18 },
+      { key: 'discriminationLabel', width: 22 },
+    ];
+
+    const aTitle = wsAnalysis.addRow([
+      safeExcelCell(`ANALISIS BUTIR SOAL — ${examTitle}`),
+    ]);
+    aTitle.font = { bold: true, size: 13 };
+    const aMeta = wsAnalysis.addRow([safeExcelCell(`Mata Pelajaran: ${subject}`)]);
+    aMeta.font = { italic: true, size: 10 };
+    wsAnalysis.addRow([]);
+
+    const aHeader = wsAnalysis.addRow([
+      'No',
+      'Tipe Soal',
+      'Ringkasan Pertanyaan',
+      'Jumlah Peserta',
+      'Jumlah Benar',
+      'Indeks Kesukaran (P)',
+      'Kategori Kesukaran',
+      'Daya Pembeda (D)',
+      'Kategori Daya Pembeda',
+    ]);
+    aHeader.font = { bold: true };
+
+    for (const item of options.itemAnalysis) {
+      const row = wsAnalysis.addRow({
+        order: item.order_number,
+        type: safeExcelCell(item.question_type),
+        question: safeExcelCell(item.question_text),
+        participants: item.total_participants,
+        correct: item.correct_count,
+        difficultyP: Number(item.difficulty_p ?? 0),
+        difficultyLabel: safeExcelCell(item.difficulty_label),
+        discriminationD: Number(item.discrimination_d ?? 0),
+        discriminationLabel: safeExcelCell(item.discrimination_label),
+      });
+      row.getCell('difficultyP').numFmt = '0.00';
+      row.getCell('discriminationD').numFmt = '0.00';
+    }
+  }
 
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
@@ -96,7 +222,7 @@ export async function exportCbtResultsToExcel(
   a.href = url;
   a.download = `Hasil_CBT_${safeName}.xlsx`;
   a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 export interface PrintParticipantCardsParams {
@@ -122,7 +248,7 @@ export async function printParticipantLoginCards(
     examToken,
     examUrl,
     schoolName = 'MI Al Irsyad Kota Madiun',
-    academicYear = 'Tahun Pelajaran 2026/2027',
+    academicYear = getDefaultAcademicYearLabel(),
     students,
   } = params;
 
