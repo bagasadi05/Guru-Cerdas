@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { r2StorageService } from './r2StorageService';
 import { softDelete } from './SoftDeleteService';
+import { resolveStorageFileUrl } from '../utils/storageSignedUrl';
 import {
     StudentAchievement,
     StudentAchievementInsert,
@@ -24,7 +25,14 @@ export const getByStudent = async (studentId: string): Promise<StudentAchievemen
         throw error;
     }
 
-    return (data || []) as StudentAchievement[];
+    const rows = (data || []) as StudentAchievement[];
+    return Promise.all(
+        rows.map(async (row) =>
+            row.certificate_url
+                ? { ...row, certificate_url: await resolveStorageFileUrl(row.certificate_url) }
+                : row
+        )
+    );
 };
 
 /**

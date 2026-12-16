@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import type { BintangGrade, AspectPointsSummary } from '../../../../services/bintangService';
 import { bintangService } from '../../../../services/bintangService';
 import { downloadBintangReportAction } from '../../../../services/bintangPdfGenerator';
@@ -14,6 +14,12 @@ import {
     type StudentViolationSummaryItem
 } from '../bintangConstants';
 import { supabase } from '../../../../services/supabase';
+import {
+    clearBintangDraft,
+    isDraftDifferentFromBase,
+    loadBintangDraft,
+    saveBintangDraft,
+} from '../utils/bintangDraftStorage';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -101,6 +107,9 @@ export interface UseBintangEvaluationReturn {
     handleDownloadClassPdf: (customPrintDate?: string) => Promise<void>;
     handleDownloadBulkPdf: (studentIds: string[], customPrintDate?: string) => Promise<void>;
     handleExportExcel: (targetStudentIds?: string[]) => Promise<void>;
+    handleDiscardLocalDraft: () => void;
+    hasLocalDraft: boolean;
+    draftSavedAt: number | null;
     isExportingExcel: boolean;
     isDownloadingBulk: boolean;
 }
@@ -215,6 +224,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
     };
 
     const [formData, setFormData] = useState<EvaluationFormData>(initialFormData);
+    const [hasLocalDraft, setHasLocalDraft] = useState(false);
+    const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+    const baseFormDataRef = useRef<EvaluationFormData | null>(null);
 
     // Getters
     const getEvaluationForStudent = useCallback(
@@ -228,23 +240,69 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
         return { filled, published, total: students.length };
     }, [evaluations, students]);
 
+    // Auto-save form edits to localStorage while the edit modal is open
+    useEffect(() => {
+        if (!isEditModalOpen || !editingStudent?.id || !baseFormDataRef.current) return;
+        const base = baseFormDataRef.current;
+        const studentId = editingStudent.id;
+        const changed = isDraftDifferentFromBase(formData, base);
+        const timer = window.setTimeout(() => {
+            if (!changed) {
+                clearBintangDraft(selectedMonth, studentId);
+                setHasLocalDraft(false);
+                setDraftSavedAt(null);
+                return;
+            }
+            const savedAt = saveBintangDraft(selectedMonth, studentId, formData);
+            if (savedAt) {
+                setHasLocalDraft(true);
+                setDraftSavedAt(savedAt);
+            }
+        }, changed ? 350 : 0);
+        return () => window.clearTimeout(timer);
+    }, [isEditModalOpen, editingStudent, selectedMonth, formData]);
+
     // Handlers
 
     const handleOpenEditModal = useCallback(
         (student: any, getAspectSummary: (id: string) => AspectPointsSummary) => {
-            setEditingStudent(student);
-            setFormData(resolveEvaluationDraft(getEvaluationForStudent(student.id), getAspectSummary(student.id), {
+            const baseDraft = resolveEvaluationDraft(getEvaluationForStudent(student.id), getAspectSummary(student.id), {
                 studentName: student.name,
                 studentGender: student.gender,
                 activePoints: getStudentQuizPoints?.(student.id) || 0,
                 violations: getStudentViolations?.(student.id) || [],
                 month: selectedMonth,
                 attitude: getStudentAttitude?.(student.id),
-            }));
+            });
+            baseFormDataRef.current = baseDraft;
+            setEditingStudent(student);
+
+            const savedLocal = loadBintangDraft(selectedMonth, student.id);
+            if (savedLocal && isDraftDifferentFromBase(savedLocal.data, baseDraft)) {
+                setFormData(savedLocal.data);
+                setHasLocalDraft(true);
+                setDraftSavedAt(savedLocal.savedAt);
+            } else {
+                if (savedLocal) clearBintangDraft(selectedMonth, student.id);
+                setFormData(baseDraft);
+                setHasLocalDraft(false);
+                setDraftSavedAt(null);
+            }
             setIsEditModalOpen(true);
         },
         [getEvaluationForStudent, getStudentQuizPoints, getStudentViolations, getStudentAttitude, selectedMonth]
     );
+
+    const handleDiscardLocalDraft = useCallback(() => {
+        if (!editingStudent?.id) return;
+        clearBintangDraft(selectedMonth, editingStudent.id);
+        if (baseFormDataRef.current) {
+            setFormData(baseFormDataRef.current);
+        }
+        setHasLocalDraft(false);
+        setDraftSavedAt(null);
+        toast.success('Draft lokal dibuang dan dikembalikan ke data tersimpan');
+    }, [editingStudent, selectedMonth, toast]);
 
     const handleAspectScoreChange = useCallback(
         (aspectKey: 'ADAB' | 'KEDISIPLINAN' | 'KERAPIAN', newScore: BintangGrade) => {
@@ -438,6 +496,10 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     catatan_wali: formData.catatan_wali,
                     manual_aspects: finalManualAspects,
                 });
+                clearBintangDraft(selectedMonth, editingStudent.id);
+                setHasLocalDraft(false);
+                setDraftSavedAt(null);
+                baseFormDataRef.current = null;
                 toast.success('Rapor BINTANG berhasil disimpan');
                 setIsEditModalOpen(false);
                 await fetchData();
@@ -801,6 +863,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
         handleDownloadClassPdf,
         handleDownloadBulkPdf,
         handleExportExcel,
+        handleDiscardLocalDraft,
+        hasLocalDraft,
+        draftSavedAt,
         isExportingExcel,
     };
 }

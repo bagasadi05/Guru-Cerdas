@@ -11,6 +11,7 @@ import {
     Zap,
     RotateCcw,
     Send,
+    BookOpen,
 } from 'lucide-react';
 import { Button } from '../../../ui/Button';
 import type { UseBintangEvaluationReturn } from '../hooks/useBintangEvaluation';
@@ -28,6 +29,7 @@ interface BintangActionBarProps {
     onOpenObservation: () => void;
     onOpenMentoring: () => void;
     onOpenBulkExport: () => void;
+    onOpenRapotanGuide?: () => void;
     selectedPrintDate?: string;
 }
 
@@ -43,6 +45,7 @@ export const BintangActionBar: React.FC<BintangActionBarProps> = ({
     onOpenObservation,
     onOpenMentoring,
     onOpenBulkExport,
+    onOpenRapotanGuide,
     selectedPrintDate,
 }) => {
     const [showMoreActions, setShowMoreActions] = useState(false);
@@ -178,6 +181,19 @@ export const BintangActionBar: React.FC<BintangActionBarProps> = ({
                         </div>
                     )}
                 </div>
+
+                {isWalas && onOpenRapotanGuide && (
+                    <Button
+                        variant="outline"
+                        onClick={onOpenRapotanGuide}
+                        disabled={studentsCount === 0 || isLoading || Boolean(loadError)}
+                        className="flex items-center gap-1.5 text-sm h-10 px-3.5 font-medium rounded-xl border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 bg-amber-50/60 dark:bg-amber-950/20 hover:bg-amber-100 dark:hover:bg-amber-950/40 cursor-pointer active:scale-95 duration-150"
+                        title="Buka panduan penyampaian rapotan per siswa untuk wali murid (bisa dicetak & salin WA)"
+                    >
+                        <BookOpen size={15} />
+                        <span>Pegangan Rapotan</span>
+                    </Button>
+                )}
             </div>
 
             {/* Kanan: Evaluasi Bulanan (Walas only) */}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import { BarChart3, ClipboardCheck } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../hooks/useAuth';
@@ -26,10 +26,14 @@ import {
     BintangEvaluationTable,
 } from './components';
 
+const LazyBintangRapotanGuideModal = React.lazy(
+    () => import('./components/BintangRapotanGuideModal')
+);
+
 export const BintangDashboardPage: React.FC = () => {
     const { user, isAdmin, userRole } = useAuth();
     const toast = useToast();
-    const { activeSemester } = useSemester();
+    const { activeSemester, activeAcademicYear } = useSemester();
 
     // Confirmation Dialogs
     const { confirm: confirmPublish, Dialog: PublishConfirmDialog } = useConfirmation();
@@ -91,6 +95,7 @@ export const BintangDashboardPage: React.FC = () => {
     const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
     const [isKeaktifanModalOpen, setIsKeaktifanModalOpen] = useState(false);
     const [isBulkExportModalOpen, setIsBulkExportModalOpen] = useState(false);
+    const [isRapotanGuideOpen, setIsRapotanGuideOpen] = useState(false);
 
     // Bulk Selection
     const bulkSelection = useBulkSelection(data.students);
@@ -220,6 +225,7 @@ export const BintangDashboardPage: React.FC = () => {
                                 onOpenObservation={() => mutations.setIsObservationModalOpen(true)}
                                 onOpenMentoring={mutations.openMentoringModal}
                                 onOpenBulkExport={() => setIsBulkExportModalOpen(true)}
+                                onOpenRapotanGuide={() => setIsRapotanGuideOpen(true)}
                                 selectedPrintDate={data.selectedPrintDate}
                             />
 
@@ -303,6 +309,29 @@ export const BintangDashboardPage: React.FC = () => {
                 studentAttitudeMap={data.studentAttitudeMap}
                 getStudentName={data.getStudentName}
             />
+
+            {isRapotanGuideOpen && data.selectedClass && (
+                <Suspense fallback={null}>
+                    <LazyBintangRapotanGuideModal
+                        isOpen={isRapotanGuideOpen}
+                        onClose={() => setIsRapotanGuideOpen(false)}
+                        classId={data.selectedClass}
+                        classNameTitle={
+                            data.classes.find((c) => c.id === data.selectedClass)?.name || 'Kelas'
+                        }
+                        schoolName={user?.school_name || 'MI Al Irsyad Kota Madiun'}
+                        teacherName={user?.name || ''}
+                        semesterId={activeSemester?.id || null}
+                        semesterLabel={
+                            activeSemester
+                                ? `${activeSemester.name}${activeAcademicYear?.name ? ` • ${activeAcademicYear.name}` : ''}`
+                                : 'Semester Aktif'
+                        }
+                        semesterStartDate={activeSemester?.start_date}
+                        semesterEndDate={activeSemester?.end_date}
+                    />
+                </Suspense>
+            )}
         </div>
     );
 };

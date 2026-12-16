@@ -435,7 +435,7 @@ describe('useBintangEvaluation', () => {
                 await result.current.handleSaveEvaluation(mockEvent, mockGetAspectSummary);
             });
 
-            expect(toast.error).toHaveBeenCalledWith('Gagal menyimpan rapor');
+            expect(toast.error).toHaveBeenCalledWith('DB error');
             // Modal should remain open on error
             expect(result.current.isEditModalOpen).toBe(true);
         });
@@ -633,7 +633,7 @@ describe('useBintangEvaluation', () => {
                 await result.current.handleGenerateAll(mockGetAspectSummary);
             });
 
-            expect(toast.error).toHaveBeenCalledWith('Gagal generate rapor otomatis');
+            expect(toast.error).toHaveBeenCalledWith('Bulk upsert failed');
         });
 
         it('should include quiz points for each student when getStudentQuizPoints is provided', async () => {
@@ -862,7 +862,7 @@ describe('useBintangEvaluation', () => {
                 await result.current.handlePublish();
             });
 
-            expect(toast.error).toHaveBeenCalledWith('Gagal mempublikasikan rapor');
+            expect(toast.error).toHaveBeenCalledWith('Publish failed');
         });
     });
 
@@ -929,7 +929,7 @@ describe('useBintangEvaluation', () => {
                 await result.current.handleUnpublish();
             });
 
-            expect(toast.error).toHaveBeenCalledWith('Gagal membatalkan publikasi rapor');
+            expect(toast.error).toHaveBeenCalledWith('Unpublish failed');
         });
     });
 

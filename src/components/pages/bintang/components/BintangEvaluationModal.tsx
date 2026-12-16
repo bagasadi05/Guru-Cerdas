@@ -39,6 +39,23 @@ export const BintangEvaluationModal: React.FC<BintangEvaluationModalProps> = ({
           </p>
         </div>
 
+        {evalHook.hasLocalDraft && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200">
+            <span>
+              Draft perubahan tersimpan otomatis di perangkat ini (belum disimpan ke server).
+            </span>
+            {typeof evalHook.handleDiscardLocalDraft === 'function' && (
+              <button
+                type="button"
+                onClick={() => evalHook.handleDiscardLocalDraft()}
+                className="font-semibold underline hover:no-underline text-amber-900 dark:text-amber-100 cursor-pointer"
+              >
+                Buang Draft
+              </button>
+            )}
+          </div>
+        )}
+
         <AspectSectionEditor
           aspectKey="ADAB"
           scoreField="adab_score"

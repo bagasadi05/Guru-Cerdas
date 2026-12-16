@@ -3,6 +3,7 @@ import { Button } from '../../../ui/Button';
 import { XCircleIcon, DownloadIcon, BarChartIcon, SparklesIcon } from '../../../Icons';
 import { InputMode, ViolationRow } from '../types';
 import { exportGradesToExcel } from '../../../../utils/gradeExporter';
+import { exportGradesToRdmExcel } from '../../../../utils/rdmExcelExport';
 import { sanitizeFilename } from '../../../../services/securityEnhanced';
 import { DropdownMenu, DropdownTrigger, DropdownContent, DropdownItem } from '../../../ui/DropdownMenu';
 import { FileTextIcon, FileSpreadsheetIcon } from 'lucide-react';
@@ -22,7 +23,7 @@ interface Step2_FooterProps {
     exportProgress: string;
     // New props for export
     scores?: Record<string, string>;
-    students?: { id: string; name: string }[];
+    students?: { id: string; name: string; nisn?: string | null }[];
     subjectGradeInfo?: { subject: string; assessment_name: string };
     className?: string;
     kkm?: number;
@@ -43,7 +44,7 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
 }) => {
     const { user } = useAuth();
     const toast = useToast();
-    const { activeSemester } = useSemester();
+    const { activeSemester, activeAcademicYear } = useSemester();
     const activeSemesterId = activeSemester?.id;
 
     const semesterViolations = useMemo<ViolationRow[]>(() => {
@@ -73,6 +74,38 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
             });
         } catch (error) {
             toast.error(error instanceof Error ? error.message : 'Gagal export nilai.');
+        }
+    };
+
+    const handleExportRdm = async () => {
+        if (!scores || !students) return;
+
+        const rows = students.map(s => {
+            const rawScore = scores[s.id];
+            const parsed = rawScore !== undefined && rawScore !== '' ? Number(rawScore) : null;
+            const validScore = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+            return {
+                studentId: s.id,
+                studentName: s.name,
+                nisn: s.nisn ?? null,
+                finalScore: validScore,
+            };
+        });
+
+        try {
+            await exportGradesToRdmExcel(rows, {
+                className: className || 'Kelas',
+                subject: subjectGradeInfo?.subject || 'Mata Pelajaran',
+                assessmentName: subjectGradeInfo?.assessment_name,
+                semesterLabel: activeSemester?.name,
+                academicYear: activeAcademicYear?.name,
+                schoolName: user?.school_name || 'MI Al Irsyad Kota Madiun',
+                teacherName: user?.name,
+                kkm,
+            });
+            toast.success('File Excel template RDM Kemenag berhasil diunduh.');
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Gagal export format RDM.');
         }
     };
 
@@ -152,15 +185,27 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
 
                     {/* Export Button */}
                     {mode === 'subject_grade' && scores && students && gradedCount > 0 && (
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleExportExcel}
-                            className="min-h-[44px] px-3.5 rounded-xl border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 font-semibold"
-                        >
-                            <DownloadIcon className="w-4 h-4 mr-1.5 text-brand-600 dark:text-brand-400" />
-                            Export
-                        </Button>
+                        <>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleExportExcel}
+                                className="min-h-[44px] px-3.5 rounded-xl border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 font-semibold"
+                            >
+                                <DownloadIcon className="w-4 h-4 mr-1.5 text-brand-600 dark:text-brand-400" />
+                                Export
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleExportRdm}
+                                title="Unduh format Excel siap unggah ke Rapor Digital Madrasah (RDM Kemenag)"
+                                className="min-h-[44px] px-3.5 rounded-xl border-emerald-200 dark:border-emerald-700/70 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 font-semibold"
+                            >
+                                <FileSpreadsheetIcon className="w-4 h-4 mr-1.5 text-emerald-600 dark:text-emerald-400" />
+                                Ekspor RDM
+                            </Button>
+                        </>
                     )}
 
                     {/* Violation Export Button */}

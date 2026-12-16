@@ -1,5 +1,6 @@
 import { supabase, wasLastResponseQueued } from './supabase';
 import { r2StorageService } from './r2StorageService';
+import { resolveStorageFileUrl } from '../utils/storageSignedUrl';
 import type {
     TeachingJournal,
     TeachingJournalInsert,
@@ -57,7 +58,14 @@ const getByPeriod = async (filters: TeachingJournalFilters = {}): Promise<Teachi
     const { data, error } = await query;
     if (error) throw error;
 
-    return (data || []) as TeachingJournal[];
+    const rows = (data || []) as TeachingJournal[];
+    return Promise.all(
+        rows.map(async (row) =>
+            row.attachment_url
+                ? { ...row, attachment_url: await resolveStorageFileUrl(row.attachment_url) }
+                : row
+        )
+    );
 };
 
 /**
