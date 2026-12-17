@@ -41,8 +41,8 @@ src/
   services/
     supabase.ts             client + resilientSupabaseFetch (addToQueue saat gagal)
     offline/
-      functionalQueue.ts    SATU-SATUNYA antrean offline (IndexedDB + processMutation)
-      conflictResolver.ts   helper merge (belum dipakai live — kandidat F3.6)
+      functionalQueue.ts    SATU-SATUNYA antrean offline (IndexedDB + processMutation + conflictResolver)
+      conflictResolver.ts   helper deteksi & resolusi konflik (aktif di processMutation update)
     offlineQueue.ts         facade ekspor functionalQueue (tanpa default export)
   hooks/useSyncQueue.tsx    driver sinkronisasi (online event → processMutation replay)
 api/                        serverless Vercel: _requestGuard (origin+rate limit),

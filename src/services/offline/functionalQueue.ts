@@ -25,7 +25,8 @@ import { storageGetJSON, storageSetJSON, storageRemove } from '../../utils/stora
 import { logger } from '../logger';
 import { beginSyncBypass, endSyncBypass } from '../syncBypass';
 import type { Database } from '../database.types';
-import type { QueuedMutation, SyncProgress } from './types';
+import type { ConflictResolution, QueuedMutation, SyncProgress } from './types';
+import { detectConflict, resolveConflict } from './conflictResolver';
 
 export type ProcessQueueResult = SyncProgress & {
     syncedTables: Set<QueuedMutation['table']>;
@@ -364,6 +365,11 @@ const createCodedError = (message: string, code?: string, status?: number): Code
 };
 
 type DynamicSupabaseTable = {
+    select?: (columns: string) => {
+        eq: (col: string, val: unknown) => {
+            maybeSingle: () => Promise<{ data: Record<string, unknown> | null; error: { code?: string; message?: string } | null }>;
+        };
+    };
     insert: (values: Record<string, unknown> | Record<string, unknown>[]) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
     update: (values: Record<string, unknown>) => {
         match: (query: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
@@ -375,6 +381,16 @@ type DynamicSupabaseTable = {
     delete: () => {
         match: (query: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
     };
+};
+
+const stripInternalFields = (record: Record<string, unknown>): Record<string, unknown> => {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(record)) {
+        if (!key.startsWith('_')) {
+            cleaned[key] = value;
+        }
+    }
+    return cleaned;
 };
 
 const getDynamicTable = (table: Exclude<QueuedMutation['table'], 'rpc'>): DynamicSupabaseTable =>
@@ -531,7 +547,72 @@ export const processMutation = async (mutation: QueuedMutation): Promise<boolean
                 break;
             case 'update':
                 if (payload && !Array.isArray(payload) && payload.id) {
-                    result = await dynamicTable.update(payload).match({ id: payload.id });
+                    const strategy: ConflictResolution = mutation.conflictStrategy ?? 'merge';
+                    let effectivePayload = stripInternalFields(payload);
+
+                    if (typeof dynamicTable.select === 'function') {
+                        try {
+                            const { data: serverRow, error: fetchError } = await dynamicTable
+                                .select('*')
+                                .eq('id', payload.id)
+                                .maybeSingle();
+
+                            if (!fetchError && serverRow && typeof serverRow.updated_at === 'string') {
+                                const localTimestamp =
+                                    typeof payload._localTimestamp === 'string'
+                                        ? payload._localTimestamp
+                                        : new Date(mutation.createdAt || Date.now()).toISOString();
+                                const localCandidate: Record<string, unknown> & {
+                                    id?: string;
+                                    updated_at?: string;
+                                    _localTimestamp?: string;
+                                } = {
+                                    ...payload,
+                                    id: String(payload.id),
+                                    _localTimestamp: localTimestamp,
+                                };
+                                const serverCandidate = serverRow as Record<string, unknown> & {
+                                    id?: string;
+                                    updated_at?: string;
+                                };
+
+                                if (detectConflict(localCandidate, serverCandidate)) {
+                                    logger.warn(
+                                        `Sync conflict detected on ${table}#${String(payload.id)} (strategy: ${strategy})`,
+                                        'OfflineQueue',
+                                        { mutationId: mutation.id, serverUpdatedAt: serverRow.updated_at, localTimestamp }
+                                    );
+                                    const resolved = resolveConflict(localCandidate, serverCandidate, strategy);
+                                    if (strategy === 'server_wins') {
+                                        return true;
+                                    }
+                                    if (
+                                        typeof resolved === 'object' &&
+                                        resolved !== null &&
+                                        'needsManualResolution' in resolved &&
+                                        resolved.needsManualResolution
+                                    ) {
+                                        throw createCodedError(
+                                            'CONFLICT_MANUAL: Data di server lebih baru dari perubahan offline. Perlu tinjauan manual.',
+                                            'CONFLICT_MANUAL'
+                                        );
+                                    }
+                                    effectivePayload = stripInternalFields(resolved as Record<string, unknown>);
+                                }
+                            }
+                        } catch (conflictErr: unknown) {
+                            const conflictCode =
+                                typeof conflictErr === 'object' && conflictErr !== null && 'code' in conflictErr
+                                    ? String((conflictErr as { code?: unknown }).code ?? '')
+                                    : '';
+                            if (conflictCode === 'CONFLICT_MANUAL') {
+                                throw conflictErr;
+                            }
+                            logger.warn('Conflict pre-check skipped due to read failure', 'OfflineQueue', conflictErr);
+                        }
+                    }
+
+                    result = await dynamicTable.update(effectivePayload).match({ id: payload.id });
                 } else {
                     const err = new Error('Legacy update mutation lacks valid payload.id');
                     logger.error(err.message, 'OfflineQueue', { mutationId: mutation.id });

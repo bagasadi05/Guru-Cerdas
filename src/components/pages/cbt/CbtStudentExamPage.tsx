@@ -4,20 +4,15 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Flag,
   Grid2X2,
-  LogIn,
   Maximize2,
   Send,
-  ShieldCheck,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -33,250 +28,28 @@ import {
   studentStartExam,
   studentSubmitExam,
 } from '@/services/cbtService';
-
-const DEVICE_FP_KEY = 'guru_cerdas_cbt_device_fp';
-const QUEUE_KEY_PREFIX = 'guru_cerdas_cbt_queue_';
-const CHEAT_QUEUE_PREFIX = 'guru_cerdas_cbt_cheats_';
-const ACTIVE_SESSION_KEY = 'guru_cerdas_cbt_active_session';
-const ESSAY_MAX_LENGTH = 15000;
-
-let inMemoryDeviceFp: string | null = null;
-
-interface PersistedCbtSession {
-  session: CbtStartExamResponse;
-  deadlineMs: number;
-  currentIdx: number;
-  answers: Record<string, { answer: unknown; is_doubt: boolean }>;
-  cheatCount: number;
-}
-
-function safeReadStorage(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function safeWriteStorage(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Ignore quota/private-mode storage errors
-  }
-}
-
-function safeRemoveStorage(key: string): void {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    // Ignore storage removal errors
-  }
-}
-
-function safeReadSessionStorage(key: string): string | null {
-  try {
-    return sessionStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function safeWriteSessionStorage(key: string, value: string): void {
-  try {
-    sessionStorage.setItem(key, value);
-  } catch {
-    // Ignore quota/private-mode storage errors
-  }
-}
-
-function safeRemoveSessionStorage(key: string): void {
-  try {
-    sessionStorage.removeItem(key);
-  } catch {
-    // Ignore storage removal errors
-  }
-}
-
-function getOrCreateDeviceFingerprint(): string {
-  const fromLocal = safeReadStorage(DEVICE_FP_KEY);
-  if (fromLocal) {
-    inMemoryDeviceFp = fromLocal;
-    safeWriteSessionStorage(DEVICE_FP_KEY, fromLocal);
-    return fromLocal;
-  }
-  const fromSession = safeReadSessionStorage(DEVICE_FP_KEY);
-  if (fromSession) {
-    inMemoryDeviceFp = fromSession;
-    safeWriteStorage(DEVICE_FP_KEY, fromSession);
-    return fromSession;
-  }
-  if (inMemoryDeviceFp) return inMemoryDeviceFp;
-
-  const created = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-  inMemoryDeviceFp = created;
-  safeWriteStorage(DEVICE_FP_KEY, created);
-  safeWriteSessionStorage(DEVICE_FP_KEY, created);
-  return created;
-}
-
-function getOrientationAngle(): number | null {
-  try {
-    if (typeof window !== 'undefined' && window.screen?.orientation && typeof window.screen.orientation.angle === 'number') {
-      return window.screen.orientation.angle;
-    }
-  } catch {
-    // Ignore unsupported orientation API
-  }
-  return null;
-}
-
-function formatClock(totalSeconds: number): string {
-  const s = Math.max(0, totalSeconds);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return [h, m, sec].map((v) => String(v).padStart(2, '0')).join(':');
-}
-
-function safeParseJson<T>(raw: string | null, fallback: T): T {
-  if (!raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function isAnswerFilled(ans: unknown, question?: CbtSanitizedQuestion): boolean {
-  if (ans === undefined || ans === null) return false;
-  if (question?.question_type === 'ESSAY') {
-    return typeof ans === 'string' && ans.trim().length > 0;
-  }
-  if (typeof ans === 'string') {
-    return ans.trim().length > 0;
-  }
-  if (Array.isArray(ans)) return ans.length > 0;
-  if (typeof ans === 'object') {
-    const ansMap = ans as Record<string, unknown>;
-    if (
-      (question?.question_type === 'BENAR_SALAH' || question?.question_type === 'MENJODOHKAN') &&
-      question.options.length > 0
-    ) {
-      return question.options.every((opt) => {
-        const val = ansMap[opt.option_label];
-        return val !== undefined && val !== null && String(val).trim() !== '';
-      });
-    }
-    const vals = Object.values(ansMap);
-    return vals.length > 0 && vals.every((v) => v !== undefined && v !== null && String(v).trim() !== '');
-  }
-  return true;
-}
-
-function isAnswerPartial(ans: unknown, question?: CbtSanitizedQuestion): boolean {
-  if (!question || (question.question_type !== 'BENAR_SALAH' && question.question_type !== 'MENJODOHKAN')) {
-    return false;
-  }
-  if (isAnswerFilled(ans, question)) return false;
-  if (!ans || typeof ans !== 'object' || Array.isArray(ans)) return false;
-  return Object.values(ans as Record<string, unknown>).some(
-    (v) => v !== undefined && v !== null && String(v).trim() !== ''
-  );
-}
-
-interface RetryableExamImageProps {
-  src: string;
-  alt: string;
-  className?: string;
-  loading?: 'eager' | 'lazy';
-  title?: string;
-  onClick?: (e: React.MouseEvent<HTMLElement>) => void;
-  useSpanRetryTrigger?: boolean;
-}
-
-const RetryableExamImage: React.FC<RetryableExamImageProps> = ({
-  src,
-  alt,
-  className,
-  loading,
-  title,
-  onClick,
-  useSpanRetryTrigger = false,
-}) => {
-  const [loadState, setLoadState] = useState<{ src: string; failed: boolean; retryCount: number }>({
-    src,
-    failed: false,
-    retryCount: 0,
-  });
-
-  const isCurrentSrc = loadState.src === src;
-  const failed = isCurrentSrc && loadState.failed;
-  const retryCount = isCurrentSrc ? loadState.retryCount : 0;
-
-  if (failed) {
-    const handleRetry = (e: React.SyntheticEvent) => {
-      e.stopPropagation();
-      e.preventDefault();
-      setLoadState((prev) => ({
-        src,
-        failed: false,
-        retryCount: (prev.src === src ? prev.retryCount : 0) + 1,
-      }));
-    };
-    return (
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="inline-flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-800 dark:text-amber-200 mt-1"
-      >
-        <span>Gambar gagal dimuat.</span>
-        {useSpanRetryTrigger ? (
-          <span
-            role="button"
-            tabIndex={0}
-            onClick={handleRetry}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') handleRetry(e);
-            }}
-            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
-          >
-            Muat Ulang
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={handleRetry}
-            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
-          >
-            Muat Ulang
-          </button>
-        )}
-      </div>
-    );
-  }
-
-  const effectiveSrc =
-    retryCount > 0 ? `${src}${src.includes('?') ? '&' : '?'}retry=${retryCount}` : src;
-
-  return (
-    <img
-      src={effectiveSrc}
-      alt={alt}
-      loading={loading}
-      decoding="async"
-      title={title}
-      onClick={onClick}
-      onError={() =>
-        setLoadState((prev) => ({
-          src,
-          failed: true,
-          retryCount: prev.src === src ? prev.retryCount : 0,
-        }))
-      }
-      className={className}
-    />
-  );
-};
+import {
+  ACTIVE_SESSION_KEY,
+  CHEAT_QUEUE_PREFIX,
+  ESSAY_MAX_LENGTH,
+  QUEUE_KEY_PREFIX,
+  formatClock,
+  getOrCreateDeviceFingerprint,
+  getOrientationAngle,
+  isAnswerFilled,
+  safeParseJson,
+  safeReadSessionStorage,
+  safeReadStorage,
+  safeRemoveSessionStorage,
+  safeRemoveStorage,
+  safeWriteSessionStorage,
+  safeWriteStorage,
+  type PersistedCbtSession,
+} from './utils/cbtStudentExamHelpers';
+import { RetryableExamImage } from './components/RetryableExamImage';
+import { CbtExamSubmittedScreen } from './components/CbtExamSubmittedScreen';
+import { CbtExamLoginScreen } from './components/CbtExamLoginScreen';
+import { CbtExamNavigatorSidebar } from './components/CbtExamNavigatorSidebar';
 
 const CbtStudentExamPage: React.FC = () => {
   // Login state
@@ -1104,179 +877,30 @@ const CbtStudentExamPage: React.FC = () => {
   // SCREEN 1: SUBMITTED RESULT
   if (submittedResult) {
     return (
-      <div className="min-h-[100svh] bg-gradient-to-br from-brand-950 via-brand-900 to-emerald-950 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 text-center space-y-5">
-          <div className="w-16 h-16 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-9 h-9" />
-          </div>
-          <div className="space-y-1">
-            <h1 className="text-2xl font-bold font-serif text-slate-900 dark:text-white">
-              Ujian Selesai Dikumpulkan
-            </h1>
-            {submittedResult.message && (
-              <p className="text-xs text-amber-700 dark:text-amber-300">{submittedResult.message}</p>
-            )}
-          </div>
-          {submittedResult.show_score &&
-          submittedResult.result?.final_grade !== undefined &&
-          submittedResult.result?.final_grade !== null ? (() => {
-            const resultObj = submittedResult as CbtSubmitExamResponse & {
-              has_ungraded_essay?: boolean;
-              result?: NonNullable<CbtSubmitExamResponse['result']> & { has_ungraded_essay?: boolean };
-            };
-            const hasUngradedEssay = Boolean(
-              resultObj.has_ungraded_essay ?? resultObj.result?.has_ungraded_essay
-            );
-            return (
-              <div className="p-5 rounded-2xl bg-brand-50 dark:bg-brand-950/40 border border-brand-200/70 dark:border-brand-800/60 space-y-2">
-                <div className="text-xs font-bold uppercase tracking-wider text-brand-700 dark:text-brand-300">
-                  {hasUngradedEssay ? 'Nilai Sementara (Menunggu Koreksi Esai)' : 'Nilai Akhir'}
-                </div>
-                <div className="text-5xl font-extrabold text-brand-700 dark:text-brand-300 tracking-tight">
-                  {submittedResult.result.final_grade}
-                </div>
-                {hasUngradedEssay && (
-                  <div className="mt-2 inline-flex items-start gap-1.5 px-3 py-2 rounded-xl bg-amber-100/90 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs text-left leading-relaxed">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                    <span>
-                      Soal esai belum dikoreksi oleh guru. Nilai di atas bersifat sementara dan akan diperbarui setelah koreksi selesai.
-                    </span>
-                  </div>
-                )}
-              </div>
-            );
-          })() : (
-            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Jawaban Anda sudah tersimpan aman di server. Nilai akan diumumkan oleh guru.
-            </p>
-          )}
-          <div className="space-y-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                clearSensitiveLoginInputs();
-                setSubmittedResult(null);
-              }}
-              className="w-full min-h-[48px] py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-md shadow-brand-600/20 active:scale-[0.98] transition-all cursor-pointer"
-            >
-              Kembali ke Halaman Login Ujian
-            </button>
-            <Link
-              to="/"
-              className="w-full min-h-[44px] py-2.5 rounded-xl inline-flex items-center justify-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-brand-600 dark:hover:text-brand-400 transition"
-            >
-              <ArrowLeft className="w-4 h-4" /> Kembali ke Beranda Portal
-            </Link>
-          </div>
-        </div>
-      </div>
+      <CbtExamSubmittedScreen
+        submittedResult={submittedResult}
+        onResetToLogin={() => {
+          clearSensitiveLoginInputs();
+          setSubmittedResult(null);
+        }}
+      />
     );
   }
 
   // SCREEN 2: STUDENT LOGIN
   if (!session) {
     return (
-      <div className="min-h-[100svh] bg-gradient-to-br from-brand-950 via-brand-900 to-emerald-950 flex items-center justify-center p-4">
-        <form
-          onSubmit={handleStartExam}
-          className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-white/10 p-6 sm:p-8 space-y-5"
-        >
-          <div className="text-center space-y-2">
-            <img
-              src="/logo_sekolah.png"
-              alt="Logo MI Al Irsyad"
-              className="w-16 h-16 mx-auto object-contain drop-shadow"
-            />
-            <h1 className="text-2xl font-bold font-serif text-slate-900 dark:text-white">
-              Portal Ujian CBT
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              MI Al Irsyad Kota Madiun • Masuk dengan Nama Siswa / NIS, Kode Akses, dan Token Ujian
-            </p>
-          </div>
-
-          {errorMsg && (
-            <div
-              role="alert"
-              className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-medium border border-rose-200 dark:border-rose-800"
-            >
-              {errorMsg}
-            </div>
-          )}
-
-          <div className="space-y-3.5">
-            <div>
-              <label htmlFor="cbt-nis" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Nama Siswa / NIS
-              </label>
-              <input
-                id="cbt-nis"
-                type="text"
-                placeholder="Ketik nama lengkap, panggilan, atau NIS"
-                value={nis}
-                onChange={(e) => setNis(e.target.value)}
-                required
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
-              />
-            </div>
-            <div>
-              <label htmlFor="cbt-access-code" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Kode Akses Siswa
-              </label>
-              <input
-                id="cbt-access-code"
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="Kode 6 karakter dari Wali Kelas"
-                value={accessCode}
-                onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-                required
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 font-mono font-semibold uppercase tracking-widest focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
-              />
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                Sama dengan kode akses Portal Siswa (dibuat guru di menu Data Siswa).
-              </p>
-            </div>
-            <div>
-              <label htmlFor="cbt-token" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Token Ujian
-              </label>
-              <input
-                id="cbt-token"
-                type="text"
-                placeholder="Contoh: A7K9P2"
-                value={examToken}
-                onChange={(e) => setExamToken(e.target.value.toUpperCase())}
-                required
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-base text-slate-900 dark:text-white placeholder:text-slate-400 font-mono font-bold uppercase tracking-[0.25em] text-center focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full min-h-[48px] py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-brand-600/25 disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
-          >
-            <LogIn className="w-4 h-4" />
-            <span>{busy ? 'Memverifikasi...' : 'Mulai Ujian'}</span>
-          </button>
-
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col items-center gap-1">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Jawaban tersimpan otomatis & tahan sinyal putus</span>
-            </div>
-            <Link
-              to="/"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-brand-600 dark:hover:text-brand-400 transition"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke pemilihan peran
-            </Link>
-          </div>
-        </form>
-      </div>
+      <CbtExamLoginScreen
+        nis={nis}
+        accessCode={accessCode}
+        examToken={examToken}
+        busy={busy}
+        errorMsg={errorMsg}
+        onChangeNis={setNis}
+        onChangeAccessCode={setAccessCode}
+        onChangeExamToken={setExamToken}
+        onSubmit={handleStartExam}
+      />
     );
   }
 
@@ -1838,84 +1462,22 @@ const CbtStudentExamPage: React.FC = () => {
         </section>
 
         {/* Navigator Sidebar (always visible on lg+, toggleable on mobile) */}
-        <aside
-          className={`${
-            showMobileNav ? 'block' : 'hidden lg:block'
-          } bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-4 sm:p-5 space-y-4 h-fit lg:sticky lg:top-20`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Navigasi Soal
-            </div>
-            <span className="text-xs font-semibold text-brand-600 dark:text-brand-400">
-              {answeredCount}/{questions.length}
-            </span>
-          </div>
-          <div className="grid grid-cols-5 gap-2">
-            {questions.map((q, idx) => {
-              const st = answers[q.question_id];
-              const answered = isAnswerFilled(st?.answer, q);
-              const partial = isAnswerPartial(st?.answer, q);
-              return (
-                <button
-                  key={q.question_id}
-                  type="button"
-                  title={partial ? 'Sebagian terjawab' : undefined}
-                  onClick={() => {
-                    setCurrentIdx(idx);
-                    setShowMobileNav(false);
-                  }}
-                  className={`h-10 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                    idx === currentIdx ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-slate-900 border-brand-600' : ''
-                  } ${
-                    st?.is_doubt
-                      ? 'bg-amber-400 text-slate-950 border-amber-500'
-                      : answered
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : partial
-                          ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200 border-sky-400 dark:border-sky-700'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                  }`}
-                >
-                  {idx + 1}
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" /> Terjawab
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> Sebagian
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> Ragu
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700" /> Kosong
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={busy || !canManualSubmit}
-            onClick={() => void handleSubmitExam(false)}
-            title={!canManualSubmit ? `Menunggu minimal ${minSubmitMinutes} menit pengerjaan` : undefined}
-            className="w-full min-h-[46px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] transition cursor-pointer"
-          >
-            <Send className="w-4 h-4" />
-            <span>
-              {!canManualSubmit
-                ? `Tunggu ${formatClock(minSubmitRemainingSec)}`
-                : 'Selesai & Kumpulkan'}
-            </span>
-          </button>
-          {!canManualSubmit && (
-            <p className="text-[11px] text-center text-amber-700 dark:text-amber-300">
-              Minimal pengerjaan {minSubmitMinutes} menit sebelum mengumpulkan.
-            </p>
-          )}
-        </aside>
+        <CbtExamNavigatorSidebar
+          questions={questions}
+          answers={answers}
+          currentIdx={currentIdx}
+          answeredCount={answeredCount}
+          showMobileNav={showMobileNav}
+          busy={busy}
+          canManualSubmit={canManualSubmit}
+          minSubmitMinutes={minSubmitMinutes}
+          minSubmitRemainingSec={minSubmitRemainingSec}
+          onSelectQuestion={(idx) => {
+            setCurrentIdx(idx);
+            setShowMobileNav(false);
+          }}
+          onRequestSubmit={() => void handleSubmitExam(false)}
+        />
       </main>
 
       {zoomedImageUrl && (

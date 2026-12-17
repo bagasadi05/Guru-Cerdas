@@ -15,6 +15,7 @@ export type QueuedMutation = {
     lastAttempt?: number;
     error?: string;
     userId?: string | null;
+    conflictStrategy?: ConflictResolution;
     request?: {
         url: string;
         method: string;
