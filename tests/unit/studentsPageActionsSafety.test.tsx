@@ -4,7 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStudentsPageActions } from '../../src/components/students/useStudentsPageActions';
 import { ClassRow, ConfirmModalState, StudentRow } from '../../src/components/students/types';
-import { exportToCSV, exportToExcel } from '../../src/utils/exportUtils';
+import { exportToCSV } from '../../src/utils/exportUtils';
+import { exportStudentsToExcel } from '../../src/utils/studentExcelExport';
 
 const db = vi.hoisted(() => ({
   students: [] as Record<string, unknown>[],
@@ -41,7 +42,8 @@ vi.mock('../../src/services/supabase', () => ({
   },
 }));
 vi.mock('../../src/utils/confetti', () => ({ triggerSuccessConfetti: vi.fn() }));
-vi.mock('../../src/utils/exportUtils', () => ({ exportToExcel: vi.fn(), exportToCSV: vi.fn() }));
+vi.mock('../../src/utils/exportUtils', () => ({ exportToCSV: vi.fn() }));
+vi.mock('../../src/utils/studentExcelExport', () => ({ exportStudentsToExcel: vi.fn() }));
 vi.mock('../../src/services/SoftDeleteService', () => ({ softDelete: vi.fn(), softDeleteBulk: vi.fn() }));
 
 const classA: ClassRow = {
@@ -174,22 +176,27 @@ describe('student page actions safety', () => {
     expect(exportToCSV).toHaveBeenCalledWith(
       [{ No: 1, 'Nama Lengkap': 'Siswa A', NISN: '-' }], 'Data_Siswa_Kelas_A', 'Data Siswa - Kelas A',
     );
-    expect(exportToExcel).not.toHaveBeenCalled();
+    expect(exportStudentsToExcel).not.toHaveBeenCalled();
   });
 
   it('exports class names instead of raw class identifiers', async () => {
     const { result } = setup();
     await result.current.handleExportConfirm('xlsx', ['name', 'class_id', 'access_code']);
-    expect(exportToExcel).toHaveBeenCalledWith(
+    expect(exportStudentsToExcel).toHaveBeenCalledWith(
       [{ No: 1, 'Nama Lengkap': 'Siswa A', Kelas: 'Kelas A', 'Kode Akses': 'Belum Ada' }],
-      'Data_Siswa_Kelas_A', 'Data Siswa - Kelas A',
+      expect.objectContaining({
+        fileName: 'Data_Siswa_Kelas_A',
+        sheetName: 'Data Siswa - Kelas A',
+        className: 'Kelas A',
+        stats: { total: 1, male: 1, female: 0, withAccessCode: 0 },
+      }),
     );
   });
 
   it('rejects unavailable formats without downloading a different format', async () => {
     const { result } = setup();
     await expect(result.current.handleExportConfirm('pdf', ['name'])).rejects.toThrow('Format ekspor tidak tersedia');
-    expect(exportToExcel).not.toHaveBeenCalled();
+    expect(exportStudentsToExcel).not.toHaveBeenCalled();
     expect(exportToCSV).not.toHaveBeenCalled();
   });
 });

@@ -101,10 +101,17 @@ export function ExportPreviewModal<T>({
         </div>
       }
     >
-      <div className="space-y-5">
-        <p className="text-sm text-slate-600 dark:text-slate-300">
-          {data.length} data akan diekspor
-        </p>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/70 bg-emerald-50/70 px-3.5 py-2.5 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+          <p className="text-sm font-medium text-emerald-900 dark:text-emerald-200">
+            <span className="font-bold">{data.length}</span> data siap diekspor
+          </p>
+          <span className="text-xs text-emerald-700 dark:text-emerald-300">
+            {activeFormat === 'xlsx'
+              ? 'Format Excel rapi: kop madrasah, warna tabel, auto-lebar & siap cetak A4'
+              : 'Format CSV standar untuk impor lintas aplikasi'}
+          </span>
+        </div>
         {exportError && (
           <p
             role="alert"
@@ -124,10 +131,10 @@ export function ExportPreviewModal<T>({
                 key={format.value}
                 onClick={() => setSelectedFormat(format.value)}
                 aria-pressed={activeFormat === format.value}
-                className={`min-h-[44px] flex items-center justify-center gap-2 rounded-lg border px-2 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 dark:focus-visible:ring-emerald-400 ${
+                className={`min-h-[42px] flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 dark:focus-visible:ring-emerald-400 cursor-pointer ${
                   activeFormat === format.value
-                    ? 'border-emerald-700 bg-emerald-50 text-emerald-800 dark:border-emerald-400 dark:bg-emerald-950 dark:text-emerald-200'
-                    : 'border-slate-400 text-slate-700 hover:bg-slate-50 dark:border-slate-500 dark:text-slate-200 dark:hover:bg-slate-800'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-400 dark:bg-emerald-950/70 dark:text-emerald-200'
+                    : 'border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
                 }`}
               >
                 {format.value === 'xlsx' ? (
@@ -148,15 +155,15 @@ export function ExportPreviewModal<T>({
             {columns.map((column) => (
               <label
                 key={String(column.key)}
-                className="flex min-h-[44px] items-center gap-3 rounded-lg border border-slate-400 px-3 py-2 text-sm text-slate-700 dark:border-slate-500 dark:text-slate-200 cursor-pointer"
+                className="flex min-h-[40px] items-center gap-2.5 rounded-xl border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800/60 cursor-pointer transition-colors"
               >
                 <input
                   type="checkbox"
                   checked={selectedColumns.has(column.key)}
                   onChange={() => toggleColumn(column.key)}
-                  className="h-5 w-5 shrink-0 accent-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                  className="h-4 w-4 shrink-0 accent-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                 />
-                {column.label}
+                <span className="truncate">{column.label}</span>
               </label>
             ))}
           </div>

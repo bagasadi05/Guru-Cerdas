@@ -1,7 +1,8 @@
 import { Dispatch, FormEvent, SetStateAction } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { triggerSuccessConfetti } from '../../utils/confetti';
-import { exportToCSV, exportToExcel } from '../../utils/exportUtils';
+import { exportToCSV } from '../../utils/exportUtils';
+import { exportStudentsToExcel } from '../../utils/studentExcelExport';
 import { supabase } from '../../services/supabase';
 import { Database } from '../../services/database.types';
 import { ParsedRow } from '../../services/ImportService';
@@ -46,6 +47,10 @@ const LIVE_CLASS_COLUMNS = [
 
 interface StudentsPageActionsParams {
   userId?: string;
+  schoolName?: string;
+  teacherName?: string;
+  semesterLabel?: string;
+  academicYear?: string;
   classes: ClassRow[];
   studentsForActiveClass: StudentRow[];
   activeClassId: string;
@@ -72,6 +77,10 @@ interface StudentsPageActionsParams {
 
 export const useStudentsPageActions = ({
   userId,
+  schoolName,
+  teacherName,
+  semesterLabel,
+  academicYear,
   classes,
   studentsForActiveClass,
   activeClassId,
@@ -404,6 +413,13 @@ export const useStudentsPageActions = ({
     });
   };
 
+  const computeStudentStats = (list: StudentRow[]) => ({
+    total: list.length,
+    male: list.filter((s) => s.gender === 'Laki-laki').length,
+    female: list.filter((s) => s.gender === 'Perempuan').length,
+    withAccessCode: list.filter((s) => Boolean(s.access_code && s.access_code.trim())).length,
+  });
+
   const handleBulkExport = async (ids: string[]) => {
     const selectedStudents = studentsForActiveClass.filter((student) => ids.includes(student.id));
     if (selectedStudents.length === 0) {
@@ -416,11 +432,23 @@ export const useStudentsPageActions = ({
       No: index + 1,
       'Nama Lengkap': student.name,
       'Jenis Kelamin': student.gender,
+      NIS: student.nis || '-',
+      NISN: student.nisn || '-',
       Kelas: currentClassName,
       'Kode Akses': student.access_code || 'Belum Ada',
     }));
 
-    await exportToExcel(dataToExport, `Data_Siswa_Terpilih_${currentClassName}`, `Data Siswa Terpilih - ${currentClassName}`);
+    await exportStudentsToExcel(dataToExport, {
+      fileName: `Data_Siswa_Terpilih_${currentClassName.replace(/\s+/g, '_')}`,
+      sheetName: `Siswa Terpilih - ${currentClassName}`,
+      className: currentClassName,
+      documentTitle: 'DAFTAR DATA SISWA TERPILIH',
+      schoolName,
+      teacherName,
+      semesterLabel,
+      academicYear,
+      stats: computeStudentStats(selectedStudents),
+    });
     toast.success(`${selectedStudents.length} siswa berhasil diekspor!`);
     clearSelection();
   };
@@ -476,8 +504,23 @@ export const useStudentsPageActions = ({
       });
       return row;
     });
-    const exportData = format === 'csv' ? exportToCSV : exportToExcel;
-    await exportData(dataToExport, `Data_Siswa_${currentClassName.replace(/\s+/g, '_')}`, `Data Siswa - ${currentClassName}`);
+    const baseFileName = `Data_Siswa_${currentClassName.replace(/\s+/g, '_')}`;
+    const sheetTitle = `Data Siswa - ${currentClassName}`;
+
+    if (format === 'csv') {
+      await exportToCSV(dataToExport, baseFileName, sheetTitle);
+    } else {
+      await exportStudentsToExcel(dataToExport, {
+        fileName: baseFileName,
+        sheetName: sheetTitle,
+        className: currentClassName,
+        schoolName,
+        teacherName,
+        semesterLabel,
+        academicYear,
+        stats: computeStudentStats(studentsForActiveClass),
+      });
+    }
     toast.success(`Data siswa berhasil diekspor ke ${format.toUpperCase()}!`);
   };
 

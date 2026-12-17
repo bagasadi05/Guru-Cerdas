@@ -18,9 +18,22 @@ interface UseStudentsPageViewModelOptions {
   toast: ToastApi;
   isAdmin?: boolean;
   canViewAll?: boolean;
+  schoolName?: string;
+  teacherName?: string;
+  semesterLabel?: string;
+  academicYear?: string;
 }
 
-export const useStudentsPageViewModel = ({ userId, toast, isAdmin = false, canViewAll = false }: UseStudentsPageViewModelOptions) => {
+export const useStudentsPageViewModel = ({
+  userId,
+  toast,
+  isAdmin = false,
+  canViewAll = false,
+  schoolName,
+  teacherName,
+  semesterLabel,
+  academicYear,
+}: UseStudentsPageViewModelOptions) => {
   const data = useStudentsPageData({ userId, toast, isAdmin, canViewAll });
 
   const ui = useStudentsPageUiState({ classes: data.classes, toast });
@@ -34,6 +47,10 @@ export const useStudentsPageViewModel = ({ userId, toast, isAdmin = false, canVi
 
   const actions = useStudentsPageActions({
     userId,
+    schoolName,
+    teacherName,
+    semesterLabel,
+    academicYear,
     classes: data.classes,
     studentsForActiveClass: data.studentsForActiveClass,
     activeClassId: data.activeClassId,
