@@ -295,19 +295,71 @@ interface StudentInfo {
     avatar_url?: string | null;
 }
 
-interface BulkViolationExportOptions {
+export interface BulkViolationExportOptions {
     className: string;
     schoolName: string;
     violations: ViolationRow[];
     students: StudentInfo[];
     teacherName?: string;
+    includeStudentsWithoutViolations?: boolean;
+    semesterLabel?: string;
 }
 
+export interface BulkViolationPdfResult {
+    exportedCount: number;
+    filename: string;
+}
+
+type JsPdfWithAutoTable = {
+    lastAutoTable?: {
+        finalY?: number;
+    };
+};
+
 /**
- * Export Class Violations to PDF - One Page Per Student (Report Card Style)
+ * Export Class Violations to a Single Merged PDF - One Page Per Student (Report Card Style)
  */
-export const exportBulkViolationsToPDF = async (options: BulkViolationExportOptions) => {
-    const { className, schoolName, violations, students, teacherName } = options;
+export const exportBulkViolationsToPDF = async (
+    options: BulkViolationExportOptions
+): Promise<BulkViolationPdfResult> => {
+    const {
+        className,
+        schoolName,
+        violations,
+        students,
+        teacherName,
+        includeStudentsWithoutViolations = false,
+        semesterLabel,
+    } = options;
+
+    // Create student lookup map
+    const studentInfoMap = new Map(students.map(s => [s.id, s]));
+
+    // Group violations by student and sort each student's records chronologically
+    const groupedByStudent = new Map<string, ViolationRow[]>();
+    violations.forEach(v => {
+        const existing = groupedByStudent.get(v.student_id) || [];
+        existing.push(v);
+        groupedByStudent.set(v.student_id, existing);
+    });
+    groupedByStudent.forEach((list) => {
+        list.sort((a, b) => a.date.localeCompare(b.date));
+    });
+
+    // Determine target students (alphabetically sorted by Indonesian locale)
+    const candidateIds = includeStudentsWithoutViolations
+        ? Array.from(new Set([...students.map(s => s.id), ...groupedByStudent.keys()]))
+        : Array.from(groupedByStudent.keys());
+
+    const sortedStudentIds = candidateIds.sort((a, b) => {
+        const nameA = studentInfoMap.get(a)?.name || '';
+        const nameB = studentInfoMap.get(b)?.name || '';
+        return nameA.localeCompare(nameB, 'id');
+    });
+
+    if (sortedStudentIds.length === 0) {
+        return { exportedCount: 0, filename: '' };
+    }
 
     // Ensure logos are loaded
     await ensureLogosLoaded();
@@ -317,29 +369,11 @@ export const exportBulkViolationsToPDF = async (options: BulkViolationExportOpti
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
 
-    // Create student lookup map
-    const studentInfoMap = new Map(students.map(s => [s.id, s]));
-
-    // Group violations by student
-    const groupedByStudent = new Map<string, ViolationRow[]>();
-    violations.forEach(v => {
-        const existing = groupedByStudent.get(v.student_id) || [];
-        existing.push(v);
-        groupedByStudent.set(v.student_id, existing);
-    });
-
-    // Sort students alphabetically
-    const sortedStudentIds = Array.from(groupedByStudent.keys()).sort((a, b) => {
-        const nameA = studentInfoMap.get(a)?.name || '';
-        const nameB = studentInfoMap.get(b)?.name || '';
-        return nameA.localeCompare(nameB);
-    });
-
     const dateStr = formatExportDate();
 
     let isFirstPage = true;
 
-    // Generate one page per student
+    // Generate one page per student in a single merged PDF document
     sortedStudentIds.forEach(studentId => {
         const studentViolations = groupedByStudent.get(studentId) || [];
         const studentInfo = studentInfoMap.get(studentId);
@@ -394,6 +428,14 @@ export const exportBulkViolationsToPDF = async (options: BulkViolationExportOpti
             currentY += lineHeight;
         }
 
+        // Semester (if provided)
+        if (semesterLabel) {
+            doc.text('Periode', labelX, currentY);
+            doc.text(':', colonX, currentY);
+            doc.text(semesterLabel, valueX, currentY);
+            currentY += lineHeight;
+        }
+
         // Tanggal
         doc.text('Tanggal', labelX, currentY);
         doc.text(':', colonX, currentY);
@@ -406,50 +448,67 @@ export const exportBulkViolationsToPDF = async (options: BulkViolationExportOpti
         doc.text(`${totalPoints} poin dari ${studentViolations.length} pelanggaran`, valueX, currentY);
         doc.setFont('helvetica', 'normal');
 
-        // -- Violations Table --
-        const tableBody = studentViolations.map((v, index) => [
-            index + 1,
-            new Date(v.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }),
-            v.description,
-            v.points,
-            v.severity ? (v.severity.charAt(0).toUpperCase() + v.severity.slice(1)) : '-',
-            v.follow_up_status === 'resolved' ? 'Selesai' :
-                v.follow_up_status === 'in_progress' ? 'Proses' : 'Belum',
-                v.context_notes || '-'
-        ]);
+        let finalY = currentY + 20;
 
-        autoTable(doc, {
-            startY: currentY + 10,
-            head: [['No', 'Tanggal', 'Pelanggaran', 'Poin', 'Kategori', 'Status', 'Keterangan']],
-            body: tableBody,
-            theme: 'grid',
-            headStyles: { 
-                fillColor: [50, 50, 50], 
-                textColor: 255,
-                fontStyle: 'bold',
-                halign: 'center',
-                fontSize: 9
-            },
-            styles: { 
-                fontSize: 9,
-                cellPadding: 3,
-                lineColor: [0, 0, 0],
-                lineWidth: 0.1
-            },
-            columnStyles: {
-                0: { cellWidth: 10, halign: 'center' },   // No
-                1: { cellWidth: 24, halign: 'center' },   // Tanggal
-                2: { cellWidth: 'auto', halign: 'left' }, // Desc
-                3: { cellWidth: 13, halign: 'center' }, // Poin
-                4: { cellWidth: 20, halign: 'center' },   // Kategori
-                5: { cellWidth: 18, halign: 'center' },   // Status
-                6: { cellWidth: 'auto', halign: 'left' }, // Keterangan
-            }
-        });
+        if (studentViolations.length > 0) {
+            // -- Violations Table --
+            const tableBody = studentViolations.map((v, index) => [
+                index + 1,
+                new Date(v.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+                v.description,
+                v.points,
+                v.severity ? (v.severity.charAt(0).toUpperCase() + v.severity.slice(1)) : '-',
+                v.follow_up_status === 'resolved' ? 'Selesai' :
+                    v.follow_up_status === 'in_progress' ? 'Proses' : 'Belum',
+                v.context_notes || '-'
+            ]);
+
+            autoTable(doc, {
+                startY: currentY + 10,
+                head: [['No', 'Tanggal', 'Pelanggaran', 'Poin', 'Kategori', 'Status', 'Keterangan']],
+                body: tableBody,
+                theme: 'grid',
+                headStyles: {
+                    fillColor: [50, 50, 50],
+                    textColor: 255,
+                    fontStyle: 'bold',
+                    halign: 'center',
+                    fontSize: 9
+                },
+                styles: {
+                    fontSize: 9,
+                    cellPadding: 3,
+                    lineColor: [0, 0, 0],
+                    lineWidth: 0.1
+                },
+                columnStyles: {
+                    0: { cellWidth: 10, halign: 'center' },   // No
+                    1: { cellWidth: 24, halign: 'center' },   // Tanggal
+                    2: { cellWidth: 'auto', halign: 'left' }, // Desc
+                    3: { cellWidth: 13, halign: 'center' },   // Poin
+                    4: { cellWidth: 20, halign: 'center' },   // Kategori
+                    5: { cellWidth: 18, halign: 'center' },   // Status
+                    6: { cellWidth: 'auto', halign: 'left' }, // Keterangan
+                }
+            });
+
+            finalY = (doc as unknown as JsPdfWithAutoTable).lastAutoTable?.finalY || 150;
+        } else {
+            // Clean student record message (0 violations)
+            const noteY = currentY + 14;
+            doc.setFontSize(10);
+            doc.setFont('helvetica', 'italic');
+            doc.text(
+                'Tidak ada catatan pelanggaran pada periode ini (Sangat Tertib).',
+                pageWidth / 2,
+                noteY,
+                { align: 'center' }
+            );
+            doc.setFont('helvetica', 'normal');
+            finalY = noteY + 10;
+        }
 
         // -- Footer / Signature Section --
-        const finalY = (doc as any).lastAutoTable?.finalY || 150;
-
         if (finalY < 235) {
             const signatureY = finalY + 15;
             addSignatureBlocks(doc, pageWidth, signatureY, teacherName);
@@ -459,7 +518,9 @@ export const exportBulkViolationsToPDF = async (options: BulkViolationExportOpti
         }
     });
 
-    doc.save(`Pelanggaran_Kelas_${className.replace(/\s+/g, '_')}_${buildExportFileName([])}.pdf`);
+    const filename = `Pelanggaran_Kelas_${className.replace(/\s+/g, '_')}_${buildExportFileName([])}.pdf`;
+    doc.save(filename);
+    return { exportedCount: sortedStudentIds.length, filename };
 };
 
 /**

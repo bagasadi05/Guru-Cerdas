@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { exportViolationsToPDF, exportViolationsToExcel, exportBulkViolationsToExcel } from '../../src/services/violationExport';
+import {
+    exportViolationsToPDF,
+    exportViolationsToExcel,
+    exportBulkViolationsToPDF,
+    exportBulkViolationsToExcel,
+} from '../../src/services/violationExport';
 import { ViolationRow } from '../../src/components/pages/student/types';
 
 // Track calls for assertions
@@ -8,6 +13,7 @@ const pdfCalls = {
     setFont: vi.fn(),
     text: vi.fn(),
     save: vi.fn(),
+    addPage: vi.fn(),
 };
 
 // Create jsPDF as a proper class mock
@@ -24,6 +30,7 @@ class MockJsPDF {
     setFont = pdfCalls.setFont;
     text = pdfCalls.text;
     save = pdfCalls.save;
+    addPage = pdfCalls.addPage;
     line = vi.fn();
     addImage = vi.fn();
 }
@@ -107,6 +114,66 @@ describe('violationExport Service', () => {
         expect(mockXLSX.utils.book_new).toHaveBeenCalled();
         expect(mockXLSX.utils.aoa_to_sheet).toHaveBeenCalled();
         expect(mockXLSX.writeFile).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('.xlsx'));
+    });
+
+    it('merges multiple students into a single PDF file with one page per student', async () => {
+        const result = await exportBulkViolationsToPDF({
+            className: 'Kelas 3A',
+            schoolName: 'MI Al Irsyad Kota Madiun',
+            violations: [
+                { ...mockViolations[0], id: 'v1', student_id: 's1', date: '2026-11-10' },
+                { ...mockViolations[0], id: 'v2', student_id: 's2', date: '2026-11-12' },
+            ],
+            students: [
+                { id: 's2', name: 'Budi Santoso', gender: 'Laki-laki' },
+                { id: 's1', name: 'Aisyah Putri', gender: 'Perempuan' },
+                { id: 's3', name: 'Citra Kirana', gender: 'Perempuan' },
+            ],
+            teacherName: 'Bagas Riyadi, S.Pd',
+            semesterLabel: '2026/2027 - Semester Ganjil',
+        });
+
+        expect(result.exportedCount).toBe(2);
+        expect(result.filename).toContain('Pelanggaran_Kelas_Kelas_3A_');
+        expect(pdfCalls.save).toHaveBeenCalledTimes(1);
+        expect(pdfCalls.addPage).toHaveBeenCalledTimes(1);
+        expect(mockAutoTable).toHaveBeenCalledTimes(2);
+    });
+
+    it('includes zero-violation students in merged PDF when includeStudentsWithoutViolations is true', async () => {
+        const result = await exportBulkViolationsToPDF({
+            className: 'Kelas 3A',
+            schoolName: 'MI Al Irsyad Kota Madiun',
+            violations: [{ ...mockViolations[0], id: 'v1', student_id: 's1' }],
+            students: [
+                { id: 's1', name: 'Aisyah Putri' },
+                { id: 's2', name: 'Budi Santoso' },
+            ],
+            includeStudentsWithoutViolations: true,
+        });
+
+        expect(result.exportedCount).toBe(2);
+        expect(pdfCalls.save).toHaveBeenCalledTimes(1);
+        expect(pdfCalls.addPage).toHaveBeenCalledTimes(1);
+        expect(mockAutoTable).toHaveBeenCalledTimes(1);
+        expect(pdfCalls.text).toHaveBeenCalledWith(
+            'Tidak ada catatan pelanggaran pada periode ini (Sangat Tertib).',
+            expect.any(Number),
+            expect.any(Number),
+            { align: 'center' }
+        );
+    });
+
+    it('returns exportedCount 0 without saving when no students match bulk PDF export', async () => {
+        const result = await exportBulkViolationsToPDF({
+            className: 'Kelas 3A',
+            schoolName: 'MI Al Irsyad Kota Madiun',
+            violations: [],
+            students: [{ id: 's1', name: 'Aisyah Putri' }],
+        });
+
+        expect(result).toEqual({ exportedCount: 0, filename: '' });
+        expect(pdfCalls.save).not.toHaveBeenCalled();
     });
 
     it('sanitizes sheet names and aligns 8-column merges/widths in bulk Excel export', async () => {

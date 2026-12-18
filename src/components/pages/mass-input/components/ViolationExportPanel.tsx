@@ -2,9 +2,13 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Button } from '../../../ui/Button';
 import { CustomDropdown } from '../../../ui/CustomDropdown';
 import { DownloadIcon, FileTextIcon, FileSpreadsheetIcon, ShieldAlertIcon, SearchIcon } from '../../../Icons';
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal, Files, Loader2 } from 'lucide-react';
 import { ClassRow, ViolationRow, StudentRow, StudentFilter } from '../types';
-import { exportBulkViolationsToExcel } from '../../../../services/violationExport';
+import {
+    exportBulkViolationsToExcel,
+    exportBulkViolationsToPDF,
+    exportViolationsToPDF,
+} from '../../../../services/violationExport';
 import { useToast } from '../../../../hooks/useToast';
 import { useAuth } from '../../../../hooks/useAuth';
 import { SemesterSelector } from '../../../ui/SemesterSelector';
@@ -52,7 +56,7 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
 }) => {
     const toast = useToast();
     const { user } = useAuth();
-    const { activeSemester } = useSemester();
+    const { activeSemester, semesters } = useSemester();
     const [semesterFilter, setSemesterFilter] = useState<string>(() => activeSemester?.id || 'all');
     const hasManualSemesterChange = useRef(false);
     const { schoolName } = useUserSettings();
@@ -73,8 +77,17 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedStudentIds, setSelectedStudentIds] = useState<Set<string>>(new Set());
     const [studentFilter, setStudentFilter] = useState<StudentFilter>('all');
+    const [includeCleanStudents, setIncludeCleanStudents] = useState(false);
+    const [exportingMode, setExportingMode] = useState<'pdf_merged' | 'pdf_separate' | 'excel' | null>(null);
 
     const className = classes?.find(c => c.id === selectedClass)?.name || 'Kelas';
+
+    const semesterLabel = useMemo(() => {
+        if (effectiveSemesterFilter === 'all') return 'Semua Semester';
+        const match = semesters.find(s => s.id === effectiveSemesterFilter);
+        if (!match) return activeSemester?.name || undefined;
+        return match.academic_years?.name ? `${match.academic_years.name} - ${match.name}` : match.name;
+    }, [effectiveSemesterFilter, semesters, activeSemester?.name]);
 
     useEffect(() => {
         setTimeout(() => setSelectedStudentIds(new Set()), 0);
@@ -116,78 +129,117 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
         });
     };
 
+    const violationsBySemester = useMemo(() => {
+        const list = existingViolations || [];
+        if (effectiveSemesterFilter === 'all') return list;
+        return list.filter(v => v.semester_id === effectiveSemesterFilter);
+    }, [existingViolations, effectiveSemesterFilter]);
+
+    const violationCountByStudent = useMemo(() => {
+        const map = new Map<string, number>();
+        violationsBySemester.forEach(v => {
+            map.set(v.student_id, (map.get(v.student_id) || 0) + 1);
+        });
+        return map;
+    }, [violationsBySemester]);
+
     const filteredViolations = useMemo(() => {
-        let bySemester = existingViolations || [];
-        if (effectiveSemesterFilter !== 'all') {
-            bySemester = bySemester.filter(v => v.semester_id === effectiveSemesterFilter);
-        }
-        if (selectedStudentIds.size === 0) return bySemester;
-        return bySemester.filter(v => selectedStudentIds.has(v.student_id));
-    }, [existingViolations, effectiveSemesterFilter, selectedStudentIds]);
+        if (selectedStudentIds.size === 0) return violationsBySemester;
+        return violationsBySemester.filter(v => selectedStudentIds.has(v.student_id));
+    }, [violationsBySemester, selectedStudentIds]);
 
     const violationCount = filteredViolations.length;
     const totalPoints = filteredViolations.reduce((sum, v) => sum + v.points, 0);
     const uniqueStudentsWithViolations = new Set(filteredViolations.map(v => v.student_id)).size;
 
-    const handleExport = async (type: 'pdf' | 'excel') => {
+    const mergedPdfStudentCount = includeCleanStudents
+        ? selectedStudentIds.size
+        : uniqueStudentsWithViolations;
+
+    const handleExport = async (mode: 'pdf_merged' | 'pdf_separate' | 'excel') => {
+        if (exportingMode) return;
         if (selectedStudentIds.size === 0) {
             toast.warning('Pilih setidaknya satu siswa untuk diekspor.');
             return;
         }
-        if (filteredViolations.length === 0 || !studentsData) {
+        if (!studentsData) {
+            toast.warning('Data siswa belum siap untuk diekspor.');
+            return;
+        }
+
+        const allowZeroViolationExport = mode === 'pdf_merged' && includeCleanStudents;
+        if (!allowZeroViolationExport && filteredViolations.length === 0) {
             toast.warning('Tidak ada data pelanggaran untuk diekspor.');
             return;
         }
 
         const selectedStudents = studentsData.filter(s => selectedStudentIds.has(s.id));
+        const normalizedStudents = selectedStudents.map(s => ({
+            id: s.id,
+            name: s.name,
+            gender: s.gender,
+            avatar_url: s.avatar_url,
+        }));
 
-        if (type === 'pdf') {
-            // Export each student to a separate PDF file
-            const { exportViolationsToPDF } = await import('../../../../services/violationExport');
-            let exportedCount = 0;
-
-            for (const student of selectedStudents) {
-                const studentViolations = filteredViolations.filter(v => v.student_id === student.id);
-
-                if (studentViolations.length === 0) continue;
-
-                // Type assertion: mass-input ViolationRow is compatible with student ViolationRow
-                await exportViolationsToPDF({
-                    studentName: student.name,
-                    className: className,
-                    schoolName: schoolName,
-                    violations: studentViolations as any,
-                    teacherName: user?.name
+        setExportingMode(mode);
+        try {
+            if (mode === 'pdf_merged') {
+                toast.info('Menyusun 1 file PDF gabungan semua siswa...');
+                const result = await exportBulkViolationsToPDF({
+                    className,
+                    schoolName,
+                    violations: filteredViolations,
+                    students: normalizedStudents,
+                    teacherName: user?.name,
+                    includeStudentsWithoutViolations: includeCleanStudents,
+                    semesterLabel,
                 });
-                exportedCount += 1;
 
-                // Small delay between downloads to prevent browser blocking
-                await new Promise(resolve => setTimeout(resolve, 300));
-            }
+                if (result.exportedCount === 0) {
+                    toast.warning('Tidak ada siswa terpilih yang memiliki data pelanggaran untuk diekspor.');
+                } else {
+                    toast.success(`1 file PDF gabungan (${result.exportedCount} siswa) berhasil diunduh!`);
+                }
+            } else if (mode === 'pdf_separate') {
+                let exportedCount = 0;
 
-            if (exportedCount === 0) {
-                toast.warning('Tidak ada siswa terpilih yang memiliki data pelanggaran untuk diekspor.');
+                for (const student of selectedStudents) {
+                    const studentViolations = filteredViolations.filter(v => v.student_id === student.id);
+                    if (studentViolations.length === 0) continue;
+
+                    await exportViolationsToPDF({
+                        studentName: student.name,
+                        className,
+                        schoolName,
+                        violations: studentViolations,
+                        teacherName: user?.name,
+                    });
+                    exportedCount += 1;
+
+                    // Small delay between downloads to prevent browser blocking
+                    await new Promise(resolve => setTimeout(resolve, 300));
+                }
+
+                if (exportedCount === 0) {
+                    toast.warning('Tidak ada siswa terpilih yang memiliki data pelanggaran untuk diekspor.');
+                } else {
+                    toast.success(`${exportedCount} file PDF terpisah berhasil diunduh!`);
+                }
             } else {
-                toast.success(`${exportedCount} file PDF rapor pelanggaran berhasil diunduh!`);
+                toast.info('Memproses export Excel...');
+                await exportBulkViolationsToExcel({
+                    className,
+                    schoolName,
+                    violations: filteredViolations,
+                    students: normalizedStudents,
+                    teacherName: user?.name,
+                });
+                toast.success('Rekap Pelanggaran (Excel) berhasil diunduh!');
             }
-        } else {
-            // Excel: still use bulk export as one file
-            const options = {
-                className: className,
-                schoolName: schoolName,
-                violations: filteredViolations as any,
-                students: selectedStudents.map(s => ({
-                    id: s.id,
-                    name: s.name,
-                    gender: s.gender,
-                    avatar_url: s.avatar_url
-                })),
-                teacherName: user?.name
-            };
-            
-            toast.info('Memproses export Excel...');
-            await exportBulkViolationsToExcel(options);
-            toast.success('Rekap Pelanggaran (Excel) berhasil diunduh!');
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Gagal mengekspor laporan pelanggaran.');
+        } finally {
+            setExportingMode(null);
         }
     };
 
@@ -257,17 +309,71 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
 
                     {/* Export Card */}
                     {selectedStudentIds.size > 0 && (
-                        <div className="bg-gradient-to-br from-brand-600 to-brand-700 rounded-2xl p-5 shadow-lg text-white">
-                            <h3 className="font-bold text-lg mb-2 flex items-center gap-2">
-                                <DownloadIcon className="w-5 h-5" />
-                                Export
-                            </h3>
-                            <div className="grid grid-cols-2 gap-3 mt-4">
-                                <Button onClick={() => handleExport('pdf')} className="h-12 bg-brand-600 hover:bg-brand-700 border-none text-white rounded-xl font-bold">
-                                    <FileTextIcon className="w-5 h-5 mr-2" /> PDF
+                        <div className="bg-gradient-to-br from-brand-700 to-emerald-800 rounded-2xl p-5 shadow-lg text-white space-y-3.5">
+                            <div>
+                                <h3 className="font-bold text-lg flex items-center gap-2">
+                                    <DownloadIcon className="w-5 h-5" />
+                                    Export Laporan
+                                </h3>
+                                <p className="text-xs text-emerald-100/90 mt-1 leading-relaxed">
+                                    Semua siswa terpilih digabung dalam 1 file PDF (1 siswa per halaman) agar langsung siap cetak.
+                                </p>
+                            </div>
+
+                            <label className="flex items-center gap-2.5 text-xs text-emerald-50 cursor-pointer select-none bg-white/10 hover:bg-white/15 transition rounded-xl px-3 py-2.5">
+                                <input
+                                    type="checkbox"
+                                    checked={includeCleanStudents}
+                                    onChange={(e) => setIncludeCleanStudents(e.target.checked)}
+                                    disabled={exportingMode !== null}
+                                    className="h-4 w-4 rounded accent-emerald-400 shrink-0"
+                                />
+                                <span>Sertakan siswa tanpa pelanggaran (0 poin)</span>
+                            </label>
+
+                            <Button
+                                onClick={() => void handleExport('pdf_merged')}
+                                disabled={exportingMode !== null || mergedPdfStudentCount === 0}
+                                className="w-full h-12 bg-white hover:bg-emerald-50 text-emerald-900 border-none rounded-xl font-bold shadow-sm cursor-pointer disabled:opacity-60"
+                            >
+                                {exportingMode === 'pdf_merged' ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                        Menyusun PDF...
+                                    </>
+                                ) : (
+                                    <>
+                                        <FileTextIcon className="w-5 h-5 mr-2 text-emerald-700" />
+                                        1 PDF Gabungan ({mergedPdfStudentCount} Siswa)
+                                    </>
+                                )}
+                            </Button>
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <Button
+                                    onClick={() => void handleExport('excel')}
+                                    disabled={exportingMode !== null || violationCount === 0}
+                                    className="h-11 bg-white/15 hover:bg-white/25 border border-white/20 text-white rounded-xl font-semibold text-xs sm:text-sm cursor-pointer disabled:opacity-50"
+                                >
+                                    {exportingMode === 'excel' ? (
+                                        <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                                    ) : (
+                                        <FileSpreadsheetIcon className="w-4 h-4 mr-1.5" />
+                                    )}
+                                    Excel
                                 </Button>
-                                <Button onClick={() => handleExport('excel')} className="h-12 bg-blue-600 hover:bg-blue-700 border-none text-white rounded-xl font-bold">
-                                    <FileSpreadsheetIcon className="w-5 h-5 mr-2" /> Excel
+                                <Button
+                                    onClick={() => void handleExport('pdf_separate')}
+                                    disabled={exportingMode !== null || uniqueStudentsWithViolations === 0}
+                                    title="Unduh file PDF terpisah satu per satu untuk setiap siswa yang memiliki pelanggaran"
+                                    className="h-11 bg-white/15 hover:bg-white/25 border border-white/20 text-white rounded-xl font-semibold text-xs sm:text-sm cursor-pointer disabled:opacity-50"
+                                >
+                                    {exportingMode === 'pdf_separate' ? (
+                                        <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                                    ) : (
+                                        <Files className="w-4 h-4 mr-1.5" />
+                                    )}
+                                    PDF Terpisah
                                 </Button>
                             </div>
                         </div>
@@ -317,22 +423,30 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
                         ) : filteredStudents.length === 0 ? (
                             <div className="p-8 text-center text-sm text-gray-500">Tidak ada siswa ditemukan.</div>
                         ) : (
-                            filteredStudents.map(student => (
-                                <div key={student.id} className="grid grid-cols-12 gap-4 items-center px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                                    <div className="col-span-1 flex items-center">
-                                        <Checkbox checked={selectedStudentIds.has(student.id)} onChange={() => handleToggleStudent(student.id)} />
+                            filteredStudents.map(student => {
+                                const count = violationCountByStudent.get(student.id) || 0;
+                                return (
+                                    <div key={student.id} className="grid grid-cols-12 gap-4 items-center px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                                        <div className="col-span-1 flex items-center">
+                                            <Checkbox checked={selectedStudentIds.has(student.id)} onChange={() => handleToggleStudent(student.id)} />
+                                        </div>
+                                        <div className="col-span-7 flex items-center gap-3 min-w-0">
+                                            <StudentAvatar name={student.name} avatarUrl={student.avatar_url} gender={student.gender} studentId={student.id} />
+                                            <div className="min-w-0">
+                                                <span className="font-medium text-slate-800 dark:text-white uppercase text-sm block truncate">{student.name}</span>
+                                                <span className={`text-[11px] ${count > 0 ? 'text-orange-600 dark:text-orange-400 font-medium' : 'text-slate-400'}`}>
+                                                    {count > 0 ? `${count} catatan pelanggaran` : '0 pelanggaran'}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div className="col-span-4 text-right">
+                                            <span className={`text-xs italic ${selectedStudentIds.has(student.id) ? 'text-emerald-500' : 'text-slate-400'}`}>
+                                                {selectedStudentIds.has(student.id) ? 'Dipilih' : 'Belum dipilih'}
+                                            </span>
+                                        </div>
                                     </div>
-                                    <div className="col-span-7 flex items-center gap-3">
-                                        <StudentAvatar name={student.name} avatarUrl={student.avatar_url} gender={student.gender} studentId={student.id} />
-                                        <span className="font-medium text-slate-800 dark:text-white uppercase text-sm">{student.name}</span>
-                                    </div>
-                                    <div className="col-span-4 text-right">
-                                        <span className={`text-xs italic ${selectedStudentIds.has(student.id) ? 'text-emerald-500' : 'text-slate-400'}`}>
-                                            {selectedStudentIds.has(student.id) ? 'Dipilih' : 'Belum dipilih'}
-                                        </span>
-                                    </div>
-                                </div>
-                            ))
+                                );
+                            })
                         )}
                     </div>
                 </div>
