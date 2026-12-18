@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Button } from '../../../ui/Button';
 import { CustomDropdown } from '../../../ui/CustomDropdown';
 import { DownloadIcon, FileTextIcon, FileSpreadsheetIcon, ShieldAlertIcon, SearchIcon } from '../../../Icons';
 import { SlidersHorizontal, Files, Loader2 } from 'lucide-react';
@@ -70,10 +69,12 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
     const handleSemesterFilterChange = (value: string) => {
         hasManualSemesterChange.current = true;
         setSemesterFilter(value);
+        setMonthFilter('all');
     };
 
     const effectiveSemesterFilter = semesterFilter;
 
+    const [monthFilter, setMonthFilter] = useState<string>('all');
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedStudentIds, setSelectedStudentIds] = useState<Set<string>>(new Set());
     const [studentFilter, setStudentFilter] = useState<StudentFilter>('all');
@@ -82,12 +83,30 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
 
     const className = classes?.find(c => c.id === selectedClass)?.name || 'Kelas';
 
+    const selectedSemesterObj = useMemo(() => {
+        if (effectiveSemesterFilter === 'all') return null;
+        return semesters.find(s => s.id === effectiveSemesterFilter) || null;
+    }, [effectiveSemesterFilter, semesters]);
+
     const semesterLabel = useMemo(() => {
         if (effectiveSemesterFilter === 'all') return 'Semua Semester';
-        const match = semesters.find(s => s.id === effectiveSemesterFilter);
-        if (!match) return activeSemester?.name || undefined;
-        return match.academic_years?.name ? `${match.academic_years.name} - ${match.name}` : match.name;
-    }, [effectiveSemesterFilter, semesters, activeSemester?.name]);
+        if (!selectedSemesterObj) return activeSemester?.name || undefined;
+        return selectedSemesterObj.academic_years?.name
+            ? `${selectedSemesterObj.academic_years.name} - ${selectedSemesterObj.name}`
+            : selectedSemesterObj.name;
+    }, [effectiveSemesterFilter, selectedSemesterObj, activeSemester?.name]);
+
+    const formatMonthKeyLabel = (monthKey: string): string => {
+        const months = [
+            'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+            'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+        ];
+        const parts = monthKey.split('-');
+        if (parts.length !== 2) return monthKey;
+        const year = parts[0];
+        const monthIdx = Number(parts[1]) - 1;
+        return months[monthIdx] ? `${months[monthIdx]} ${year}` : monthKey;
+    };
 
     useEffect(() => {
         setTimeout(() => setSelectedStudentIds(new Set()), 0);
@@ -135,18 +154,68 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
         return list.filter(v => v.semester_id === effectiveSemesterFilter);
     }, [existingViolations, effectiveSemesterFilter]);
 
+    const monthOptions = useMemo(() => {
+        const countsByMonth = new Map<string, number>();
+        violationsBySemester.forEach(v => {
+            const key = (v.date || '').slice(0, 7);
+            if (/^\d{4}-\d{2}$/.test(key)) {
+                countsByMonth.set(key, (countsByMonth.get(key) || 0) + 1);
+            }
+        });
+
+        const monthKeys = new Set<string>(countsByMonth.keys());
+
+        if (selectedSemesterObj?.start_date && selectedSemesterObj?.end_date) {
+            const start = new Date(`${selectedSemesterObj.start_date.slice(0, 7)}-01T00:00:00Z`);
+            const end = new Date(`${selectedSemesterObj.end_date.slice(0, 7)}-01T00:00:00Z`);
+            if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
+                const cursor = new Date(start);
+                let guard = 0;
+                while (cursor <= end && guard < 18) {
+                    const ym = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, '0')}`;
+                    monthKeys.add(ym);
+                    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+                    guard += 1;
+                }
+            }
+        }
+
+        const sortedKeys = Array.from(monthKeys).sort((a, b) => a.localeCompare(b));
+        return [
+            { value: 'all', label: `Semua Bulan (${violationsBySemester.length} pelanggaran)` },
+            ...sortedKeys.map(key => {
+                const count = countsByMonth.get(key) || 0;
+                return {
+                    value: key,
+                    label: `${formatMonthKeyLabel(key)} (${count})`,
+                };
+            }),
+        ];
+    }, [violationsBySemester, selectedSemesterObj]);
+
+    const violationsByPeriod = useMemo(() => {
+        if (monthFilter === 'all') return violationsBySemester;
+        return violationsBySemester.filter(v => (v.date || '').startsWith(monthFilter));
+    }, [violationsBySemester, monthFilter]);
+
+    const periodLabel = useMemo(() => {
+        const monthName = monthFilter !== 'all' ? formatMonthKeyLabel(monthFilter) : '';
+        if (semesterLabel && monthName) return `${semesterLabel} • ${monthName}`;
+        return monthName || semesterLabel;
+    }, [semesterLabel, monthFilter]);
+
     const violationCountByStudent = useMemo(() => {
         const map = new Map<string, number>();
-        violationsBySemester.forEach(v => {
+        violationsByPeriod.forEach(v => {
             map.set(v.student_id, (map.get(v.student_id) || 0) + 1);
         });
         return map;
-    }, [violationsBySemester]);
+    }, [violationsByPeriod]);
 
     const filteredViolations = useMemo(() => {
-        if (selectedStudentIds.size === 0) return violationsBySemester;
-        return violationsBySemester.filter(v => selectedStudentIds.has(v.student_id));
-    }, [violationsBySemester, selectedStudentIds]);
+        if (selectedStudentIds.size === 0) return violationsByPeriod;
+        return violationsByPeriod.filter(v => selectedStudentIds.has(v.student_id));
+    }, [violationsByPeriod, selectedStudentIds]);
 
     const violationCount = filteredViolations.length;
     const totalPoints = filteredViolations.reduce((sum, v) => sum + v.points, 0);
@@ -169,7 +238,7 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
 
         const allowZeroViolationExport = mode === 'pdf_merged' && includeCleanStudents;
         if (!allowZeroViolationExport && filteredViolations.length === 0) {
-            toast.warning('Tidak ada data pelanggaran untuk diekspor.');
+            toast.warning('Tidak ada data pelanggaran pada periode ini untuk diekspor.');
             return;
         }
 
@@ -192,7 +261,8 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
                     students: normalizedStudents,
                     teacherName: user?.name,
                     includeStudentsWithoutViolations: includeCleanStudents,
-                    semesterLabel,
+                    semesterLabel: periodLabel,
+                    monthSlug: monthFilter !== 'all' ? monthFilter : undefined,
                 });
 
                 if (result.exportedCount === 0) {
@@ -278,6 +348,19 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
                                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Filter Semester</label>
                                 <SemesterSelector value={semesterFilter} onChange={handleSemesterFilterChange} showIcon={true} />
                             </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Filter Bulan</label>
+                                <CustomDropdown
+                                    id="month-select"
+                                    value={monthFilter}
+                                    onChange={setMonthFilter}
+                                    disabled={isLoadingViolations}
+                                    placeholder="Semua Bulan"
+                                    options={monthOptions}
+                                    className="border-slate-200 dark:border-white/10 focus:ring-brand-500"
+                                />
+                            </div>
                         </div>
                     </div>
 
@@ -331,50 +414,55 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
                                 <span>Sertakan siswa tanpa pelanggaran (0 poin)</span>
                             </label>
 
-                            <Button
+                            <button
+                                type="button"
                                 onClick={() => void handleExport('pdf_merged')}
                                 disabled={exportingMode !== null || mergedPdfStudentCount === 0}
-                                className="w-full h-12 bg-white hover:bg-emerald-50 text-emerald-900 border-none rounded-xl font-bold shadow-sm cursor-pointer disabled:opacity-60"
+                                className="w-full min-h-[48px] px-4 py-2.5 bg-white hover:bg-emerald-50 text-emerald-950 rounded-xl font-bold text-sm shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                             >
                                 {exportingMode === 'pdf_merged' ? (
                                     <>
-                                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                        Menyusun PDF...
+                                        <Loader2 className="w-4 h-4 animate-spin text-emerald-700 shrink-0" />
+                                        <span className="text-emerald-950">Menyusun PDF...</span>
                                     </>
                                 ) : (
                                     <>
-                                        <FileTextIcon className="w-5 h-5 mr-2 text-emerald-700" />
-                                        1 PDF Gabungan ({mergedPdfStudentCount} Siswa)
+                                        <FileTextIcon className="w-5 h-5 text-emerald-700 shrink-0" />
+                                        <span className="text-emerald-950">
+                                            1 PDF Gabungan ({mergedPdfStudentCount} Siswa)
+                                        </span>
                                     </>
                                 )}
-                            </Button>
+                            </button>
 
                             <div className="grid grid-cols-2 gap-2.5">
-                                <Button
+                                <button
+                                    type="button"
                                     onClick={() => void handleExport('excel')}
                                     disabled={exportingMode !== null || violationCount === 0}
-                                    className="h-11 bg-white/15 hover:bg-white/25 border border-white/20 text-white rounded-xl font-semibold text-xs sm:text-sm cursor-pointer disabled:opacity-50"
+                                    className="min-h-[44px] px-3 py-2 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-xl font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                                 >
                                     {exportingMode === 'excel' ? (
-                                        <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                                     ) : (
-                                        <FileSpreadsheetIcon className="w-4 h-4 mr-1.5" />
+                                        <FileSpreadsheetIcon className="w-4 h-4 shrink-0" />
                                     )}
-                                    Excel
-                                </Button>
-                                <Button
+                                    <span>Excel</span>
+                                </button>
+                                <button
+                                    type="button"
                                     onClick={() => void handleExport('pdf_separate')}
                                     disabled={exportingMode !== null || uniqueStudentsWithViolations === 0}
                                     title="Unduh file PDF terpisah satu per satu untuk setiap siswa yang memiliki pelanggaran"
-                                    className="h-11 bg-white/15 hover:bg-white/25 border border-white/20 text-white rounded-xl font-semibold text-xs sm:text-sm cursor-pointer disabled:opacity-50"
+                                    className="min-h-[44px] px-3 py-2 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-xl font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                                 >
                                     {exportingMode === 'pdf_separate' ? (
-                                        <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                                     ) : (
-                                        <Files className="w-4 h-4 mr-1.5" />
+                                        <Files className="w-4 h-4 shrink-0" />
                                     )}
-                                    PDF Terpisah
-                                </Button>
+                                    <span>PDF Terpisah</span>
+                                </button>
                             </div>
                         </div>
                     )}

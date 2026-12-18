@@ -303,6 +303,7 @@ export interface BulkViolationExportOptions {
     teacherName?: string;
     includeStudentsWithoutViolations?: boolean;
     semesterLabel?: string;
+    monthSlug?: string;
 }
 
 export interface BulkViolationPdfResult {
@@ -330,6 +331,7 @@ export const exportBulkViolationsToPDF = async (
         teacherName,
         includeStudentsWithoutViolations = false,
         semesterLabel,
+        monthSlug,
     } = options;
 
     // Create student lookup map
@@ -518,7 +520,8 @@ export const exportBulkViolationsToPDF = async (
         }
     });
 
-    const filename = `Pelanggaran_Kelas_${className.replace(/\s+/g, '_')}_${buildExportFileName([])}.pdf`;
+    const safeMonthSegment = monthSlug ? `_${monthSlug.replace(/[^0-9A-Za-z-]/g, '')}` : '';
+    const filename = `Pelanggaran_Kelas_${className.replace(/\s+/g, '_')}${safeMonthSegment}_${buildExportFileName([])}.pdf`;
     doc.save(filename);
     return { exportedCount: sortedStudentIds.length, filename };
 };

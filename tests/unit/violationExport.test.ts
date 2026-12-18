@@ -130,11 +130,12 @@ describe('violationExport Service', () => {
                 { id: 's3', name: 'Citra Kirana', gender: 'Perempuan' },
             ],
             teacherName: 'Bagas Riyadi, S.Pd',
-            semesterLabel: '2026/2027 - Semester Ganjil',
+            semesterLabel: '2026/2027 - Semester Ganjil • November 2026',
+            monthSlug: '2026-11',
         });
 
         expect(result.exportedCount).toBe(2);
-        expect(result.filename).toContain('Pelanggaran_Kelas_Kelas_3A_');
+        expect(result.filename).toContain('Pelanggaran_Kelas_Kelas_3A_2026-11_');
         expect(pdfCalls.save).toHaveBeenCalledTimes(1);
         expect(pdfCalls.addPage).toHaveBeenCalledTimes(1);
         expect(mockAutoTable).toHaveBeenCalledTimes(2);
