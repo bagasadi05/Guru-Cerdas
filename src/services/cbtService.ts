@@ -250,6 +250,8 @@ export interface UpsertQuestionInput {
   question_type: CbtQuestion['question_type'];
   question_text: string;
   question_image_url?: string;
+  audio_url?: string | null;
+  audio_max_plays?: number | null;
   difficulty?: CbtQuestion['difficulty'];
   weight?: number;
   answer_key_json?: unknown;
@@ -267,6 +269,8 @@ export interface UpsertQuestionInput {
 export async function upsertQuestionWithOptions(input: UpsertQuestionInput): Promise<CbtQuestion> {
   const userId = await requireUserId();
   const sanitizedQuestionImageUrl = sanitizeCbtImageUrl(input.question_image_url);
+  const sanitizedAudioUrl = sanitizeCbtAudioUrl(input.audio_url);
+  const normalizedAudioMaxPlays = normalizeCbtAudioMaxPlays(input.audio_max_plays, 2);
   const opts = input.options ?? [];
 
   // Prepare and validate option rows before mutating existing DB rows
@@ -280,11 +284,12 @@ export async function upsertQuestionWithOptions(input: UpsertQuestionInput): Pro
   }));
 
   let previousQuestionImageUrl: string | null = null;
+  let previousQuestionAudioUrl: string | null = null;
   let previousOptions: Array<Record<string, unknown>> = [];
 
   if (input.id) {
     const [prevQRes, prevOptsRes] = await Promise.all([
-      db.from('cbt_questions').select('question_image_url').eq('id', input.id).maybeSingle(),
+      db.from('cbt_questions').select('question_image_url, audio_url').eq('id', input.id).maybeSingle(),
       db
         .from('cbt_question_options')
         .select('question_id, option_label, option_text, option_image_url, pair_text, is_correct, sort_order')
@@ -292,7 +297,9 @@ export async function upsertQuestionWithOptions(input: UpsertQuestionInput): Pro
         .order('sort_order', { ascending: true }),
     ]);
     if (!prevQRes.error && prevQRes.data) {
-      previousQuestionImageUrl = (prevQRes.data as { question_image_url?: string }).question_image_url ?? null;
+      const prevQ = prevQRes.data as { question_image_url?: string; audio_url?: string | null };
+      previousQuestionImageUrl = prevQ.question_image_url ?? null;
+      previousQuestionAudioUrl = prevQ.audio_url ?? null;
     }
     if (!prevOptsRes.error && Array.isArray(prevOptsRes.data)) {
       previousOptions = prevOptsRes.data as Array<Record<string, unknown>>;
@@ -306,6 +313,8 @@ export async function upsertQuestionWithOptions(input: UpsertQuestionInput): Pro
     question_type: input.question_type,
     question_text: input.question_text.trim(),
     question_image_url: sanitizedQuestionImageUrl,
+    audio_url: sanitizedAudioUrl,
+    audio_max_plays: normalizedAudioMaxPlays,
     difficulty: input.difficulty ?? 'Sedang',
     weight: Number(input.weight ?? 1),
     answer_key_json: input.answer_key_json ?? null,
@@ -346,10 +355,12 @@ export async function upsertQuestionWithOptions(input: UpsertQuestionInput): Pro
     }
   }
 
-  // Clean up replaced cbt_media images without failing the main operation
+  // Clean up replaced cbt_media images/audio without failing the main operation
   const newPaths = new Set<string>();
   const qNewPath = extractCbtMediaPathFromUrl(sanitizedQuestionImageUrl);
   if (qNewPath) newPaths.add(qNewPath);
+  const aNewPath = extractCbtMediaPathFromUrl(sanitizedAudioUrl);
+  if (aNewPath) newPaths.add(aNewPath);
   for (const o of preparedOpts) {
     const oPath = extractCbtMediaPathFromUrl(o.option_image_url);
     if (oPath) newPaths.add(oPath);
@@ -358,6 +369,8 @@ export async function upsertQuestionWithOptions(input: UpsertQuestionInput): Pro
   const obsoletePaths: string[] = [];
   const qOldPath = extractCbtMediaPathFromUrl(previousQuestionImageUrl);
   if (qOldPath && !newPaths.has(qOldPath)) obsoletePaths.push(qOldPath);
+  const aOldPath = extractCbtMediaPathFromUrl(previousQuestionAudioUrl);
+  if (aOldPath && !newPaths.has(aOldPath)) obsoletePaths.push(aOldPath);
   for (const prevOpt of previousOptions) {
     const oOldPath = extractCbtMediaPathFromUrl(
       typeof prevOpt.option_image_url === 'string' ? prevOpt.option_image_url : null
@@ -375,12 +388,15 @@ export async function softDeleteQuestion(questionId: string): Promise<void> {
   const mediaPaths: string[] = [];
   try {
     const [qRes, oRes] = await Promise.all([
-      db.from('cbt_questions').select('question_image_url').eq('id', questionId).maybeSingle(),
+      db.from('cbt_questions').select('question_image_url, audio_url').eq('id', questionId).maybeSingle(),
       db.from('cbt_question_options').select('option_image_url').eq('question_id', questionId),
     ]);
     if (!qRes.error && qRes.data) {
-      const p = extractCbtMediaPathFromUrl((qRes.data as { question_image_url?: string }).question_image_url);
+      const qData = qRes.data as { question_image_url?: string; audio_url?: string | null };
+      const p = extractCbtMediaPathFromUrl(qData.question_image_url);
       if (p) mediaPaths.push(p);
+      const aPath = extractCbtMediaPathFromUrl(qData.audio_url);
+      if (aPath) mediaPaths.push(aPath);
     }
     if (!oRes.error && Array.isArray(oRes.data)) {
       for (const row of oRes.data as Array<{ option_image_url?: string }>) {
@@ -509,34 +525,42 @@ export async function upsertExamWithSnapshot(
     }
   }
   const selected = pool.slice(0, desiredCount);
-  const snapshotRows = selected.map((q, idx) => ({
-    exam_id: examId,
-    question_id: q.id,
-    order_number: idx + 1,
-    question_snapshot: {
+  const snapshotRows = selected.map((q, idx) => {
+    const sanitizedAudioUrl = sanitizeCbtAudioUrl(q.audio_url);
+    const normalizedAudioMaxPlays = normalizeCbtAudioMaxPlays(q.audio_max_plays, 2);
+    return {
+      exam_id: examId,
       question_id: q.id,
-      question_type: q.question_type,
-      question_text: q.question_text,
-      question_image_url: q.question_image_url,
-      weight: q.weight,
-      answer_key_json: q.answer_key_json,
-      scoring_mode: q.scoring_mode,
-      discussion: q.discussion,
-      options: (q.options ?? []).map((o) => ({
-        option_label: o.option_label,
-        option_text: o.option_text,
-        option_image_url: o.option_image_url,
-        pair_text: o.pair_text,
-        is_correct: o.is_correct,
-      })),
-    },
-  }));
+      order_number: idx + 1,
+      audio_url: sanitizedAudioUrl,
+      audio_max_plays: normalizedAudioMaxPlays,
+      question_snapshot: {
+        question_id: q.id,
+        question_type: q.question_type,
+        question_text: q.question_text,
+        question_image_url: q.question_image_url,
+        audio_url: sanitizedAudioUrl,
+        audio_max_plays: normalizedAudioMaxPlays,
+        weight: q.weight,
+        answer_key_json: q.answer_key_json,
+        scoring_mode: q.scoring_mode,
+        discussion: q.discussion,
+        options: (q.options ?? []).map((o) => ({
+          option_label: o.option_label,
+          option_text: o.option_text,
+          option_image_url: o.option_image_url,
+          pair_text: o.pair_text,
+          is_correct: o.is_correct,
+        })),
+      },
+    };
+  });
 
   let previousSnapshots: Array<Record<string, unknown>> = [];
   if (payload.id) {
     const { data: prevSnapData, error: prevSnapErr } = await db
       .from('cbt_exam_questions')
-      .select('exam_id, question_id, order_number, question_snapshot')
+      .select('exam_id, question_id, order_number, audio_url, audio_max_plays, question_snapshot')
       .eq('exam_id', examId)
       .order('order_number', { ascending: true });
     if (!prevSnapErr && Array.isArray(prevSnapData)) {
@@ -575,7 +599,7 @@ export async function softDeleteExam(examId: string): Promise<void> {
   try {
     const { data: snapRows, error: snapErr } = await db
       .from('cbt_exam_questions')
-      .select('question_id, question_snapshot')
+      .select('question_id, audio_url, question_snapshot')
       .eq('exam_id', examId);
     if (!snapErr && Array.isArray(snapRows) && snapRows.length > 0) {
       const qIds = Array.from(
@@ -601,17 +625,23 @@ export async function softDeleteExam(examId: string): Promise<void> {
 
       for (const row of snapRows as Array<{
         question_id?: string;
+        audio_url?: string | null;
         question_snapshot?: {
           question_image_url?: string;
+          audio_url?: string | null;
           options?: Array<{ option_image_url?: string }>;
         };
       }>) {
         // Only remove media if the underlying question is no longer active
         if (row.question_id && activeQIds.has(row.question_id)) continue;
+        const rowAudioPath = extractCbtMediaPathFromUrl(row.audio_url);
+        if (rowAudioPath) orphanMediaPaths.push(rowAudioPath);
         const snap = row.question_snapshot;
         if (!snap) continue;
         const qPath = extractCbtMediaPathFromUrl(snap.question_image_url);
         if (qPath) orphanMediaPaths.push(qPath);
+        const snapAudioPath = extractCbtMediaPathFromUrl(snap.audio_url);
+        if (snapAudioPath) orphanMediaPaths.push(snapAudioPath);
         for (const opt of snap.options ?? []) {
           const oPath = extractCbtMediaPathFromUrl(opt.option_image_url);
           if (oPath) orphanMediaPaths.push(oPath);
@@ -997,11 +1027,49 @@ export async function reopenParticipant(
   }>(data, 'Gagal membuka kembali sesi ujian peserta.');
 }
 
+export async function rotateExamToken(
+  examId: string,
+  newToken?: string
+): Promise<{ exam_id: string; exam_token: string }> {
+  const normalizedToken = newToken?.trim() ? newToken.trim().toUpperCase() : null;
+  const { data, error } = await db.rpc('cbt_teacher_rotate_exam_token', {
+    p_exam_id: examId,
+    p_new_token: normalizedToken,
+  });
+  if (error) throw error;
+  const res = assertTeacherRpcSuccess<{
+    success: boolean;
+    exam_id?: string;
+    exam_token?: string;
+    token?: string;
+    message?: string;
+  }>(data, 'Gagal memutar token ujian.');
+  const token = res.exam_token ?? res.token ?? '';
+  if (!token) {
+    throw new Error(res.message || 'Token ujian baru tidak dikembalikan oleh server.');
+  }
+  return {
+    exam_id: res.exam_id ?? examId,
+    exam_token: token,
+  };
+}
+
 const CBT_MEDIA_BUCKET = 'cbt_media';
 const ALLOWED_CBT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const MAX_CBT_RAW_BYTES = 10 * 1024 * 1024; // 10 MB before compression
 const MAX_CBT_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB bucket limit (egress-friendly for 100+ students)
 const MAX_CBT_GIF_BYTES = 512 * 1024; // 512 KB cap for animated GIFs
+const MAX_CBT_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB max audio clip size
+const ALLOWED_CBT_AUDIO_MIME_TO_EXT: Record<string, string> = {
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/wav': 'wav',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+  'audio/webm': 'webm',
+  'audio/aac': 'aac',
+  'audio/x-m4a': 'm4a',
+};
 
 export function extractCbtMediaPathFromUrl(url?: string | null): string | null {
   const raw = (url ?? '').trim();
@@ -1022,6 +1090,8 @@ function collectQuestionMediaPaths(questions: CbtQuestion[]): string[] {
   for (const q of questions) {
     const qPath = extractCbtMediaPathFromUrl(q.question_image_url);
     if (qPath) paths.push(qPath);
+    const aPath = extractCbtMediaPathFromUrl(q.audio_url);
+    if (aPath) paths.push(aPath);
     for (const opt of q.options ?? []) {
       const oPath = extractCbtMediaPathFromUrl(opt.option_image_url);
       if (oPath) paths.push(oPath);
@@ -1047,7 +1117,6 @@ export function sanitizeCbtImageUrl(raw?: string | null): string {
   const val = (raw ?? '').trim();
   if (!val || val.startsWith('//') || val.startsWith('/\\')) return '';
   if (val.startsWith('/assets-r2/') || val.startsWith('/')) return val;
-  if (/^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(val)) return val;
   try {
     const parsed = new URL(val);
     if (parsed.protocol === 'https:') return parsed.toString();
@@ -1055,6 +1124,39 @@ export function sanitizeCbtImageUrl(raw?: string | null): string {
     return '';
   }
   return '';
+}
+
+function normalizeCbtAudioMaxPlays(value: unknown, fallback = 2): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(20, Math.max(0, Math.round(num)));
+}
+
+export function sanitizeCbtAudioUrl(url: string | null | undefined): string | null {
+  if (typeof url !== 'string') return null;
+  const val = url.replace(/^[ ]+|[ ]+$/g, '');
+  if (!val) return null;
+  // Reject ASCII control characters, protocol-relative URLs, and backslash prefixes
+  for (let i = 0; i < val.length; i++) {
+    const code = val.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return null;
+  }
+  if (val.startsWith('//') || val.startsWith('/\\') || val.startsWith('\\')) return null;
+  if (val.startsWith('/assets-r2/')) return val;
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:') return parsed.toString();
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 async function compressCbtImageBlob(
@@ -1166,5 +1268,53 @@ export async function uploadCbtImage(
     throw new Error('Gagal mendapatkan URL publik gambar CBT.');
   }
   return pub.publicUrl;
+}
+
+export async function uploadCbtAudio(
+  file: File | Blob
+): Promise<{ url: string; storagePath: string }> {
+  const mime = (file.type || '').split(';')[0].trim().toLowerCase();
+  const ext = ALLOWED_CBT_AUDIO_MIME_TO_EXT[mime];
+  if (!ext) {
+    throw new Error(
+      'Format audio tidak didukung. Gunakan MP3, WAV, OGG, M4A/MP4, WebM, atau AAC.'
+    );
+  }
+  if (file.size <= 0) {
+    throw new Error('File audio kosong.');
+  }
+  if (file.size > MAX_CBT_AUDIO_BYTES) {
+    throw new Error('Ukuran file audio terlalu besar (maksimal 10 MB).');
+  }
+
+  const uid = await requireUserId();
+  const randomSuffix =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : Math.random().toString(36).slice(2, 12);
+  // Uses <uid>/audio/... to match cbt_media RLS (storage.foldername(name)[1] = auth.uid())
+  const storagePath = `${uid}/audio/${Date.now()}_${randomSuffix}.${ext}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from(CBT_MEDIA_BUCKET)
+    .upload(storagePath, file, {
+      contentType: mime,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+
+  if (uploadErr) {
+    throw new Error(`Gagal mengunggah audio CBT: ${uploadErr.message}`);
+  }
+
+  const { data: pub } = supabase.storage.from(CBT_MEDIA_BUCKET).getPublicUrl(storagePath);
+  if (!pub?.publicUrl) {
+    throw new Error('Gagal mendapatkan URL publik audio CBT.');
+  }
+
+  return {
+    url: pub.publicUrl,
+    storagePath,
+  };
 }
 

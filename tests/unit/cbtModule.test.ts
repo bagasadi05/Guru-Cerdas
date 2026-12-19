@@ -81,9 +81,14 @@ import {
   generateExamToken,
   getExamItemAnalysis,
   gradeEssayAnswer,
+  reopenParticipant,
+  rotateExamToken,
+  sanitizeCbtAudioUrl,
   sanitizeCbtImageUrl,
   syncResultsToAcademicRecords,
 } from '@/services/cbtService';
+import { tokenizeMathSegments } from '@/components/pages/cbt/components/CbtMathText';
+import { buildExamReceiptCode } from '@/components/pages/cbt/components/CbtExamReceiptCard';
 import * as cbtExportUtils from '@/components/pages/cbt/cbtExportUtils';
 import { exportCbtResultsToExcel } from '@/components/pages/cbt/cbtExportUtils';
 import { parseDocxQuestions, toUpsertQuestionInput } from '@/components/pages/cbt/cbtWordImporter';
@@ -134,23 +139,21 @@ describe('CBT Module', () => {
   });
 
   describe('sanitizeCbtImageUrl', () => {
-    it('allows valid https:, /assets-r2/, and data:image/... URLs', () => {
+    it('allows valid https: and relative /assets-r2/ URLs', () => {
       expect(sanitizeCbtImageUrl('https://cdn.example.com/cbt/diagram.png')).toBe(
         'https://cdn.example.com/cbt/diagram.png'
       );
       expect(sanitizeCbtImageUrl('/assets-r2/cbt/diagram.webp')).toBe(
         '/assets-r2/cbt/diagram.webp'
       );
-      expect(sanitizeCbtImageUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(
-        'data:image/png;base64,iVBORw0KGgo='
-      );
     });
 
-    it('rejects javascript:, protocol-relative //attacker.tld/..., and non-image data URLs', () => {
+    it('rejects javascript:, protocol-relative //attacker.tld/..., http:, and data: URLs', () => {
       expect(sanitizeCbtImageUrl('javascript:alert(1)')).toBe('');
       expect(sanitizeCbtImageUrl('  JAVASCRIPT:alert(1)  ')).toBe('');
       expect(sanitizeCbtImageUrl('//attacker.tld/evil.png')).toBe('');
       expect(sanitizeCbtImageUrl('http://insecure.example.com/img.png')).toBe('');
+      expect(sanitizeCbtImageUrl('data:image/png;base64,iVBORw0KGgo=')).toBe('');
       expect(sanitizeCbtImageUrl('data:text/html,<script>alert(1)</script>')).toBe('');
     });
   });
@@ -550,6 +553,147 @@ describe('CBT Module', () => {
       await expect(syncResultsToAcademicRecords('exam-1', undefined, 'sem-locked')).rejects.toThrow(
         'Semester terkunci.'
       );
+    });
+    it('rotateExamToken calls cbt_teacher_rotate_exam_token RPC and throws on { success: false }', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: { success: true, exam_id: 'exam-1', exam_token: 'NEW89K' },
+        error: null,
+      });
+
+      const res = await rotateExamToken('exam-1');
+      expect(mockRpc).toHaveBeenCalledWith('cbt_teacher_rotate_exam_token', {
+        p_exam_id: 'exam-1',
+        p_new_token: null,
+      });
+      expect(res).toEqual({ exam_id: 'exam-1', exam_token: 'NEW89K' });
+
+      mockRpc.mockResolvedValueOnce({
+        data: { success: true, exam_id: 'exam-1', exam_token: 'AB12CD' },
+        error: null,
+      });
+      const customRes = await rotateExamToken('exam-1', ' ab12cd ');
+      expect(mockRpc).toHaveBeenLastCalledWith('cbt_teacher_rotate_exam_token', {
+        p_exam_id: 'exam-1',
+        p_new_token: 'AB12CD',
+      });
+      expect(customRes.exam_token).toBe('AB12CD');
+
+      mockRpc.mockResolvedValueOnce({
+        data: { success: false, message: 'Ujian tidak ditemukan atau akses ditolak.' },
+        error: null,
+      });
+      await expect(rotateExamToken('exam-missing')).rejects.toThrow(
+        'Ujian tidak ditemukan atau akses ditolak.'
+      );
+    });
+
+    it('reopenParticipant calls cbt_teacher_reopen_participant RPC and throws on { success: false }', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: {
+          success: true,
+          status: 'IN_PROGRESS',
+          server_deadline: '2026-12-18T12:30:00Z',
+        },
+        error: null,
+      });
+
+      const res = await reopenParticipant('part-1', 30);
+      expect(mockRpc).toHaveBeenCalledWith('cbt_teacher_reopen_participant', {
+        p_participant_id: 'part-1',
+        p_extra_minutes: 30,
+      });
+      expect(res.success).toBe(true);
+      expect(res.status).toBe('IN_PROGRESS');
+      expect(res.server_deadline).toBe('2026-12-18T12:30:00Z');
+
+      mockRpc.mockResolvedValueOnce({
+        data: { success: true, status: 'IN_PROGRESS' },
+        error: null,
+      });
+      await reopenParticipant('part-2');
+      expect(mockRpc).toHaveBeenLastCalledWith('cbt_teacher_reopen_participant', {
+        p_participant_id: 'part-2',
+      });
+
+      mockRpc.mockResolvedValueOnce({
+        data: { success: false, message: 'Peserta belum mengumpulkan ujian.' },
+        error: null,
+      });
+      await expect(reopenParticipant('part-active', 15)).rejects.toThrow(
+        'Peserta belum mengumpulkan ujian.'
+      );
+    });
+  });
+
+  describe('sanitizeCbtAudioUrl', () => {
+    it('allows valid https: and /assets-r2/ audio URLs', () => {
+      expect(sanitizeCbtAudioUrl('https://cdn.example.com/cbt/audio/soal1.mp3')).toBe(
+        'https://cdn.example.com/cbt/audio/soal1.mp3'
+      );
+      expect(sanitizeCbtAudioUrl('/assets-r2/cbt/audio/listening.ogg')).toBe(
+        '/assets-r2/cbt/audio/listening.ogg'
+      );
+    });
+
+    it('rejects javascript:, data:, protocol-relative //attacker.tld/..., and non-https URLs', () => {
+      expect(sanitizeCbtAudioUrl('javascript:alert(1)')).toBeNull();
+      expect(sanitizeCbtAudioUrl('  JAVASCRIPT:alert(1)  ')).toBeNull();
+      expect(sanitizeCbtAudioUrl('data:audio/mpeg;base64,SUQz')).toBeNull();
+      expect(sanitizeCbtAudioUrl('data:text/html,<script>alert(1)</script>')).toBeNull();
+      expect(sanitizeCbtAudioUrl('//attacker.tld/evil.mp3')).toBeNull();
+      expect(sanitizeCbtAudioUrl('http://insecure.example.com/audio.mp3')).toBeNull();
+      expect(sanitizeCbtAudioUrl('')).toBeNull();
+      expect(sanitizeCbtAudioUrl(null)).toBeNull();
+      expect(sanitizeCbtAudioUrl(undefined)).toBeNull();
+    });
+  });
+
+  describe('tokenizeMathSegments', () => {
+    it('tokenizes inline $...$ and display $$...$$ segments', () => {
+      expect(tokenizeMathSegments('$x^2 + y^2 = r^2$')).toEqual([
+        { type: 'inline', content: 'x^2 + y^2 = r^2' },
+      ]);
+      expect(tokenizeMathSegments('$$\\frac{a+b}{c}$$')).toEqual([
+        { type: 'display', content: '\\frac{a+b}{c}' },
+      ]);
+    });
+
+    it('preserves literal currency strings like $5, Rp 50.000, and Harga $5 dan $10 as plain text', () => {
+      expect(tokenizeMathSegments('Harga buku $5 saja')).toEqual([
+        { type: 'text', content: 'Harga buku $5 saja' },
+      ]);
+      expect(tokenizeMathSegments('Biaya pendaftaran Rp 50.000 per peserta')).toEqual([
+        { type: 'text', content: 'Biaya pendaftaran Rp 50.000 per peserta' },
+      ]);
+      expect(tokenizeMathSegments('Harga $5 dan $10 untuk dua paket')).toEqual([
+        { type: 'text', content: 'Harga $5 dan $10 untuk dua paket' },
+      ]);
+    });
+
+    it('handles mixed plain text, inline math, display math, and escaped dollar signs', () => {
+      expect(
+        tokenizeMathSegments('Hitung $x^2 + 1$ lalu $$\\sqrt{16} = 4$$ dengan biaya \\$5.')
+      ).toEqual([
+        { type: 'text', content: 'Hitung ' },
+        { type: 'inline', content: 'x^2 + 1' },
+        { type: 'text', content: ' lalu ' },
+        { type: 'display', content: '\\sqrt{16} = 4' },
+        { type: 'text', content: ' dengan biaya $5.' },
+      ]);
+    });
+  });
+
+  describe('buildExamReceiptCode', () => {
+    it('generates deterministic CBT-XXXX-XXXX codes and distinguishes different inputs', () => {
+      const code1 = buildExamReceiptCode('part-abc-123', '2026-12-18T10:15:00.000Z');
+      const code1Repeat = buildExamReceiptCode('part-abc-123', '2026-12-18T10:15:00.000Z');
+      const codeDifferentParticipant = buildExamReceiptCode('part-xyz-999', '2026-12-18T10:15:00.000Z');
+      const codeDifferentTime = buildExamReceiptCode('part-abc-123', '2026-12-18T10:20:00.000Z');
+
+      expect(code1).toMatch(/^CBT-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
+      expect(code1Repeat).toBe(code1);
+      expect(codeDifferentParticipant).not.toBe(code1);
+      expect(codeDifferentTime).not.toBe(code1);
     });
   });
 });

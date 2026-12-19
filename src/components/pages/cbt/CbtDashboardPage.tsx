@@ -21,15 +21,18 @@ import {
   FileSpreadsheet,
   FileUp,
   ImagePlus,
+  KeyRound,
   Loader2,
   Plus,
   Printer,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldAlert,
   StopCircle,
   Trash2,
   Unlock,
+  Volume2,
 } from 'lucide-react';
 import type { CbtExam, CbtQuestion, CbtQuestionBank, CbtQuestionType } from '@/types/cbt';
 import * as cbtService from '@/services/cbtService';
@@ -70,6 +73,8 @@ import { schoolDate } from '@/utils/reminderDates';
 import { useSemester } from '@/contexts/SemesterContext';
 import { useToast } from '@/hooks/useToast';
 import { getSemesterDisplayName } from '@/utils/semesterUtils';
+import { CbtMathText } from './components/CbtMathText';
+import { CbtExamPreviewModal } from './components/CbtExamPreviewModal';
 
 type TabKey = 'banks' | 'exams' | 'monitoring' | 'results';
 
@@ -134,11 +139,15 @@ const CbtDashboardPage: React.FC = () => {
   const [bankSubject, setBankSubject] = useState('');
   const [bankGrade, setBankGrade] = useState('');
 
-  // Question form (supports all 5 types + edit mode + image + discussion)
+  // Question form (supports all 5 types + edit mode + image + audio + discussion)
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [qType, setQType] = useState<CbtQuestionType>('PG');
   const [qText, setQText] = useState('');
   const [qImageUrl, setQImageUrl] = useState('');
+  const [qAudioUrl, setQAudioUrl] = useState('');
+  const [qAudioMaxPlays, setQAudioMaxPlays] = useState<number>(2);
+  const [uploadingAudio, setUploadingAudio] = useState<boolean>(false);
+  const newlyUploadedAudioPathRef = useRef<string | null>(null);
   const [qDiscussion, setQDiscussion] = useState('');
   const [qWeight, setQWeight] = useState(1);
   const [optA, setOptA] = useState('');
@@ -159,8 +168,24 @@ const CbtDashboardPage: React.FC = () => {
   const [bsD, setBsD] = useState<'BENAR' | 'SALAH'>('SALAH');
   const [qKey, setQKey] = useState('A');
 
-  // Preview modal & Item Analysis state
-  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  // Preview modal, Reopen modal, Token rotation & Item Analysis state
+  const [previewModalState, setPreviewModalState] = useState<{
+    isOpen: boolean;
+    title: string;
+    subject?: string;
+    durationMinutes?: number;
+    randomizeOptions?: boolean;
+    questions: Array<CbtQuestion & { question_audio_url?: string | null }>;
+  }>({
+    isOpen: false,
+    title: '',
+    questions: [],
+  });
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [reopenTarget, setReopenTarget] = useState<CbtMonitoringRow | null>(null);
+  const [reopenExtraMinutes, setReopenExtraMinutes] = useState<number>(15);
+  const [reopening, setReopening] = useState<boolean>(false);
+  const [rotatingTokenExamId, setRotatingTokenExamId] = useState<string | null>(null);
   const [analysisRows, setAnalysisRows] = useState<CbtItemAnalysisRow[]>([]);
   const [analysisLoading, setAnalysisLoading] = useState(false);
 
@@ -286,7 +311,7 @@ const CbtDashboardPage: React.FC = () => {
     void listQuestionsByBank(selectedBankId)
       .then(setQuestions)
       .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal memuat soal.'));
-  }, [selectedBankId]);
+  }, [selectedBankId, notify]);
 
   const loadExamOperationalData = useCallback(
     async (
@@ -393,10 +418,25 @@ const CbtDashboardPage: React.FC = () => {
     }
   };
 
-  const resetQuestionForm = () => {
+  const cleanupUnsavedAudio = useCallback(() => {
+    const pendingPath = newlyUploadedAudioPathRef.current;
+    if (pendingPath) {
+      newlyUploadedAudioPathRef.current = null;
+      void cbtService.removeCbtMediaPaths([pendingPath]);
+    }
+  }, []);
+
+  const resetQuestionForm = (shouldCleanupUnsavedAudio = true) => {
+    if (shouldCleanupUnsavedAudio) {
+      cleanupUnsavedAudio();
+    } else {
+      newlyUploadedAudioPathRef.current = null;
+    }
     setEditingQuestionId(null);
     setQText('');
     setQImageUrl('');
+    setQAudioUrl('');
+    setQAudioMaxPlays(2);
     setQDiscussion('');
     setQWeight(1);
     setOptA('');
@@ -417,10 +457,17 @@ const CbtDashboardPage: React.FC = () => {
   };
 
   const handleStartEditQuestion = (q: CbtQuestion) => {
+    cleanupUnsavedAudio();
     setEditingQuestionId(q.id);
     setQType(q.question_type);
     setQText(q.question_text);
     setQImageUrl(q.question_image_url ?? '');
+    setQAudioUrl(q.audio_url ?? '');
+    setQAudioMaxPlays(
+      typeof q.audio_max_plays === 'number' && Number.isFinite(q.audio_max_plays)
+        ? q.audio_max_plays
+        : 2
+    );
     setQDiscussion(q.discussion ?? '');
     setQWeight(Number(q.weight ?? 1));
     const opts = q.options ?? [];
@@ -460,8 +507,8 @@ const CbtDashboardPage: React.FC = () => {
   const handleCreateQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBankId || !qText.trim()) return;
-    if (uploadingImageTarget !== null) {
-      notify('error', 'Tunggu proses unggah gambar selesai sebelum menyimpan soal.');
+    if (uploadingImageTarget !== null || uploadingAudio) {
+      notify('error', 'Tunggu proses unggah media selesai sebelum menyimpan soal.');
       return;
     }
     try {
@@ -511,6 +558,8 @@ const CbtDashboardPage: React.FC = () => {
         question_type: qType,
         question_text: qText,
         question_image_url: qImageUrl,
+        audio_url: qAudioUrl.trim() || null,
+        audio_max_plays: qAudioMaxPlays,
         discussion: qDiscussion,
         weight: qWeight,
         answer_key_json: answerKey,
@@ -518,7 +567,7 @@ const CbtDashboardPage: React.FC = () => {
       });
 
       const wasEdit = Boolean(editingQuestionId);
-      resetQuestionForm();
+      resetQuestionForm(false);
       const updated = await listQuestionsByBank(selectedBankId);
       setQuestions(updated);
       notify('success', wasEdit ? 'Perubahan butir soal disimpan.' : 'Butir soal berhasil disimpan.');
@@ -570,6 +619,86 @@ const CbtDashboardPage: React.FC = () => {
       notify('error', err instanceof Error ? err.message : `Gagal mengunggah gambar Opsi ${label}.`);
     } finally {
       setUploadingImageTarget(null);
+    }
+  };
+
+  const handleUploadQuestionAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingAudio(true);
+    try {
+      const uploaded = await cbtService.uploadCbtAudio(file);
+      if (
+        newlyUploadedAudioPathRef.current &&
+        newlyUploadedAudioPathRef.current !== uploaded.storagePath
+      ) {
+        void cbtService.removeCbtMediaPaths([newlyUploadedAudioPathRef.current]);
+      }
+      newlyUploadedAudioPathRef.current = uploaded.storagePath;
+      setQAudioUrl(uploaded.url);
+      notify('success', 'Audio soal berhasil diunggah.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mengunggah audio soal.');
+    } finally {
+      setUploadingAudio(false);
+    }
+  };
+
+  const handleRemoveQuestionAudio = () => {
+    cleanupUnsavedAudio();
+    setQAudioUrl('');
+  };
+
+  const mapQuestionsForPreview = (list: CbtQuestion[]) =>
+    list.map((item) => ({
+      ...item,
+      question_audio_url: item.audio_url ?? null,
+    }));
+
+  const handleOpenBankPreview = async () => {
+    if (!selectedBankId) return;
+    setPreviewLoadingId(`bank:${selectedBankId}`);
+    try {
+      const list = questions.length > 0 ? questions : await cbtService.listQuestionsByBank(selectedBankId);
+      if (list.length === 0) {
+        notify('error', 'Belum ada butir soal pada bank ini untuk dipratinjau.');
+        return;
+      }
+      const bank = banks.find((b) => b.id === selectedBankId);
+      setPreviewModalState({
+        isOpen: true,
+        title: bank?.title ?? 'Bank Soal',
+        subject: bank?.subject,
+        questions: mapQuestionsForPreview(list),
+      });
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memuat soal untuk pratinjau.');
+    } finally {
+      setPreviewLoadingId(null);
+    }
+  };
+
+  const handleOpenExamPreview = async (exam: CbtExam) => {
+    setPreviewLoadingId(exam.id);
+    try {
+      const list = await cbtService.listQuestionsByBank(exam.bank_id);
+      if (list.length === 0) {
+        notify('error', 'Bank soal untuk ujian ini masih kosong.');
+        return;
+      }
+      setPreviewModalState({
+        isOpen: true,
+        title: exam.title,
+        subject: exam.subject,
+        durationMinutes: exam.duration_minutes,
+        randomizeOptions: exam.randomize_options,
+        questions: mapQuestionsForPreview(list),
+      });
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memuat pratinjau ujian.');
+    } finally {
+      setPreviewLoadingId(null);
     }
   };
 
@@ -1003,6 +1132,54 @@ const CbtDashboardPage: React.FC = () => {
     }
   };
 
+  const openReopenDialog = (row: CbtMonitoringRow) => {
+    setReopenTarget(row);
+    setReopenExtraMinutes(15);
+  };
+
+  const handleConfirmReopen = async () => {
+    if (!reopenTarget) return;
+    setReopening(true);
+    try {
+      const res = await cbtService.reopenParticipant(reopenTarget.id, reopenExtraMinutes);
+      if (!res || res.success === false) {
+        notify('error', res?.message || 'Gagal membuka ulang sesi ujian peserta.');
+        return;
+      }
+      notify(
+        'success',
+        `Sesi ujian ${reopenTarget.student_name} berhasil dibuka ulang (+${reopenExtraMinutes} menit).`
+      );
+      setReopenTarget(null);
+      if (selectedExamId) {
+        await loadExamOperationalData(selectedExamId, { scope: 'monitoring' });
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal membuka ulang sesi ujian peserta.');
+    } finally {
+      setReopening(false);
+    }
+  };
+
+  const handleRotateExamToken = async (exam: CbtExam) => {
+    const confirmed = window.confirm(
+      'Ganti token ujian? Siswa yang sedang mengerjakan tidak akan terganggu, tetapi token lama tidak bisa dipakai login baru.'
+    );
+    if (!confirmed) return;
+    setRotatingTokenExamId(exam.id);
+    try {
+      const res = await cbtService.rotateExamToken(exam.id);
+      setExams((prev) =>
+        prev.map((item) => (item.id === res.exam_id ? { ...item, token: res.exam_token } : item))
+      );
+      notify('success', `Token ujian "${exam.title}" berhasil diganti: ${res.exam_token}`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mengganti token ujian.');
+    } finally {
+      setRotatingTokenExamId(null);
+    }
+  };
+
   const handleExportExcel = async () => {
     const activeExam = exams.find((e) => e.id === selectedExamId);
     if (!activeExam || resultRows.length === 0) return;
@@ -1019,6 +1196,7 @@ const CbtDashboardPage: React.FC = () => {
 
   const activeExamCount = exams.filter((e) => e.status === 'Aktif').length;
   const selectedBank = banks.find((b) => b.id === selectedBankId);
+  const selectedExam = exams.find((e) => e.id === selectedExamId) ?? null;
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 md:px-6 py-4 md:py-6 pb-24 lg:pb-8 space-y-5 sm:space-y-6">
@@ -1352,12 +1530,22 @@ const CbtDashboardPage: React.FC = () => {
                     <textarea
                       id="cbt-q-text"
                       rows={3}
-                      placeholder="Tulis teks soal di sini..."
+                      placeholder="Tulis teks soal di sini... (mendukung rumus LaTeX seperti $x^2 + y^2$ atau $$\frac{a}{b}$$)"
                       value={qText}
                       onChange={(e) => setQText(e.target.value)}
                       required
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
                     />
+                    {qText.includes('$') && (
+                      <div className="mt-2 p-2.5 rounded-xl border border-brand-200/70 dark:border-brand-800/60 bg-brand-50/40 dark:bg-brand-950/20 text-xs text-slate-700 dark:text-slate-200 space-y-1">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400">
+                          Pratinjau Rumus Matematika
+                        </div>
+                        <div className="text-sm text-slate-900 dark:text-white leading-relaxed">
+                          <CbtMathText text={qText} />
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1414,6 +1602,62 @@ const CbtDashboardPage: React.FC = () => {
                       onChange={(e) => setQDiscussion(e.target.value)}
                       className={`${INPUT_CLASS} self-start`}
                     />
+                  </div>
+
+                  {/* Audio Soal (Listening) + Maksimal Putar */}
+                  <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-800/40 space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <div className="space-y-1.5">
+                        <span className={LABEL_CLASS}>Audio Soal (Listening, opsional)</span>
+                        <label className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[42px] w-full sm:w-auto rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/80 hover:bg-sky-100/80 dark:bg-sky-950/50 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 text-xs font-semibold cursor-pointer transition">
+                          {uploadingAudio ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Volume2 className="w-4 h-4" />
+                          )}
+                          <span>{uploadingAudio ? 'Mengunggah audio...' : qAudioUrl ? 'Ganti Audio Soal' : 'Upload Audio Soal'}</span>
+                          <input
+                            type="file"
+                            accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/webm,audio/aac,audio/x-m4a,audio/*"
+                            disabled={uploadingAudio || uploadingImageTarget !== null}
+                            onChange={(e) => void handleUploadQuestionAudio(e)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                      <div>
+                        <label htmlFor="cbt-q-audio-max-plays" className={LABEL_CLASS}>
+                          Maksimal Putar Audio
+                        </label>
+                        <select
+                          id="cbt-q-audio-max-plays"
+                          value={qAudioMaxPlays}
+                          onChange={(e) => setQAudioMaxPlays(Number(e.target.value))}
+                          className={INPUT_CLASS}
+                        >
+                          <option value={0}>Tak terbatas</option>
+                          <option value={1}>1x putar</option>
+                          <option value={2}>2x putar (Default)</option>
+                          <option value={3}>3x putar</option>
+                          <option value={5}>5x putar</option>
+                        </select>
+                      </div>
+                    </div>
+                    {qAudioUrl && (
+                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                        <audio controls src={qAudioUrl} className="h-9 max-w-full flex-1 min-w-[200px]" />
+                        <button
+                          type="button"
+                          onClick={handleRemoveQuestionAudio}
+                          aria-label="Hapus audio soal"
+                          className="inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold transition cursor-pointer"
+                          title="Hapus audio soal"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Hapus Audio</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {(qType === 'PG' || qType === 'PGK') && (
@@ -1551,7 +1795,7 @@ const CbtDashboardPage: React.FC = () => {
                     {editingQuestionId && (
                       <button
                         type="button"
-                        onClick={resetQuestionForm}
+                        onClick={() => resetQuestionForm(true)}
                         className="px-4 min-h-[44px] py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-sm font-semibold cursor-pointer"
                       >
                         Batal Edit
@@ -1559,14 +1803,16 @@ const CbtDashboardPage: React.FC = () => {
                     )}
                     <button
                       type="submit"
-                      disabled={uploadingImageTarget !== null}
+                      disabled={uploadingImageTarget !== null || uploadingAudio}
                       className="w-full sm:w-auto px-5 min-h-[44px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm shadow-brand-600/20 active:scale-[0.98] transition-all cursor-pointer"
                     >
                       {uploadingImageTarget !== null
                         ? 'Mengunggah gambar...'
-                        : editingQuestionId
-                          ? 'Simpan Perubahan'
-                          : 'Simpan Soal'}
+                        : uploadingAudio
+                          ? 'Mengunggah audio...'
+                          : editingQuestionId
+                            ? 'Simpan Perubahan'
+                            : 'Simpan Soal'}
                     </button>
                   </div>
                 </form>
@@ -1579,10 +1825,16 @@ const CbtDashboardPage: React.FC = () => {
                     {questions.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setShowPreviewModal(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-brand-300 dark:border-brand-700 text-brand-700 dark:text-brand-300 text-xs font-semibold hover:bg-brand-50 dark:hover:bg-brand-950/40 cursor-pointer"
+                        disabled={previewLoadingId === `bank:${selectedBankId}`}
+                        onClick={() => void handleOpenBankPreview()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-brand-300 dark:border-brand-700 text-brand-700 dark:text-brand-300 text-xs font-semibold hover:bg-brand-50 dark:hover:bg-brand-950/40 cursor-pointer disabled:opacity-50"
                       >
-                        <Eye className="w-3.5 h-3.5" /> Preview Tampilan Siswa
+                        {previewLoadingId === `bank:${selectedBankId}` ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                        <span>Pratinjau Ujian</span>
                       </button>
                     )}
                   </div>
@@ -1605,10 +1857,19 @@ const CbtDashboardPage: React.FC = () => {
                               <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                 Bobot {q.weight}
                               </span>
+                              {q.audio_url && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 text-[11px] font-semibold">
+                                  <Volume2 className="w-3 h-3" />
+                                  Audio ({q.audio_max_plays && q.audio_max_plays > 0 ? `maks ${q.audio_max_plays}x` : 'tak terbatas'})
+                                </span>
+                              )}
                             </div>
-                            <div className="text-sm font-medium text-slate-900 dark:text-white leading-relaxed whitespace-pre-line">
-                              {q.question_text}
+                            <div className="text-sm font-medium text-slate-900 dark:text-white leading-relaxed">
+                              <CbtMathText text={q.question_text} />
                             </div>
+                            {q.audio_url && (
+                              <audio controls src={q.audio_url} className="h-8 max-w-xs" />
+                            )}
                             {q.question_image_url && (
                               <img
                                 src={q.question_image_url}
@@ -1623,7 +1884,15 @@ const CbtDashboardPage: React.FC = () => {
                                     key={o.id}
                                     className={`inline-flex items-center gap-1.5 ${o.is_correct ? 'font-bold text-emerald-600 dark:text-emerald-400' : ''}`}
                                   >
-                                    <span>{o.option_label}. {o.option_text}</span>
+                                    <span>
+                                      {o.option_label}. <CbtMathText text={o.option_text} />
+                                      {o.pair_text ? (
+                                        <>
+                                          {' ↔ '}
+                                          <CbtMathText text={o.pair_text} />
+                                        </>
+                                      ) : null}
+                                    </span>
                                     {o.option_image_url && (
                                       <img
                                         src={o.option_image_url}
@@ -1877,7 +2146,7 @@ const CbtDashboardPage: React.FC = () => {
                       <span>•</span>
                       <span>{ex.duration_minutes} menit</span>
                     </div>
-                    <div className="pt-0.5">
+                    <div className="pt-0.5 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => copyText(ex.token, `Token ujian disalin: ${ex.token}`)}
@@ -1887,9 +2156,36 @@ const CbtDashboardPage: React.FC = () => {
                         <span>TOKEN: {ex.token}</span>
                         <ClipboardCopy className="w-3.5 h-3.5" />
                       </button>
+                      <button
+                        type="button"
+                        disabled={loading || rotatingTokenExamId === ex.id}
+                        onClick={() => void handleRotateExamToken(ex)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/50 transition cursor-pointer disabled:opacity-50"
+                        title="Ganti token login ujian baru"
+                      >
+                        {rotatingTokenExamId === ex.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <KeyRound className="w-3.5 h-3.5" />
+                        )}
+                        <span>Rotasi Token</span>
+                      </button>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={loading || previewLoadingId === ex.id}
+                      onClick={() => void handleOpenExamPreview(ex)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] py-2 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-xs font-semibold text-sky-700 dark:text-sky-300 transition cursor-pointer disabled:opacity-50"
+                    >
+                      {previewLoadingId === ex.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                      <span>Pratinjau Ujian</span>
+                    </button>
                     <button
                       type="button"
                       disabled={loading}
@@ -1972,6 +2268,22 @@ const CbtDashboardPage: React.FC = () => {
             >
               {autoRefreshMon ? 'Live 20d: ON' : 'Live 20d: OFF'}
             </button>
+            {selectedExam && (
+              <button
+                type="button"
+                disabled={loading || rotatingTokenExamId === selectedExam.id}
+                onClick={() => void handleRotateExamToken(selectedExam)}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+                title="Ganti token login ujian terpilih"
+              >
+                {rotatingTokenExamId === selectedExam.id ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <KeyRound className="w-4 h-4" />
+                )}
+                <span>Rotasi Token</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={loading || !selectedExamId}
@@ -2035,7 +2347,7 @@ const CbtDashboardPage: React.FC = () => {
                       <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                         Status: {row.status}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {row.status === 'IN_PROGRESS' && (
                           <>
                             <button
@@ -2056,6 +2368,16 @@ const CbtDashboardPage: React.FC = () => {
                               +15m
                             </button>
                           </>
+                        )}
+                        {(row.status === 'SUBMITTED' || row.status === 'FORCE_SUBMITTED') && (
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() => openReopenDialog(row)}
+                            className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 text-emerald-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Buka Ulang
+                          </button>
                         )}
                         <button
                           type="button"
@@ -2134,6 +2456,16 @@ const CbtDashboardPage: React.FC = () => {
                                   +15m
                                 </button>
                               </>
+                            )}
+                            {(row.status === 'SUBMITTED' || row.status === 'FORCE_SUBMITTED') && (
+                              <button
+                                type="button"
+                                disabled={loading}
+                                onClick={() => openReopenDialog(row)}
+                                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 text-emerald-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" /> Buka Ulang
+                              </button>
                             )}
                             <button
                               type="button"
@@ -2557,66 +2889,102 @@ const CbtDashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Preview Soal Guru */}
-      {showPreviewModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-3xl max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+      {/* Modal Pratinjau Ujian (Student Preview Mode) */}
+      <CbtExamPreviewModal
+        isOpen={previewModalState.isOpen}
+        onClose={() => setPreviewModalState((prev) => ({ ...prev, isOpen: false }))}
+        title={previewModalState.title}
+        subject={previewModalState.subject}
+        durationMinutes={previewModalState.durationMinutes}
+        randomizeOptions={previewModalState.randomizeOptions}
+        questions={previewModalState.questions}
+      />
+
+      {/* Modal Buka Ulang Sesi Peserta */}
+      {reopenTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cbt-reopen-modal-title"
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
               <div>
-                <h2 className="font-bold text-slate-900 dark:text-white">
-                  Preview Soal — {selectedBank?.title ?? 'Bank Soal'}
+                <h2
+                  id="cbt-reopen-modal-title"
+                  className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2"
+                >
+                  <RotateCcw className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Buka Ulang Ujian Peserta</span>
                 </h2>
-                <p className="text-xs text-slate-500">Simulasi tampilan soal beserta kunci & pembahasan</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {reopenTarget.student_name}
+                  {reopenTarget.student_nis && reopenTarget.student_nis !== '-'
+                    ? ` (NIS ${reopenTarget.student_nis})`
+                    : ''}{' '}
+                  • {reopenTarget.class_name}
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowPreviewModal(false)}
-                className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                aria-label="Tutup preview"
+                disabled={reopening}
+                onClick={() => setReopenTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer disabled:opacity-50"
+                aria-label="Tutup dialog buka ulang"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-4">
-              {questions.map((q, i) => (
-                <div key={q.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-                  <div className="text-xs font-bold text-brand-600">
-                    Soal #{i + 1} • {q.question_type} (Bobot {q.weight})
-                  </div>
-                  <div className="text-sm text-slate-900 dark:text-slate-100 whitespace-pre-line">
-                    {q.question_text}
-                  </div>
-                  {q.question_image_url && (
-                    <img src={q.question_image_url} alt="Gambar soal" className="max-h-48 rounded-lg object-contain" />
-                  )}
-                  {q.options && q.options.length > 0 && (
-                    <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
-                      {q.options.map((o) => (
-                        <li key={o.id} className={o.is_correct ? 'font-bold text-emerald-600 dark:text-emerald-400' : ''}>
-                          <div>
-                            {o.option_label}. {o.option_text}
-                            {o.pair_text ? ` ↔ ${o.pair_text}` : ''}
-                          </div>
-                          {o.option_image_url && (
-                            <img
-                              src={o.option_image_url}
-                              alt={`Gambar opsi ${o.option_label}`}
-                              loading="lazy"
-                              decoding="async"
-                              className="max-h-28 rounded-lg border border-slate-200 dark:border-slate-700 object-contain mt-1"
-                            />
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {q.discussion && (
-                    <div className="text-xs bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg text-slate-600 dark:text-slate-300">
-                      <strong>Pembahasan:</strong> {q.discussion}
-                    </div>
-                  )}
-                </div>
-              ))}
+
+            <div className="space-y-2.5">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Status peserta akan dikembalikan ke <strong>IN_PROGRESS</strong> dan jawaban yang sudah tersimpan tetap aman. Pilih tambahan waktu pengerjaan:
+              </p>
+              <div className="grid grid-cols-4 gap-2">
+                {[15, 30, 45, 60].map((mins) => {
+                  const selected = reopenExtraMinutes === mins;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      disabled={reopening}
+                      onClick={() => setReopenExtraMinutes(mins)}
+                      className={`min-h-[42px] rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        selected
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
+                      }`}
+                    >
+                      +{mins} mnt
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={reopening}
+                onClick={() => setReopenTarget(null)}
+                className="px-4 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={reopening}
+                onClick={() => void handleConfirmReopen()}
+                className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                {reopening ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RotateCcw className="w-3.5 h-3.5" />
+                )}
+                <span>{reopening ? 'Membuka Ulang...' : `Buka Ulang (+${reopenExtraMinutes} mnt)`}</span>
+              </button>
             </div>
           </div>
         </div>

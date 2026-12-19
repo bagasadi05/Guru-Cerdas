@@ -6,12 +6,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Flag,
   Grid2X2,
   Maximize2,
+  RefreshCw,
   Send,
   Wifi,
   WifiOff,
@@ -23,6 +25,7 @@ import type {
   CbtSubmitExamResponse,
 } from '@/types/cbt';
 import {
+  sanitizeCbtAudioUrl,
   studentRecordCheat,
   studentSaveAnswersBatch,
   studentStartExam,
@@ -47,9 +50,11 @@ import {
   type PersistedCbtSession,
 } from './utils/cbtStudentExamHelpers';
 import { RetryableExamImage } from './components/RetryableExamImage';
-import { CbtExamSubmittedScreen } from './components/CbtExamSubmittedScreen';
+import { CbtExamSubmittedScreen, type SubmittedReceiptMeta } from './components/CbtExamSubmittedScreen';
 import { CbtExamLoginScreen } from './components/CbtExamLoginScreen';
 import { CbtExamNavigatorSidebar } from './components/CbtExamNavigatorSidebar';
+import { CbtMathText } from './components/CbtMathText';
+import { CbtAudioPlayer } from './components/CbtAudioPlayer';
 
 const CbtStudentExamPage: React.FC = () => {
   // Login state
@@ -86,7 +91,11 @@ const CbtStudentExamPage: React.FC = () => {
   const [fontScale, setFontScale] = useState<'normal' | 'large'>('normal');
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'pending'>('idle');
+  const [dirtyCount, setDirtyCount] = useState(0);
+  const [manualSyncing, setManualSyncing] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [submittedResult, setSubmittedResult] = useState<CbtSubmitExamResponse | null>(null);
+  const [receiptMeta, setReceiptMeta] = useState<SubmittedReceiptMeta | null>(null);
 
   const dirtyQueueRef = useRef<Map<string, CbtBatchAnswerItem>>(new Map());
   const lastCheatTsRef = useRef<number>(0);
@@ -101,6 +110,9 @@ const CbtStudentExamPage: React.FC = () => {
   const flushAnswerQueueRef = useRef<(forceHeartbeat?: boolean) => Promise<boolean>>(async () => false);
   const isFlushingCheatsRef = useRef<boolean>(false);
   const lastZoomEscTsRef = useRef<number>(0);
+  const syncFeedbackTimerRef = useRef<number | null>(null);
+  const answeredCountRef = useRef<number>(0);
+  const totalQuestionsRef = useRef<number>(0);
 
   const clearSensitiveLoginInputs = useCallback(() => {
     setNis('');
@@ -120,6 +132,40 @@ const CbtStudentExamPage: React.FC = () => {
   const answeredCount = useMemo(
     () => questions.filter((q) => isAnswerFilled(answers[q.question_id]?.answer, q)).length,
     [answers, questions]
+  );
+
+  useEffect(() => {
+    answeredCountRef.current = answeredCount;
+    totalQuestionsRef.current = questions.length;
+  }, [answeredCount, questions.length]);
+
+  useEffect(() => {
+    return () => {
+      if (syncFeedbackTimerRef.current !== null) {
+        window.clearTimeout(syncFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const captureReceiptMeta = useCallback(
+    (
+      activeSession: CbtStartExamResponse,
+      result: CbtSubmitExamResponse | null | undefined,
+      statusLabel: string
+    ) => {
+      setReceiptMeta({
+        examTitle: result?.result?.exam_title || activeSession.exam?.title || 'Ujian CBT',
+        subject: activeSession.exam?.subject || undefined,
+        studentName: activeSession.student?.name || 'Peserta Ujian',
+        studentNis: activeSession.student?.nis ?? null,
+        participantId: result?.result?.participant_id || activeSession.participant_id || '',
+        submittedAt: result?.result?.submitted_at || new Date().toISOString(),
+        answeredCount: answeredCountRef.current,
+        totalQuestions: totalQuestionsRef.current,
+        statusLabel,
+      });
+    },
+    []
   );
 
   // Restore active exam metadata (without raw credentials) across reload or mobile tab eviction
@@ -177,6 +223,7 @@ const CbtStudentExamPage: React.FC = () => {
       setRemainingSec(restoredRemaining);
       setCurrentIdx(restoredIdx);
       setCheatCount(Number(parsed.cheatCount ?? parsed.session.cheat_count ?? 0));
+      setDirtyCount(dirtyQueueRef.current.size);
       setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
       setSession(parsed.session);
     } catch {
@@ -239,6 +286,7 @@ const CbtStudentExamPage: React.FC = () => {
               autoSubmitNextRetryAtRef.current = 0;
             }
           }
+          setDirtyCount(dirtyQueueRef.current.size);
           setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
           return true;
         }
@@ -249,14 +297,17 @@ const CbtStudentExamPage: React.FC = () => {
             void document.exitFullscreen().catch(() => undefined);
           }
           if (res.code === 'EXAM_CLOSED') {
+            const closedResult: CbtSubmitExamResponse = {
+              success: true,
+              message: res.message ?? 'Ujian telah ditutup atau dikumpulkan oleh pengawas.',
+            };
+            captureReceiptMeta(session, closedResult, 'Ditutup & Dikumpulkan oleh Pengawas');
             dirtyQueueRef.current.clear();
+            setDirtyCount(0);
             safeRemoveStorage(`${QUEUE_KEY_PREFIX}${session.participant_id}`);
             clearActiveSessionStorage();
             clearSensitiveLoginInputs();
-            setSubmittedResult({
-              success: true,
-              message: res.message ?? 'Ujian telah ditutup atau dikumpulkan oleh pengawas.',
-            });
+            setSubmittedResult(closedResult);
             setSession(null);
           } else if (res.code === 'SESSION_EXPIRED') {
             // Return to login cleanly while keeping localStorage queue intact for resume
@@ -269,9 +320,11 @@ const CbtStudentExamPage: React.FC = () => {
             setRemainingSec(0);
           }
         }
+        setDirtyCount(dirtyQueueRef.current.size);
         setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
         return false;
       } catch {
+        setDirtyCount(dirtyQueueRef.current.size);
         setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
         return false;
       } finally {
@@ -282,7 +335,7 @@ const CbtStudentExamPage: React.FC = () => {
 
     flushPromiseRef.current = run;
     return run;
-  }, [clearActiveSessionStorage, clearSensitiveLoginInputs, persistDirtyQueue, session]);
+  }, [captureReceiptMeta, clearActiveSessionStorage, clearSensitiveLoginInputs, persistDirtyQueue, session]);
 
   const flushCheatQueue = useCallback(async (): Promise<void> => {
     if (!session?.session_token || !session.participant_id) return;
@@ -315,8 +368,10 @@ const CbtStudentExamPage: React.FC = () => {
             setCheatCount(res.cheat_count);
           }
           if (res.force_submitted && res.submit_result) {
+            captureReceiptMeta(session, res.submit_result, 'Dihentikan Otomatis (Batas Pelanggaran)');
             safeRemoveStorage(key);
             dirtyQueueRef.current.clear();
+            setDirtyCount(0);
             safeRemoveStorage(`${QUEUE_KEY_PREFIX}${session.participant_id}`);
             clearActiveSessionStorage();
             clearSensitiveLoginInputs();
@@ -341,7 +396,48 @@ const CbtStudentExamPage: React.FC = () => {
     } finally {
       isFlushingCheatsRef.current = false;
     }
-  }, [clearActiveSessionStorage, clearSensitiveLoginInputs, session]);
+  }, [captureReceiptMeta, clearActiveSessionStorage, clearSensitiveLoginInputs, session]);
+
+  const handleManualSync = useCallback(async () => {
+    if (!session?.session_token || !session.participant_id) return;
+    if (syncFeedbackTimerRef.current !== null) {
+      window.clearTimeout(syncFeedbackTimerRef.current);
+      syncFeedbackTimerRef.current = null;
+    }
+    if (!navigator.onLine) {
+      setIsOnline(false);
+      setSyncFeedback({
+        type: 'error',
+        message: 'Perangkat sedang offline. Jawaban tetap aman tersimpan lokal.',
+      });
+      syncFeedbackTimerRef.current = window.setTimeout(() => setSyncFeedback(null), 4000);
+      return;
+    }
+
+    setManualSyncing(true);
+    try {
+      const [ansOk] = await Promise.all([flushAnswerQueue(true), flushCheatQueue()]);
+      if (ansOk && dirtyQueueRef.current.size === 0) {
+        setSyncFeedback({
+          type: 'success',
+          message: 'Semua jawaban tersimpan di server',
+        });
+      } else {
+        setSyncFeedback({
+          type: 'error',
+          message: 'Gagal menyinkronkan ke server. Periksa koneksi lalu coba lagi.',
+        });
+      }
+    } catch {
+      setSyncFeedback({
+        type: 'error',
+        message: 'Gagal menghubungi server. Jawaban tetap aman tersimpan lokal.',
+      });
+    } finally {
+      setManualSyncing(false);
+      syncFeedbackTimerRef.current = window.setTimeout(() => setSyncFeedback(null), 3500);
+    }
+  }, [flushAnswerQueue, flushCheatQueue, session]);
 
   useEffect(() => {
     flushAnswerQueueRef.current = flushAnswerQueue;
@@ -422,7 +518,13 @@ const CbtStudentExamPage: React.FC = () => {
           remainingDirty
         );
         if (res.success) {
+          captureReceiptMeta(
+            session,
+            res,
+            res.already_submitted ? 'Sudah Terkumpul & Terverifikasi' : 'Terkumpul & Terverifikasi'
+          );
           dirtyQueueRef.current.clear();
+          setDirtyCount(0);
           safeRemoveStorage(`${QUEUE_KEY_PREFIX}${session.participant_id}`);
           safeRemoveStorage(`${CHEAT_QUEUE_PREFIX}${session.participant_id}`);
           clearActiveSessionStorage();
@@ -470,7 +572,7 @@ const CbtStudentExamPage: React.FC = () => {
         setBusy(false);
       }
     },
-    [canManualSubmit, clearActiveSessionStorage, clearSensitiveLoginInputs, flushCheatQueue, session]
+    [canManualSubmit, captureReceiptMeta, clearActiveSessionStorage, clearSensitiveLoginInputs, flushCheatQueue, session]
   );
 
   // Network online/offline listeners
@@ -595,7 +697,13 @@ const CbtStudentExamPage: React.FC = () => {
               finalSubmitResult = fallbackSubmit;
             }
           }
+          const resolvedSubmitResult: CbtSubmitExamResponse = finalSubmitResult ?? {
+            success: true,
+            message: 'Ujian dihentikan otomatis karena melewati batas pelanggaran.',
+          };
+          captureReceiptMeta(session, resolvedSubmitResult, 'Dihentikan Otomatis (Batas Pelanggaran)');
           dirtyQueueRef.current.clear();
+          setDirtyCount(0);
           safeRemoveStorage(`${QUEUE_KEY_PREFIX}${pid}`);
           clearActiveSessionStorage();
           clearSensitiveLoginInputs();
@@ -603,12 +711,7 @@ const CbtStudentExamPage: React.FC = () => {
           if (document.fullscreenElement && document.exitFullscreen) {
             void document.exitFullscreen().catch(() => undefined);
           }
-          setSubmittedResult(
-            finalSubmitResult ?? {
-              success: true,
-              message: 'Ujian dihentikan otomatis karena melewati batas pelanggaran.',
-            }
-          );
+          setSubmittedResult(resolvedSubmitResult);
           setSession(null);
         }
       } catch {
@@ -625,10 +728,17 @@ const CbtStudentExamPage: React.FC = () => {
     const isInternalExamControl = (el: Element | null): boolean => {
       if (!el) return false;
       const tag = (el.tagName ?? '').toUpperCase();
-      if (tag === 'SELECT' || tag === 'OPTION' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') {
+      if (
+        tag === 'SELECT' ||
+        tag === 'OPTION' ||
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'BUTTON' ||
+        tag === 'AUDIO'
+      ) {
         return true;
       }
-      return Boolean((el as HTMLElement).closest?.('[role="dialog"]'));
+      return Boolean((el as HTMLElement).closest?.('[role="dialog"], button, audio'));
     };
 
     const onInternalInteract = (ev: Event) => {
@@ -793,7 +903,7 @@ const CbtStudentExamPage: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [clearActiveSessionStorage, clearSensitiveLoginInputs, persistDirtyQueue, session]);
+  }, [captureReceiptMeta, clearActiveSessionStorage, clearSensitiveLoginInputs, persistDirtyQueue, session]);
 
   const handleStartExam = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -835,6 +945,10 @@ const CbtStudentExamPage: React.FC = () => {
       autoSubmitRetryCountRef.current = 0;
       autoSubmitNextRetryAtRef.current = 0;
       clearSensitiveLoginInputs();
+      setReceiptMeta(null);
+      setSyncFeedback(null);
+      setDirtyCount(dirtyQueueRef.current.size);
+      setSyncState(dirtyQueueRef.current.size > 0 ? 'pending' : 'idle');
       setAnswers(merged);
       deadlineMsRef.current = Date.now() + (res.remaining_seconds ?? 0) * 1000;
       setRemainingSec(res.remaining_seconds ?? 0);
@@ -871,17 +985,32 @@ const CbtStudentExamPage: React.FC = () => {
       is_doubt: next.is_doubt,
     });
     persistDirtyQueue(session.participant_id);
+    setDirtyCount(dirtyQueueRef.current.size);
     setSyncState('pending');
   };
 
   // SCREEN 1: SUBMITTED RESULT
   if (submittedResult) {
+    const resolvedReceipt: SubmittedReceiptMeta = receiptMeta ?? {
+      examTitle: submittedResult.result?.exam_title || 'Ujian CBT',
+      studentName: 'Peserta Ujian',
+      studentNis: null,
+      participantId: submittedResult.result?.participant_id || 'unknown',
+      submittedAt: submittedResult.result?.submitted_at || new Date().toISOString(),
+      answeredCount: answeredCountRef.current,
+      totalQuestions: totalQuestionsRef.current,
+      statusLabel: submittedResult.already_submitted
+        ? 'Sudah Terkumpul & Terverifikasi'
+        : 'Terkumpul & Terverifikasi',
+    };
     return (
       <CbtExamSubmittedScreen
         submittedResult={submittedResult}
+        receiptMeta={resolvedReceipt}
         onResetToLogin={() => {
           clearSensitiveLoginInputs();
           setSubmittedResult(null);
+          setReceiptMeta(null);
         }}
       />
     );
@@ -934,20 +1063,49 @@ const CbtStudentExamPage: React.FC = () => {
                 {maxCheat > 0 ? `${cheatCount}/${maxCheat}` : `${cheatCount}x`}
               </span>
             )}
-            <span
-              className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                isOnline
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-              }`}
-            >
-              {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              {syncState === 'syncing'
-                ? 'Menyimpan...'
-                : syncState === 'pending'
-                  ? 'Antre Lokal'
-                  : 'Tersimpan'}
-            </span>
+            {(() => {
+              const isSyncing = syncState === 'syncing' || manualSyncing;
+              const isPending = dirtyCount > 0;
+              return (
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={() => void handleManualSync()}
+                  title="Sinkronkan Sekarang & periksa koneksi server"
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer disabled:opacity-75 disabled:cursor-wait ${
+                    isSyncing
+                      ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800'
+                      : !isOnline
+                        ? 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800'
+                        : isPending
+                          ? 'bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200/80 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700'
+                          : 'bg-emerald-100 text-emerald-700 border-emerald-200 hover:bg-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                  }`}
+                >
+                  {isSyncing ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>Menyinkronkan...</span>
+                    </>
+                  ) : !isOnline ? (
+                    <>
+                      <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isPending ? `Sinkronkan (${dirtyCount})` : 'Offline'}</span>
+                    </>
+                  ) : isPending ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                      <span>Sinkronkan ({dirtyCount})</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Tersimpan</span>
+                    </>
+                  )}
+                </button>
+              );
+            })()}
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-mono font-bold text-xs sm:text-sm shadow-sm ${
                 remainingSec <= 300
@@ -1052,6 +1210,35 @@ const CbtStudentExamPage: React.FC = () => {
         </div>
       )}
 
+      {syncFeedback && (
+        <div className="max-w-6xl w-full mx-auto px-3 sm:px-5 pt-3">
+          <div
+            role="status"
+            className={`p-3 rounded-xl text-xs sm:text-sm font-medium border flex items-center justify-between gap-3 ${
+              syncFeedback.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'
+                : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2">
+              {syncFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              ) : (
+                <WifiOff className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              )}
+              {syncFeedback.message}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSyncFeedback(null)}
+              className="text-xs underline shrink-0 cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
       {cheatWarningBanner && (
         <div className="max-w-6xl w-full mx-auto px-3 sm:px-5 pt-3">
           <div
@@ -1098,11 +1285,11 @@ const CbtStudentExamPage: React.FC = () => {
           className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
             isOnline
               ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+              : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
           }`}
         >
           {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-          {syncState === 'syncing' ? 'Menyimpan...' : syncState === 'pending' ? 'Antre Lokal' : 'Tersimpan'}
+          {isOnline ? 'Online' : 'Offline'}
         </span>
       </div>
 
@@ -1148,7 +1335,7 @@ const CbtStudentExamPage: React.FC = () => {
               </div>
 
               <div className={`${fontScale === 'large' ? 'text-lg sm:text-xl' : 'text-base sm:text-[17px]'} leading-relaxed text-slate-900 dark:text-slate-100 whitespace-pre-line select-none`}>
-                {currentQ.question_text}
+                <CbtMathText text={currentQ.question_text} />
               </div>
 
               {currentQ.question_image_url && (
@@ -1166,6 +1353,18 @@ const CbtStudentExamPage: React.FC = () => {
                   </p>
                 </div>
               )}
+
+              {(() => {
+                const safeAudioUrl = sanitizeCbtAudioUrl(currentQ.audio_url);
+                if (!safeAudioUrl) return null;
+                return (
+                  <CbtAudioPlayer
+                    audioUrl={safeAudioUrl}
+                    maxPlays={currentQ.audio_max_plays ?? 2}
+                    storageKey={`cbt_audio_${session.participant_id}_${currentQ.question_id}`}
+                  />
+                );
+              })()}
 
               {/* Answer Input by Question Type */}
               {currentQ.question_type === 'PG' && (
@@ -1195,7 +1394,7 @@ const CbtStudentExamPage: React.FC = () => {
                           {visualLabel}
                         </span>
                         <span className="min-w-0 flex-1 break-words text-sm sm:text-base leading-relaxed pt-0.5 select-none space-y-2">
-                          <span>{opt.option_text}</span>
+                          <CbtMathText text={opt.option_text} />
                           {opt.option_image_url && (
                             <RetryableExamImage
                               src={opt.option_image_url}
@@ -1252,7 +1451,7 @@ const CbtStudentExamPage: React.FC = () => {
                           {checked ? '✓' : visualLabel}
                         </span>
                         <span className="min-w-0 flex-1 break-words text-sm sm:text-base leading-relaxed pt-0.5 select-none space-y-2">
-                          <span>{opt.option_text}</span>
+                          <CbtMathText text={opt.option_text} />
                           {opt.option_image_url && (
                             <RetryableExamImage
                               src={opt.option_image_url}
@@ -1289,7 +1488,7 @@ const CbtStudentExamPage: React.FC = () => {
                         <div className="min-w-0 flex items-start gap-2.5 text-sm sm:text-base">
                           <span className="font-bold text-brand-600 dark:text-brand-400 shrink-0">{opt.option_label}.</span>
                           <div className="min-w-0 space-y-1.5 break-words">
-                            <span>{opt.option_text}</span>
+                            <CbtMathText text={opt.option_text} />
                             {opt.option_image_url && (
                               <RetryableExamImage
                                 src={opt.option_image_url}
@@ -1352,7 +1551,7 @@ const CbtStudentExamPage: React.FC = () => {
                         <div className="min-w-0 flex items-start gap-2.5 text-sm sm:text-base">
                           <span className="font-bold text-brand-600 dark:text-brand-400 shrink-0">{opt.option_label}.</span>
                           <div className="min-w-0 space-y-1.5 break-words">
-                            <span>{opt.option_text}</span>
+                            <CbtMathText text={opt.option_text} />
                             {opt.option_image_url && (
                               <RetryableExamImage
                                 src={opt.option_image_url}

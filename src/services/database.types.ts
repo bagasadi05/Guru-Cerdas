@@ -992,6 +992,8 @@ export type Database = {
       }
       cbt_exam_questions: {
         Row: {
+          audio_max_plays: number
+          audio_url: string | null
           exam_id: string
           id: string
           order_number: number
@@ -1000,6 +1002,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          audio_max_plays?: number
+          audio_url?: string | null
           exam_id: string
           id?: string
           order_number: number
@@ -1007,6 +1011,8 @@ export type Database = {
           question_snapshot: NonNullable<Json>
         }
         Update: {
+          audio_max_plays?: number
+          audio_url?: string | null
           exam_id?: string
           id?: string
           order_number?: number
@@ -1286,6 +1292,8 @@ export type Database = {
       cbt_questions: {
         Row: {
           answer_key_json: Json | null
+          audio_max_plays: number
+          audio_url: string | null
           bank_id: string
           created_at: string
           deleted_at: string | null
@@ -1303,6 +1311,8 @@ export type Database = {
         ComputedFields: never
         Insert: {
           answer_key_json?: Json | null
+          audio_max_plays?: number
+          audio_url?: string | null
           bank_id: string
           created_at?: string
           deleted_at?: string | null
@@ -1319,6 +1329,8 @@ export type Database = {
         }
         Update: {
           answer_key_json?: Json | null
+          audio_max_plays?: number
+          audio_url?: string | null
           bank_id?: string
           created_at?: string
           deleted_at?: string | null
@@ -4363,6 +4375,14 @@ export type Database = {
       }
       cbt_teacher_grade_essay: {
         Args: { p_answer_id: string; p_score: number }
+        Returns: Json
+      }
+      cbt_teacher_reopen_participant: {
+        Args: { p_extra_minutes?: number; p_participant_id: string }
+        Returns: Json
+      }
+      cbt_teacher_rotate_exam_token: {
+        Args: { p_exam_id: string; p_new_token?: string | null }
         Returns: Json
       }
       cbt_teacher_sync_results_to_academic_records: {

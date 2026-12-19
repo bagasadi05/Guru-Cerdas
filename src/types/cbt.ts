@@ -41,6 +41,8 @@ export interface CbtQuestion {
   question_type: CbtQuestionType;
   question_text: string;
   question_image_url: string;
+  audio_url?: string | null;
+  audio_max_plays?: number | null;
   difficulty: CbtDifficulty;
   weight: number;
   answer_key_json: unknown;
@@ -95,6 +97,8 @@ export interface CbtSanitizedQuestion {
   question_type: CbtQuestionType;
   question_text: string;
   question_image_url: string;
+  audio_url?: string | null;
+  audio_max_plays?: number | null;
   weight: number;
   options: CbtSanitizedOption[];
   pair_choices?: string[];

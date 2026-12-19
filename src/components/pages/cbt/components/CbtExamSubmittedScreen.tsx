@@ -2,14 +2,29 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import type { CbtSubmitExamResponse } from '@/types/cbt';
+import { CbtExamReceiptCard } from './CbtExamReceiptCard';
+
+export interface SubmittedReceiptMeta {
+  examTitle: string;
+  subject?: string;
+  studentName: string;
+  studentNis?: string | null;
+  participantId: string;
+  submittedAt: string;
+  answeredCount: number;
+  totalQuestions: number;
+  statusLabel: string;
+}
 
 interface CbtExamSubmittedScreenProps {
   submittedResult: CbtSubmitExamResponse;
+  receiptMeta: SubmittedReceiptMeta;
   onResetToLogin: () => void;
 }
 
 export const CbtExamSubmittedScreen: React.FC<CbtExamSubmittedScreenProps> = ({
   submittedResult,
+  receiptMeta,
   onResetToLogin,
 }) => {
   const resultObj = submittedResult as CbtSubmitExamResponse & {
@@ -26,7 +41,7 @@ export const CbtExamSubmittedScreen: React.FC<CbtExamSubmittedScreenProps> = ({
 
   return (
     <div className="min-h-[100svh] bg-gradient-to-br from-brand-950 via-brand-900 to-emerald-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 text-center space-y-5">
+      <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 text-center space-y-5">
         <div className="w-16 h-16 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
           <CheckCircle2 className="w-9 h-9" />
         </div>
@@ -60,6 +75,19 @@ export const CbtExamSubmittedScreen: React.FC<CbtExamSubmittedScreenProps> = ({
             Jawaban Anda sudah tersimpan aman di server. Nilai akan diumumkan oleh guru.
           </p>
         )}
+        <div className="text-left">
+          <CbtExamReceiptCard
+            examTitle={receiptMeta.examTitle}
+            subject={receiptMeta.subject}
+            studentName={receiptMeta.studentName}
+            studentNis={receiptMeta.studentNis}
+            participantId={receiptMeta.participantId}
+            submittedAt={receiptMeta.submittedAt}
+            answeredCount={receiptMeta.answeredCount}
+            totalQuestions={receiptMeta.totalQuestions}
+            statusLabel={receiptMeta.statusLabel}
+          />
+        </div>
         <div className="space-y-2.5 pt-1">
           <button
             type="button"
