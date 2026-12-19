@@ -139,4 +139,187 @@ describe('rapotanGuideBuilder', () => {
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('&lt;img src=x');
   });
+
+  it('includes full academic breakdown, draft BINTANG labels, parent greeting, and social highlights', () => {
+    const [card] = buildRapotanGuideCards({
+      students: [
+        {
+          id: 's-full',
+          name: 'ZAHRA AMALIA',
+          gender: 'P',
+          nisn: '0111222333',
+          parent_name: 'Ibu Siti',
+          parent_phone: '081234567890',
+        },
+      ],
+      evaluations: [
+        {
+          student_id: 's-full',
+          month: '2026-12',
+          adab_score: 'A',
+          kedisiplinan_score: 'A',
+          kerapian_score: 'A',
+          adab_notes: 'Sangat sopan',
+          catatan_wali: 'Pertahankan semangat belajar',
+          is_published: false,
+        },
+      ],
+      observations: [
+        {
+          student_id: 's-full',
+          date: '2026-12-05',
+          aspect: 'Adab',
+          observation: 'Membantu teman yang kesulitan',
+          is_positive: true,
+        },
+      ],
+      attendance: [
+        { student_id: 's-full', status: 'Hadir' },
+        { student_id: 's-full', status: 'Hadir' },
+      ],
+      violations: [],
+      academicRecords: [
+        {
+          student_id: 's-full',
+          subject: 'Matematika',
+          score: 70,
+          assessment_name: 'PH 1',
+          created_at: '2026-09-01T08:00:00Z',
+        },
+        {
+          student_id: 's-full',
+          subject: 'Matematika',
+          score: 68,
+          assessment_name: 'SAS',
+          created_at: '2026-12-01T08:00:00Z',
+        },
+        {
+          student_id: 's-full',
+          subject: 'Bahasa Indonesia',
+          score: 90,
+          assessment_name: 'PH 1',
+          created_at: '2026-09-02T08:00:00Z',
+        },
+      ],
+      quizPoints: [
+        {
+          student_id: 's-full',
+          quiz_name: 'Diskusi Kelompok',
+          points: 5,
+        },
+      ],
+      achievements: [
+        {
+          student_id: 's-full',
+          title: 'Lomba Tahfidz',
+          rank: 'Juara 2',
+          level: 'Kecamatan',
+          date: '2026-11-20',
+        },
+      ],
+      extracurriculars: [
+        {
+          student_id: 's-full',
+          name: 'Pramuka',
+          grade: 'A',
+          score: 92,
+        },
+      ],
+      kkm: 75,
+    });
+
+    expect(card.academic.hasData).toBe(true);
+    // Canonical average across 3 records: round((70 + 68 + 90) / 3) = 76
+    expect(card.academic.overallAverage).toBe(76);
+    expect(card.academic.subjects.map((s) => s.subject)).toEqual(['Bahasa Indonesia', 'Matematika']);
+    expect(card.academic.belowKkmSubjects).toEqual([{ subject: 'Matematika', average: 69 }]);
+    expect(card.academic.topSubjects[0]).toEqual({ subject: 'Bahasa Indonesia', average: 90 });
+    expect(card.priority).toBe('pembiasaan');
+    expect(card.bintangLatest.isPublished).toBe(false);
+    expect(card.bintangLatest.catatanWali).toBe('Pertahankan semangat belajar');
+    expect(card.skripBicara).toContain("Assalamu'alaikum Ibu Siti.");
+    expect(card.skripBicara).not.toContain('Bapak/Ibu Ibu');
+    expect(card.skripBicara).toContain('masih draft');
+    expect(card.skripBicara).toContain('Matematika (69)');
+    expect(card.positiveObservations).toHaveLength(1);
+    expect(card.quizSummary).toEqual({ count: 1, totalPoints: 5 });
+
+    const wa = buildRapotanWhatsAppText(card, 'Kelas 3A', 'Ganjil 2026/2027', false);
+    expect(wa).toContain('Bahasa Indonesia: *90*');
+    expect(wa).toContain('Matematika: *69*');
+    expect(wa).toContain('(Draft)');
+    expect(wa).toContain('Lomba Tahfidz (Juara 2)');
+    expect(wa).toContain('Pramuka (A)');
+
+    const html = buildRapotanPrintHtml(
+      [card],
+      {
+        schoolName: 'MI Al Irsyad Kota Madiun',
+        className: 'Kelas 3A',
+        semesterLabel: 'Ganjil 2026/2027',
+        teacherName: 'Pak Bagas',
+      },
+      false
+    );
+    expect(html).toContain('NILAI AKADEMIK LENGKAP');
+    expect(html).toContain('PH 1: 70');
+    expect(html).toContain('SAS: 68');
+    expect(html).toContain('Perlu Penguatan');
+    expect(html).toContain('(Draft)');
+    expect(html).toContain('Lomba Tahfidz');
+    expect(html).toContain('Pertahankan semangat belajar');
+  });
+
+  it('escapes HTML inside academic subjects, assessment names, and notes', () => {
+    const [card] = buildRapotanGuideCards({
+      students: [{ id: 's-esc', name: 'Raka Pratama', gender: 'L' }],
+      evaluations: [
+        {
+          student_id: 's-esc',
+          month: '2026-12',
+          adab_score: 'A',
+          kedisiplinan_score: 'A',
+          kerapian_score: 'A',
+          catatan_wali: '<script>evil()</script>',
+          is_published: true,
+        },
+      ],
+      attendance: [],
+      violations: [],
+      academicRecords: [
+        {
+          student_id: 's-esc',
+          subject: '<b>IPA</b>',
+          score: 88,
+          assessment_name: '<svg onload=alert(1)>',
+        },
+      ],
+      observations: [
+        {
+          student_id: 's-esc',
+          date: '2026-12-01',
+          aspect: 'Adab',
+          observation: '<img src=x onerror=alert(2)>',
+          is_positive: true,
+        },
+      ],
+    });
+
+    const html = buildRapotanPrintHtml(
+      [card],
+      {
+        schoolName: 'MI Al Irsyad',
+        className: 'Kelas 3A',
+        semesterLabel: 'Ganjil',
+        teacherName: 'Guru',
+      },
+      false
+    );
+    expect(html).not.toContain('<b>IPA</b>');
+    expect(html).not.toContain('<svg onload=');
+    expect(html).not.toContain('<script>evil()');
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('&lt;b&gt;IPA&lt;/b&gt;');
+    expect(html).toContain('&lt;svg onload=alert(1)&gt;');
+  });
 });
