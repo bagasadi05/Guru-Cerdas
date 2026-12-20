@@ -40,8 +40,8 @@ interface SingleAnalysisViewProps {
   onConfirmRegenerate: () => void;
   onGenerateAnalysis: () => void;
   onExportReport: () => void;
-  onCopyParentSummary: () => Promise<boolean> | boolean;
-  onSendParentWhatsApp: () => void;
+  onCopyParentSummary: (options?: { showPoints?: boolean }) => Promise<boolean> | boolean;
+  onSendParentWhatsApp: (options?: { showPoints?: boolean }) => void;
 }
 
 export const SingleAnalysisView: React.FC<SingleAnalysisViewProps> = ({

@@ -20,8 +20,37 @@ export interface ParentMeetingAttendanceSummary {
   rate: number;
 }
 
+export type ParentMeetingViolationSeverity = 'ringan' | 'sedang' | 'berat';
+
+export interface ParentMeetingViolationRecord {
+  date: string;
+  description: string;
+  points: number;
+  severity: ParentMeetingViolationSeverity;
+  contextNotes: string;
+  followUpStatus: string;
+  followUpNotes: string;
+  recordedByName: string;
+}
+
+export interface ParentMeetingViolationTypeSummary {
+  label: string;
+  count: number;
+  totalPoints: number;
+}
+
+export interface ParentMeetingViolationSummary {
+  count: number;
+  totalPoints: number;
+  byType: ParentMeetingViolationTypeSummary[];
+  bySeverity: Record<ParentMeetingViolationSeverity, number>;
+  records: ParentMeetingViolationRecord[];
+}
+
 export interface ParentMeetingBriefing {
   displayName: string;
+  callName: string;
+  parentName: string;
   studentClass: string;
   studentAge: number | null;
   semesterLabel: string;
@@ -32,9 +61,12 @@ export interface ParentMeetingBriefing {
   attendance: ParentMeetingAttendanceSummary;
   violationCount: number;
   violationPoints: number;
+  violationSummary: ParentMeetingViolationSummary;
   topSubjects: SubjectAverage[];
   focusSubjects: SubjectAverage[];
   belowKkmCount: number;
+  achievements: Array<{ title: string; rank?: string | null }>;
+  extracurriculars: Array<{ name: string; grade?: string | null }>;
   talkingPoints: {
     apresiasi: string[];
     perluPerhatian: string[];
@@ -50,6 +82,33 @@ function isUpperElementary(className?: string, age?: number | null): boolean {
   return /\b([456]|IV|V|VI)\b/i.test(className);
 }
 
+function getCallName(displayName: string): string {
+  const parts = displayName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'Ananda';
+  if (parts[0].endsWith('.') && parts.length > 1) return parts[1];
+  const firstLower = parts[0].toLowerCase();
+  if (firstLower === 'muhammad' || firstLower === 'mohammad') {
+    return parts[1] || parts[0];
+  }
+  return parts[0];
+}
+
+function normalizeSeverity(raw?: string | null): ParentMeetingViolationSeverity {
+  const s = (raw || '').trim().toLowerCase();
+  if (s === 'berat') return 'berat';
+  if (s === 'sedang') return 'sedang';
+  return 'ringan';
+}
+
+function formatParentGreeting(parentName: string, displayName: string): string {
+  const cleaned = parentName.trim();
+  if (!cleaned) return `Bapak/Ibu Wali Murid dari Ananda *${displayName}*`;
+  const hasSalutation = /^(bapak|ibu|pak|bu|bp\.?|ayah|bunda)\b/i.test(cleaned);
+  return hasSalutation
+    ? `*${cleaned}* (Wali Murid dari Ananda *${displayName}*)`
+    : `Bapak/Ibu *${cleaned}* (Wali Murid dari Ananda *${displayName}*)`;
+}
+
 export function getAcademicPredicate(score: number, kkm: number, hasData: boolean): string {
   if (!hasData) return 'Belum Ada Nilai';
   if (score >= 85) return 'Sangat Baik';
@@ -63,9 +122,109 @@ function formatSubjectList(subjects: SubjectAverage[]): string {
 }
 
 /**
- * Builds deterministic, live-data-synced talking points and a shareable
- * WhatsApp/copy message for teacher–parent report-card pickup meetings.
- * Always reflects current semester records with zero drift.
+ * Formats the shareable WhatsApp/copy message for parent meetings, honoring the
+ * teacher's choice of whether to include raw violation point numbers.
+ */
+export function buildParentMeetingShareText(
+  briefing: Pick<
+    ParentMeetingBriefing,
+    | 'displayName'
+    | 'parentName'
+    | 'studentClass'
+    | 'semesterLabel'
+    | 'kkm'
+    | 'hasAcademicData'
+    | 'overallAverage'
+    | 'academicPredicate'
+    | 'topSubjects'
+    | 'belowKkmCount'
+    | 'focusSubjects'
+    | 'attendance'
+    | 'violationSummary'
+    | 'achievements'
+    | 'extracurriculars'
+    | 'talkingPoints'
+  >,
+  options: { showPoints?: boolean } = {}
+): string {
+  const showPoints = options.showPoints ?? true;
+  const parentGreeting = formatParentGreeting(briefing.parentName, briefing.displayName);
+
+  const lines: string[] = [
+    "Assalamu'alaikum Warahmatullahi Wabarakatuh,",
+    '',
+    `Kepada Yth. ${parentGreeting},`,
+    '',
+    `Berikut kami sampaikan ringkasan perkembangan Ananda *${briefing.displayName}* (Kelas ${briefing.studentClass}) untuk periode *${briefing.semesterLabel}*:`,
+    '',
+    '*Ringkasan Capaian:*',
+  ];
+
+  if (briefing.hasAcademicData) {
+    lines.push(
+      `• Rata-rata Nilai: *${briefing.overallAverage}* (${briefing.academicPredicate}, KKM ${briefing.kkm})`
+    );
+    if (briefing.topSubjects.length > 0) {
+      lines.push(`• Mapel Unggulan: ${formatSubjectList(briefing.topSubjects)}`);
+    }
+    if (briefing.belowKkmCount > 0) {
+      lines.push(`• Perlu Penguatan (< KKM): ${formatSubjectList(briefing.focusSubjects)}`);
+    }
+  } else {
+    lines.push('• Nilai Akademik: Masih dalam proses pengumpulan');
+  }
+
+  if (briefing.attendance.total > 0) {
+    lines.push(
+      `• Kehadiran: *${briefing.attendance.rate}%* (Hadir ${briefing.attendance.hadir}/${briefing.attendance.total} hari | S:${briefing.attendance.sakit}, I:${briefing.attendance.izin}, A:${briefing.attendance.alpha})`
+    );
+  }
+
+  if (briefing.violationSummary.count === 0) {
+    lines.push('• Kedisiplinan: Sangat baik (0 catatan pelanggaran)');
+  } else {
+    const pointSuffix = showPoints ? ` (${briefing.violationSummary.totalPoints} poin)` : '';
+    lines.push(`• Kedisiplinan: ${briefing.violationSummary.count} catatan pembinaan${pointSuffix}`);
+    const topTypes = briefing.violationSummary.byType
+      .slice(0, 4)
+      .map((t) => `${t.count}× ${t.label}`)
+      .join(', ');
+    if (topTypes) {
+      lines.push(`  Rincian terbanyak: ${topTypes}`);
+    }
+  }
+
+  if (briefing.achievements.length > 0) {
+    lines.push(`• Prestasi: ${briefing.achievements.slice(0, 2).map((a) => a.title).join(', ')}`);
+  }
+
+  if (briefing.extracurriculars.length > 0) {
+    lines.push(
+      `• Ekstrakurikuler: ${briefing.extracurriculars
+        .slice(0, 2)
+        .map((e) => `${e.name}${e.grade ? ` (${e.grade})` : ''}`)
+        .join(', ')}`
+    );
+  }
+
+  lines.push('', '*Saran Pendampingan di Rumah:*');
+  briefing.talkingPoints.saranRumah.slice(0, 3).forEach((tip, idx) => {
+    lines.push(`${idx + 1}. ${tip}`);
+  });
+
+  lines.push(
+    '',
+    'Terima kasih banyak atas kerja sama dan pendampingan Bapak/Ibu. Apabila ada hal yang ingin didiskusikan lebih lanjut, kami siap membantu.',
+    '',
+    "Wassalamu'alaikum Warahmatullahi Wabarakatuh."
+  );
+
+  return lines.join('\n');
+}
+
+/**
+ * Builds deterministic, live-data-synced talking points, full violation summary,
+ * and a shareable WhatsApp/copy message for teacher–parent report-card meetings.
  */
 export function buildParentMeetingBriefing({
   studentData,
@@ -77,6 +236,8 @@ export function buildParentMeetingBriefing({
 }: ParentMeetingBriefingInput): ParentMeetingBriefing {
   const displayName =
     childStats.formatStudentDisplayName(studentData.student.name) || studentData.student.name;
+  const callName = getCallName(displayName);
+  const parentName = studentData.student.parentName?.trim() || '';
   const studentClass = studentData.student.class || 'SD/MI';
   const studentAge =
     studentData.student.age ?? childStats.calculateStudentAge(studentData.student.birthDate) ?? null;
@@ -96,13 +257,58 @@ export function buildParentMeetingBriefing({
     hadir: attendanceRecords.filter((a) => a.status.trim().toLowerCase() === 'hadir').length,
     sakit: attendanceRecords.filter((a) => a.status.trim().toLowerCase() === 'sakit').length,
     izin: attendanceRecords.filter((a) => a.status.trim().toLowerCase() === 'izin').length,
-    alpha: attendanceRecords.filter((a) => a.status.trim().toLowerCase() === 'alpha').length,
+    alpha: attendanceRecords.filter((a) => {
+      const st = a.status.trim().toLowerCase();
+      return st === 'alpha' || st === 'alpa';
+    }).length,
     rate: attendanceRate,
   };
 
-  const violations = (studentData.violations || []).filter((v) => v && v.description);
-  const violationCount = violations.length;
-  const violationPoints = violations.reduce((sum, v) => sum + Math.max(0, v.points || 0), 0);
+  // Full structured violation summary (sorted newest first, grouped by description)
+  const violationRecords: ParentMeetingViolationRecord[] = (studentData.violations || [])
+    .filter((v) => v && v.description?.trim())
+    .map((v) => ({
+      date: v.date || '',
+      description: v.description.trim(),
+      points: Math.max(0, Number(v.points || 0)),
+      severity: normalizeSeverity(v.severity),
+      contextNotes: (v.context_notes || '').trim(),
+      followUpStatus: (v.follow_up_status || '').trim(),
+      followUpNotes: (v.follow_up_notes || '').trim(),
+      recordedByName: (v.recorded_by_name || '').trim(),
+    }))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  const violationCount = violationRecords.length;
+  const violationPoints = violationRecords.reduce((sum, v) => sum + v.points, 0);
+
+  const bySeverity: Record<ParentMeetingViolationSeverity, number> = {
+    ringan: 0,
+    sedang: 0,
+    berat: 0,
+  };
+  const typeMap = new Map<string, ParentMeetingViolationTypeSummary>();
+  for (const v of violationRecords) {
+    bySeverity[v.severity] += 1;
+    const key = v.description.toLowerCase();
+    const existing = typeMap.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.totalPoints += v.points;
+    } else {
+      typeMap.set(key, { label: v.description, count: 1, totalPoints: v.points });
+    }
+  }
+  const byType = Array.from(typeMap.values()).sort(
+    (a, b) => b.count - a.count || b.totalPoints - a.totalPoints || a.label.localeCompare(b.label, 'id')
+  );
+  const violationSummary: ParentMeetingViolationSummary = {
+    count: violationCount,
+    totalPoints: violationPoints,
+    byType,
+    bySeverity,
+    records: violationRecords,
+  };
 
   const quizPoints = (studentData.quizPoints || []).filter((q) => q && q.activity);
   const quizPointsTotal = quizPoints.reduce((sum, q) => sum + (q.points || 0), 0);
@@ -115,10 +321,11 @@ export function buildParentMeetingBriefing({
   const topSubjects = sortedSubjects.slice(0, 2);
   const belowKkmSubjects = [...subjectAverages]
     .filter((s) => s.average < kkm)
-    .sort((a, b) => a.average - b.average);
+    .sort((a, b) => a.average - b.average || a.subject.localeCompare(b.subject, 'id'));
   const belowKkmCount = belowKkmSubjects.length;
 
-  let focusSubjects: SubjectAverage[] = belowKkmSubjects.slice(0, 3);
+  // Keep ALL below-KKM subjects so the displayed count and subject list always match.
+  let focusSubjects: SubjectAverage[] = belowKkmSubjects;
   if (focusSubjects.length === 0 && sortedSubjects.length > 1) {
     const lowest = sortedSubjects[sortedSubjects.length - 1];
     if (lowest.average < 85 && !topSubjects.some((t) => t.subject === lowest.subject)) {
@@ -126,31 +333,40 @@ export function buildParentMeetingBriefing({
     }
   }
 
-  // 1. Apresiasi (Hal yang Membanggakan)
+  // 1. Hal yang Membanggakan (warm, honest — never celebrate a below-KKM overall average)
   const apresiasi: string[] = [];
   if (hasAcademicData) {
-    if (topSubjects.length > 0) {
+    if (overallAverage >= kkm) {
       apresiasi.push(
-        `Rata-rata nilai Ananda ${displayName} mencapai ${overallAverage} (${academicPredicate}) dari ${validAcademic.length} penilaian, dengan capaian tertinggi pada ${formatSubjectList(topSubjects)}.`
+        topSubjects.length > 0
+          ? `Rata-rata nilai Ananda ${callName} mencapai ${overallAverage} (${academicPredicate}) dari ${validAcademic.length} penilaian, dengan capaian tertinggi pada ${formatSubjectList(topSubjects)}.`
+          : `Rata-rata nilai Ananda ${callName} mencapai ${overallAverage} (${academicPredicate}) dari ${validAcademic.length} penilaian.`
+      );
+    } else if (topSubjects.length > 0) {
+      const topAllTuntas = topSubjects.every((s) => s.average >= kkm);
+      apresiasi.push(
+        topAllTuntas
+          ? `Ananda ${callName} sudah menunjukkan hasil tuntas yang baik pada ${formatSubjectList(topSubjects)} dari ${validAcademic.length} penilaian.`
+          : `Dari ${validAcademic.length} penilaian, capaian tertinggi Ananda ${callName} berada pada ${formatSubjectList(topSubjects)}.`
       );
     } else {
       apresiasi.push(
-        `Rata-rata nilai Ananda ${displayName} mencapai ${overallAverage} (${academicPredicate}) dari ${validAcademic.length} penilaian.`
+        `Ananda ${callName} tetap bersemangat mengikuti ${validAcademic.length} penilaian pada periode ${semesterLabel}.`
       );
     }
   } else {
     apresiasi.push(
-      `Ananda ${displayName} mengikuti kegiatan pembelajaran di kelas ${studentClass} dengan baik pada periode ${semesterLabel}.`
+      `Ananda ${callName} mengikuti kegiatan pembelajaran di kelas ${studentClass} dengan baik pada periode ${semesterLabel}.`
     );
   }
 
   if (attendance.total > 0 && attendance.rate >= 90 && violationCount === 0) {
     apresiasi.push(
-      `Kehadiran sangat tertib (${attendance.hadir}/${attendance.total} hari atau ${attendance.rate}%) dan tidak ada catatan pelanggaran tata tertib.`
+      `Kehadiran sangat tertib (${attendance.hadir}/${attendance.total} hari atau ${attendance.rate}%) tanpa catatan pelanggaran tata tertib.`
     );
   } else if (attendance.total > 0 && attendance.rate >= 90) {
     apresiasi.push(
-      `Tingkat kehadiran sangat baik, hadir ${attendance.hadir} dari ${attendance.total} hari (${attendance.rate}%).`
+      `Tingkat kehadiran sangat baik: hadir ${attendance.hadir} dari ${attendance.total} hari (${attendance.rate}%)${attendance.alpha === 0 ? ', tanpa alpa' : ''}.`
     );
   } else if (violationCount === 0) {
     apresiasi.push(
@@ -160,25 +376,25 @@ export function buildParentMeetingBriefing({
 
   if (achievements.length > 0) {
     apresiasi.push(
-      `Meraih prestasi yang membanggakan: ${achievements
+      `Meraih prestasi: ${achievements
         .slice(0, 2)
         .map((a) => `${a.title}${a.rank ? ` (${a.rank})` : ''}`)
         .join(', ')}.`
     );
   } else if (extracurriculars.length > 0) {
     apresiasi.push(
-      `Aktif mengembangkan minat dan bakat pada ekstrakurikuler ${extracurriculars
+      `Aktif di ekstrakurikuler ${extracurriculars
         .slice(0, 2)
         .map((e) => `${e.name}${e.grade ? ` (Predikat ${e.grade})` : ''}`)
         .join(', ')}.`
     );
   } else if (quizPoints.length > 0) {
     apresiasi.push(
-      `Aktif berpartisipasi dalam kegiatan kelas (${quizPoints.length} aktivitas keaktifan, ${quizPointsTotal} poin).`
+      `Aktif berpartisipasi di kelas (${quizPoints.length} aktivitas keaktifan, ${quizPointsTotal} poin).`
     );
   }
 
-  // 2. Perlu Perhatian (Hal yang Perlu Ditingkatkan)
+  // 2. Hal yang Perlu Didampingi (counts always match listed subjects; summarizes violation patterns)
   const perluPerhatian: string[] = [];
   if (belowKkmCount > 0) {
     perluPerhatian.push(
@@ -191,9 +407,17 @@ export function buildParentMeetingBriefing({
   }
 
   if (violationCount > 0) {
-    const recentDesc = violations[0]?.description ? ` (terbaru: ${violations[0].description})` : '';
+    const topPattern = byType
+      .slice(0, 2)
+      .map((t) => (byType.length === 1 && t.count === 1 ? t.label : `${t.count}× ${t.label}`))
+      .join(', ');
+    const patternDetail = topPattern
+      ? violationCount === 1
+        ? ` (terbaru: ${violationRecords[0].description})`
+        : ` — paling sering: ${topPattern}`
+      : '';
     perluPerhatian.push(
-      `Tercatat ${violationCount} catatan pembinaan kedisiplinan (${violationPoints} poin)${recentDesc} yang perlu kita komunikasikan secara lembut kepada Ananda.`
+      `Tercatat ${violationCount} catatan pembinaan kedisiplinan (${violationPoints} poin)${patternDetail} yang perlu kita komunikasikan dengan hangat.`
     );
   }
 
@@ -221,7 +445,7 @@ export function buildParentMeetingBriefing({
   if (perluPerhatian.length === 0) {
     perluPerhatian.push(
       hasAcademicData
-        ? `Tidak ada kendala akademik maupun kedisiplinan yang menonjol; seluruh nilai sudah melampaui KKM (${kkm}). Fokus selanjutnya adalah menjaga konsistensi dan tantangan belajar.`
+        ? `Tidak ada kendala akademik maupun kedisiplinan yang menonjol; seluruh nilai sudah melampaui KKM (${kkm}). Fokus selanjutnya adalah menjaga konsistensi.`
         : 'Belum ada kendala yang tercatat; tetap pantau kebiasaan belajar rutin di rumah.'
     );
   }
@@ -230,14 +454,14 @@ export function buildParentMeetingBriefing({
   const saranRumah: string[] = [];
   if (belowKkmCount > 0) {
     saranRumah.push(
-      `Dampingi Ananda mengulang materi ${focusSubjects
+      `Dampingi ${callName} mengulang materi ${focusSubjects
         .slice(0, 2)
         .map((s) => s.subject)
         .join(' dan ')} sekitar 20-30 menit setiap hari melalui contoh soal bertahap.`
     );
   } else if (focusSubjects.length > 0) {
     saranRumah.push(
-      `Berikan latihan ringan berkala pada ${focusSubjects[0].subject} serta ajak Ananda menjelaskan kembali materi yang baru dipelajari.`
+      `Berikan latihan ringan berkala pada ${focusSubjects[0].subject} serta ajak ${callName} menjelaskan kembali materi yang baru dipelajari.`
     );
   } else {
     saranRumah.push(
@@ -247,10 +471,25 @@ export function buildParentMeetingBriefing({
     );
   }
 
+  const joinedViolations = byType.map((t) => t.label.toLowerCase()).join(' ');
   if (violationCount > 0) {
-    saranRumah.push(
-      'Ajak Ananda berdiskusi dari hati ke hati mengenai kesepakatan aturan harian di rumah dan sekolah, lalu berikan penguatan positif saat Ananda bersikap tertib.'
-    );
+    if (joinedViolations.includes('terlambat')) {
+      saranRumah.push(
+        'Tata ulang jam tidur malam dan jadwal berangkat 15 menit lebih awal agar Ananda dapat hadir tepat waktu.'
+      );
+    } else if (
+      joinedViolations.includes('atribut') ||
+      joinedViolations.includes('seragam') ||
+      joinedViolations.includes('buku')
+    ) {
+      saranRumah.push(
+        'Biasakan mengecek kelengkapan atribut seragam dan buku pelajaran bersama Ananda setiap malam sebelum tidur.'
+      );
+    } else {
+      saranRumah.push(
+        'Ajak Ananda berdiskusi dari hati ke hati mengenai kesepakatan aturan di rumah dan sekolah, lalu beri penguatan positif saat bersikap tertib.'
+      );
+    }
   } else {
     saranRumah.push(
       'Berikan apresiasi secara spesifik atas usaha, kerapian, dan kedisiplinan Ananda agar motivasi belajarnya terus terjaga.'
@@ -263,74 +502,12 @@ export function buildParentMeetingBriefing({
       : 'Pastikan waktu tidur malam tercukupi serta biasakan Ananda menyiapkan buku dan perlengkapan sekolah sendiri sejak malam hari.'
   );
 
-  // Shareable WhatsApp / Copy Text
-  const parentGreeting = studentData.student.parentName?.trim()
-    ? `Bapak/Ibu *${studentData.student.parentName.trim()}* (Wali Murid dari Ananda *${displayName}*)`
-    : `Bapak/Ibu Wali Murid dari Ananda *${displayName}*`;
-
-  const lines: string[] = [
-    "Assalamu'alaikum Warahmatullahi Wabarakatuh,",
-    '',
-    `Kepada Yth. ${parentGreeting},`,
-    '',
-    `Berikut kami sampaikan ringkasan perkembangan Ananda *${displayName}* (Kelas ${studentClass}) untuk periode *${semesterLabel}*:`,
-    '',
-    '*Ringkasan Capaian:*',
-  ];
-
-  if (hasAcademicData) {
-    lines.push(`• Rata-rata Nilai: *${overallAverage}* (${academicPredicate}, KKM ${kkm})`);
-    if (topSubjects.length > 0) {
-      lines.push(`• Mapel Unggulan: ${formatSubjectList(topSubjects)}`);
-    }
-    if (belowKkmCount > 0) {
-      lines.push(`• Perlu Penguatan (< KKM): ${formatSubjectList(focusSubjects)}`);
-    }
-  } else {
-    lines.push('• Nilai Akademik: Masih dalam proses pengumpulan');
-  }
-
-  if (attendance.total > 0) {
-    lines.push(
-      `• Kehadiran: *${attendance.rate}%* (Hadir ${attendance.hadir}/${attendance.total} hari | S:${attendance.sakit}, I:${attendance.izin}, A:${attendance.alpha})`
-    );
-  }
-
-  lines.push(
-    violationCount === 0
-      ? '• Kedisiplinan: Sangat baik (0 catatan pelanggaran)'
-      : `• Kedisiplinan: ${violationCount} catatan pembinaan (${violationPoints} poin)`
-  );
-
-  if (achievements.length > 0) {
-    lines.push(`• Prestasi: ${achievements.slice(0, 2).map((a) => a.title).join(', ')}`);
-  }
-
-  if (extracurriculars.length > 0) {
-    lines.push(
-      `• Ekstrakurikuler: ${extracurriculars
-        .slice(0, 2)
-        .map((e) => `${e.name}${e.grade ? ` (${e.grade})` : ''}`)
-        .join(', ')}`
-    );
-  }
-
-  lines.push('', '*Saran Pendampingan di Rumah:*');
-  saranRumah.slice(0, 3).forEach((tip, idx) => {
-    lines.push(`${idx + 1}. ${tip}`);
-  });
-
-  lines.push(
-    '',
-    'Terima kasih banyak atas kerja sama dan pendampingan Bapak/Ibu. Apabila ada hal yang ingin didiskusikan lebih lanjut, kami siap membantu.',
-    '',
-    "Wassalamu'alaikum Warahmatullahi Wabarakatuh."
-  );
-
   const hasParentPhone = Boolean(studentData.student.parentPhone?.replace(/\D/g, '').length);
 
-  return {
+  const briefingBase = {
     displayName,
+    callName,
+    parentName,
     studentClass,
     studentAge,
     semesterLabel,
@@ -341,15 +518,22 @@ export function buildParentMeetingBriefing({
     attendance,
     violationCount,
     violationPoints,
+    violationSummary,
     topSubjects,
     focusSubjects,
     belowKkmCount,
+    achievements,
+    extracurriculars,
     talkingPoints: {
       apresiasi: apresiasi.slice(0, 3),
       perluPerhatian: perluPerhatian.slice(0, 3),
       saranRumah: saranRumah.slice(0, 3),
     },
-    shareableText: lines.join('\n'),
     hasParentPhone,
+  };
+
+  return {
+    ...briefingBase,
+    shareableText: buildParentMeetingShareText(briefingBase, { showPoints: true }),
   };
 }

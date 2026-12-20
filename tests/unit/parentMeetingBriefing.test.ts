@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { buildParentMeetingBriefing } from '../../src/components/pages/student-detail/child-development/utils/parentMeetingBriefing';
+import {
+    buildParentMeetingBriefing,
+    buildParentMeetingShareText,
+} from '../../src/components/pages/student-detail/child-development/utils/parentMeetingBriefing';
 import { computeSubjectAverages, averageScore, attendanceRate } from '../../src/services/childDevelopmentStats';
 import type { ChildDevelopmentData } from '../../src/services/childDevelopmentAnalysis';
 
@@ -134,5 +137,102 @@ describe('buildParentMeetingBriefing', () => {
         expect(briefing.academicPredicate).toBe('Belum Ada Nilai');
         expect(briefing.studentAge).toBeNull();
         expect(briefing.shareableText).toContain('Masih dalam proses pengumpulan');
+    });
+
+    it('lists all below-KKM subjects honestly, summarizes violation patterns, and honors showPoints toggle', () => {
+        const studentData: ChildDevelopmentData = {
+            student: {
+                id: 'stu-4',
+                name: 'KINANTHI ASSHAKINA IMTIHANI',
+                class: 'Kelas 3A',
+                parentName: 'Ibu Rina',
+                parentPhone: '081234567890',
+            },
+            academicRecords: [
+                { subject: 'Bahasa Jawa', score: 56 },
+                { subject: 'Matematika', score: 64 },
+                { subject: 'Informatika', score: 66 },
+                { subject: 'Bahasa Arab', score: 70 },
+                { subject: 'Bahasa Indonesia', score: 78 },
+                { subject: 'IPAS', score: 78 },
+            ],
+            attendanceRecords: [
+                ...Array.from({ length: 109 }, (_, i) => ({
+                    status: 'Hadir',
+                    date: `2026-08-${String((i % 28) + 1).padStart(2, '0')}`,
+                })),
+                { status: 'Sakit', date: '2026-10-01' },
+                { status: 'Sakit', date: '2026-10-02' },
+                { status: 'Sakit', date: '2026-10-03' },
+            ],
+            violations: [
+                {
+                    description: 'Tidak memakai ikat pinggang',
+                    points: 3,
+                    date: '2026-11-10',
+                    severity: 'ringan',
+                    context_notes: 'Lupa memakai dari rumah',
+                    follow_up_status: 'resolved',
+                    follow_up_notes: 'Sudah diingatkan',
+                    recorded_by_name: 'Pak Bagas',
+                },
+                {
+                    description: 'Tidak memakai ikat pinggang',
+                    points: 3,
+                    date: '2026-11-15',
+                    severity: 'ringan',
+                },
+                {
+                    description: 'Bermain saat KBM',
+                    points: 5,
+                    date: '2026-11-20',
+                    severity: 'sedang',
+                },
+            ],
+            quizPoints: [],
+            kkm: 75,
+            semesterLabel: '2026/2027 - Semester Ganjil',
+        };
+
+        const subjectAverages = computeSubjectAverages(studentData.academicRecords);
+        const briefing = buildParentMeetingBriefing({
+            studentData,
+            subjectAverages,
+            overallAverage: averageScore(studentData.academicRecords),
+            attendanceRate: attendanceRate(studentData.attendanceRecords),
+            kkm: 75,
+        });
+
+        // All 4 below-KKM subjects must appear so count and list match
+        expect(briefing.belowKkmCount).toBe(4);
+        expect(briefing.focusSubjects).toHaveLength(4);
+        expect(briefing.talkingPoints.perluPerhatian[0]).toContain('4 mata pelajaran di bawah KKM');
+        expect(briefing.talkingPoints.perluPerhatian[0]).toContain('Bahasa Arab (70)');
+
+        // Below-KKM overall average should not be framed as a pride point
+        expect(briefing.talkingPoints.apresiasi[0]).not.toContain('mencapai 69');
+        expect(briefing.talkingPoints.apresiasi[0]).toContain('Bahasa Indonesia (78)');
+
+        // Structured violation summary
+        expect(briefing.violationSummary.count).toBe(3);
+        expect(briefing.violationSummary.totalPoints).toBe(11);
+        expect(briefing.violationSummary.bySeverity).toEqual({ ringan: 2, sedang: 1, berat: 0 });
+        expect(briefing.violationSummary.byType[0]).toEqual({
+            label: 'Tidak memakai ikat pinggang',
+            count: 2,
+            totalPoints: 6,
+        });
+        expect(briefing.violationSummary.records[0].date).toBe('2026-11-20');
+        expect(briefing.violationSummary.records[2].contextNotes).toBe('Lupa memakai dari rumah');
+        expect(briefing.violationSummary.records[2].recordedByName).toBe('Pak Bagas');
+
+        // WhatsApp message greeting & showPoints toggle
+        expect(briefing.shareableText).not.toContain('Bapak/Ibu *Ibu Rina*');
+        expect(briefing.shareableText).toContain('2× Tidak memakai ikat pinggang');
+        expect(briefing.shareableText).toContain('11 poin');
+
+        const withoutPoints = buildParentMeetingShareText(briefing, { showPoints: false });
+        expect(withoutPoints).not.toContain('11 poin');
+        expect(withoutPoints).toContain('3 catatan pembinaan');
     });
 });

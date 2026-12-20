@@ -274,16 +274,21 @@ export const BintangRapotanGuideModal: React.FC<BintangRapotanGuideModalProps> =
     return 'bg-emerald-500';
   };
 
-  const filterButtons: Array<{ key: FilterKey; label: string }> = [
+  const primaryFilters: Array<{ key: FilterKey; label: string }> = [
     { key: 'all', label: `Semua (${cards.length})` },
-    { key: 'khusus', label: `Obrolan Khusus (${counts.khusus})` },
-    { key: 'pembiasaan', label: `Pembiasaan (${counts.pembiasaan})` },
-    { key: 'apresiasi', label: `Apresiasi (${counts.apresiasi})` },
-    { key: 'below_kkm', label: `Perlu Nilai < KKM (${counts.belowKkm})` },
+    { key: 'khusus', label: `Khusus (${counts.khusus})` },
+    { key: 'below_kkm', label: `< KKM (${counts.belowKkm})` },
+    { key: 'pending', label: `Belum (${cards.length - counts.picked})` },
+  ];
+
+  const extraFilters: Array<{ key: FilterKey; label: string }> = [
+    { key: 'pembiasaan', label: `Pendampingan Pembiasaan (${counts.pembiasaan})` },
+    { key: 'apresiasi', label: `Apresiasi & Teladan (${counts.apresiasi})` },
     { key: 'has_violation', label: `Ada Pelanggaran (${counts.hasViolation})` },
     { key: 'no_violation', label: `0 Pelanggaran (${counts.noViolation})` },
-    { key: 'pending', label: `Belum Diambil (${cards.length - counts.picked})` },
   ];
+
+  const isExtraFilterActive = extraFilters.some((f) => f.key === activeFilter);
 
   const handlePrev = () => {
     if (activeIndex > 0) setSelectedId(filteredCards[activeIndex - 1].id);
@@ -417,6 +422,7 @@ export const BintangRapotanGuideModal: React.FC<BintangRapotanGuideModalProps> =
         ) : isParentMode ? (
           activeCard ? (
             <RapotanStudentDetail
+              key={activeCard.id}
               card={activeCard}
               classNameTitle={classNameTitle}
               semesterLabel={semesterLabel}
@@ -459,21 +465,43 @@ export const BintangRapotanGuideModal: React.FC<BintangRapotanGuideModalProps> =
                 />
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {filterButtons.map((btn) => (
-                  <button
-                    key={btn.key}
-                    type="button"
-                    onClick={() => setActiveFilter(btn.key)}
-                    className={`px-2 py-1 text-[11px] rounded-lg border transition-colors cursor-pointer ${
-                      activeFilter === btn.key
-                        ? 'bg-emerald-600 text-white border-emerald-600 font-medium'
-                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {btn.label}
-                  </button>
-                ))}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {primaryFilters.map((btn) => (
+                    <button
+                      key={btn.key}
+                      type="button"
+                      onClick={() => setActiveFilter(btn.key)}
+                      className={`px-2 py-1 text-[11px] rounded-lg border transition-colors cursor-pointer ${
+                        activeFilter === btn.key
+                          ? 'bg-emerald-600 text-white border-emerald-600 font-medium'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  aria-label="Filter tambahan siswa"
+                  value={isExtraFilterActive ? activeFilter : ''}
+                  onChange={(e) => {
+                    const next = e.target.value as FilterKey | '';
+                    setActiveFilter(next || 'all');
+                  }}
+                  className={`w-full rounded-lg border px-2.5 py-1.5 text-[11px] bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                    isExtraFilterActive
+                      ? 'border-emerald-500 text-emerald-700 dark:text-emerald-300 font-medium'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <option value="">Filter lain (opsional)...</option>
+                  {extraFilters.map((f) => (
+                    <option key={f.key} value={f.key}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="space-y-1.5 max-h-[56vh] overflow-y-auto pr-1">
@@ -560,6 +588,7 @@ export const BintangRapotanGuideModal: React.FC<BintangRapotanGuideModalProps> =
 
               {activeCard && (
                 <RapotanStudentDetail
+                  key={activeCard.id}
                   card={activeCard}
                   classNameTitle={classNameTitle}
                   semesterLabel={semesterLabel}

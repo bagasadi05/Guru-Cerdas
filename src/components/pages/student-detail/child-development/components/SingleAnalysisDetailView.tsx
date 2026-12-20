@@ -50,8 +50,8 @@ interface SingleAnalysisDetailViewProps {
   actionableRecommendations: ActionableRecommendationItem[];
   onExportReport: () => void;
   onGenerateAnalysis: () => void;
-  onCopyParentSummary: () => Promise<boolean> | boolean;
-  onSendParentWhatsApp: () => void;
+  onCopyParentSummary: (options?: { showPoints?: boolean }) => Promise<boolean> | boolean;
+  onSendParentWhatsApp: (options?: { showPoints?: boolean }) => void;
 }
 
 const getStatusColor = (colorClass: string) => {

@@ -291,6 +291,12 @@ export const StudentDetailTabPanels: React.FC<StudentDetailTabPanelsProps> = ({
                                     description: v.description,
                                     points: v.points,
                                     date: v.date,
+                                    severity: v.severity ?? null,
+                                    context_notes: v.context_notes ?? null,
+                                    follow_up_status: v.follow_up_status ?? null,
+                                    follow_up_notes: v.follow_up_notes ?? null,
+                                    type: v.type ?? null,
+                                    recorded_by_name: v.recorded_by_name ?? null,
                                 })),
                                 quizPoints: filteredQuizPoints.map((q) => ({
                                     activity: q.quiz_name || q.subject || 'Keaktifan',

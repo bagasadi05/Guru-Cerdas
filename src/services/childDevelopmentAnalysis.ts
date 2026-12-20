@@ -51,6 +51,12 @@ export interface ChildDevelopmentData {
     description: string;
     points: number;
     date: string;
+    severity?: string | null;
+    context_notes?: string | null;
+    follow_up_status?: string | null;
+    follow_up_notes?: string | null;
+    type?: string | null;
+    recorded_by_name?: string | null;
   }>;
   quizPoints: Array<{
     activity: string;

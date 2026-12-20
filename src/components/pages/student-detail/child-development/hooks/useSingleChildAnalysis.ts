@@ -11,7 +11,10 @@ import {
 import { stripMarkdown, sanitizeAnalysisData } from '../../../../../utils/textSanitizer';
 import { createWhatsAppLink } from '../../../../../utils/whatsappUtils';
 import { exportSingleChildDevelopmentPDF } from '../utils/childDevelopmentPdfExport';
-import { buildParentMeetingBriefing } from '../utils/parentMeetingBriefing';
+import {
+  buildParentMeetingBriefing,
+  buildParentMeetingShareText,
+} from '../utils/parentMeetingBriefing';
 import * as childStats from '../../../../../services/childDevelopmentStats';
 import type { SemesterRow, AcademicYearRow } from '../../../../../types';
 import type { SemesterWithYear } from '../../../../../contexts/SemesterContext';
@@ -439,27 +442,41 @@ export const useSingleChildAnalysis = ({
     return recs;
   }, [analysis, parentBriefing]);
 
-  const handleCopyParentSummary = useCallback(async (): Promise<boolean> => {
-    try {
-      await navigator.clipboard.writeText(parentBriefing.shareableText);
-      toast.success('Ringkasan perkembangan untuk wali murid berhasil disalin.');
-      return true;
-    } catch (err) {
-      console.error('Failed to copy parent summary:', err);
-      toast.error('Gagal menyalin ringkasan. Silakan coba lagi.');
-      return false;
-    }
-  }, [parentBriefing.shareableText, toast]);
+  const handleCopyParentSummary = useCallback(
+    async (options?: { showPoints?: boolean }): Promise<boolean> => {
+      try {
+        const text =
+          options?.showPoints === false
+            ? buildParentMeetingShareText(parentBriefing, { showPoints: false })
+            : parentBriefing.shareableText;
+        await navigator.clipboard.writeText(text);
+        toast.success('Ringkasan perkembangan untuk wali murid berhasil disalin.');
+        return true;
+      } catch (err) {
+        console.error('Failed to copy parent summary:', err);
+        toast.error('Gagal menyalin ringkasan. Silakan coba lagi.');
+        return false;
+      }
+    },
+    [parentBriefing, toast]
+  );
 
-  const handleSendParentWhatsApp = useCallback(() => {
-    const phone = studentData.student.parentPhone?.trim();
-    if (!phone) {
-      toast.error('Nomor WhatsApp orang tua belum diisi di profil siswa.');
-      return;
-    }
-    const url = createWhatsAppLink(phone, parentBriefing.shareableText);
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }, [studentData.student.parentPhone, parentBriefing.shareableText, toast]);
+  const handleSendParentWhatsApp = useCallback(
+    (options?: { showPoints?: boolean }) => {
+      const phone = studentData.student.parentPhone?.trim();
+      if (!phone) {
+        toast.error('Nomor WhatsApp orang tua belum diisi di profil siswa.');
+        return;
+      }
+      const text =
+        options?.showPoints === false
+          ? buildParentMeetingShareText(parentBriefing, { showPoints: false })
+          : parentBriefing.shareableText;
+      const url = createWhatsAppLink(phone, text);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    },
+    [studentData.student.parentPhone, parentBriefing, toast]
+  );
 
   const doGenerateAnalysis = async () => {
     setShowRegenerateConfirm(false);
