@@ -11,6 +11,7 @@
 import type { StudentMissingGrades } from '../../../../services/academicAnalyticsService';
 import { addPdfHeader, ensureLogosLoaded } from '../../../../utils/pdfHeaderUtils';
 import { getAutoTable } from '../../../../utils/dynamicImports';
+import { formatExportDate } from '../../../../utils/exportFormatUtils';
 
 export interface GradeCompletionPdfParams {
     schoolName: string;
@@ -29,8 +30,9 @@ export interface GradeCompletionPdfParams {
 
 const sanitizeFileNameSegment = (value: string): string =>
     value
-        .replace(/[/\\?%*:|"<>]/g, '_')
-        .replace(/\s+/g, '_')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_|_$/g, '')
         .slice(0, 40) || 'Semua_Kelas';
 
 export async function exportGradeCompletionSummaryPDF(params: GradeCompletionPdfParams): Promise<void> {
@@ -54,14 +56,23 @@ export async function exportGradeCompletionSummaryPDF(params: GradeCompletionPdf
 
     const doc = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const margin = 14;
+    const contentWidth = pageWidthRight(doc) - margin * 2;
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const ensureSpace = (needed: number) => {
+        if (y + needed > pageHeight - 16) {
+            doc.addPage();
+            y = 18;
+        }
+    };
 
     let y = addPdfHeader(doc, { schoolName, orientation: 'portrait' }) + 4;
 
     doc.setFontSize(12);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(23, 23, 23);
-    doc.text('RANGKUMAN SISWA BELUM DINILAI ASH / PH', margin, y);
-    y += 6;
+    const titleLines = doc.splitTextToSize('RANGKUMAN SISWA BELUM DINILAI ASH / PH', contentWidth);
+    doc.text(titleLines, margin, y);
+    y += titleLines.length * 5.5 + 1;
 
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
@@ -78,8 +89,10 @@ export async function exportGradeCompletionSummaryPDF(params: GradeCompletionPdf
         ],
     ];
     metaRows.forEach(([label, value]) => {
-        doc.text(`${label}: ${value}`, margin, y);
-        y += 5;
+        const lines = doc.splitTextToSize(`${label}: ${value}`, contentWidth);
+        ensureSpace(lines.length * 4.5 + 1);
+        doc.text(lines, margin, y);
+        y += lines.length * 4.5 + 0.5;
     });
 
     y += 2;
@@ -91,7 +104,9 @@ export async function exportGradeCompletionSummaryPDF(params: GradeCompletionPdf
         doc.setFontSize(10);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(21, 94, 117);
-        doc.text('Tidak ada siswa dengan penilaian tertunda pada cakupan ini.', margin, y);
+        const emptyLines = doc.splitTextToSize('Tidak ada siswa dengan penilaian tertunda pada cakupan ini.', contentWidth);
+        ensureSpace(emptyLines.length * 5 + 4);
+        doc.text(emptyLines, margin, y);
         doc.save(buildFileName(classLabel));
         return;
     }
@@ -99,6 +114,7 @@ export async function exportGradeCompletionSummaryPDF(params: GradeCompletionPdf
     doc.setFontSize(10);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(23, 23, 23);
+    ensureSpace(10);
     doc.text(`Daftar siswa (${missingStudents.length} siswa)`, margin, y);
     y += 4;
 
@@ -143,11 +159,12 @@ export async function exportGradeCompletionSummaryPDF(params: GradeCompletionPdf
     doc.setFontSize(8);
     doc.setFont('helvetica', 'italic');
     doc.setTextColor(100, 116, 139);
-    doc.text(
+    const noteLines = doc.splitTextToSize(
         'Dokumen dihasilkan otomatis oleh Portal Guru. Gunakan tombol "Input Nilai" untuk melengkapi penilaian.',
-        margin,
-        y,
+        contentWidth,
     );
+    ensureSpace(noteLines.length * 4.5 + 4);
+    doc.text(noteLines, margin, y);
 
     const totalPages = doc.getNumberOfPages();
     for (let page = 1; page <= totalPages; page += 1) {
@@ -170,6 +187,6 @@ function pageWidthRight(doc: { internal: { pageSize: { getWidth(): number } } })
 }
 
 function buildFileName(classLabel: string): string {
-    const date = new Date().toISOString().slice(0, 10);
+    const date = formatExportDate();
     return `Rangkuman_Belum_PH_ASH_${sanitizeFileNameSegment(classLabel)}_${date}.pdf`;
 }

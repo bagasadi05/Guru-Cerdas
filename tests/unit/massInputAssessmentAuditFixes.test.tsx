@@ -2,6 +2,8 @@
  * Regression tests for the Input Penilaian audit (docs/audit-input-penilaian-2026-10-04.md).
  * Each scenario reproduced a defect before the fix; here it asserts the fixed behaviour.
  */
+import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMassInputViewModel } from '../../src/components/pages/mass-input/hooks/useMassInputViewModel';
@@ -13,6 +15,17 @@ import {
 import { executeAttitudeMutation } from '../../src/components/pages/mass-input/hooks/mutations/useAttitudeMutation';
 import { getSubjectGradeContextKey, readSubjectGradeDraft, writeSubjectGradeDraft } from '../../src/utils/subjectGradeDraftStorage';
 import { QUEUED_GRADES_EVENT, syncQueuedGrades } from '../../src/services/queuedGradeSync';
+
+const createQueryWrapper = () => {
+    const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    return ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+};
+
+const renderViewModel = () => renderHook(() => useMassInputViewModel(), { wrapper: createQueryWrapper() });
 
 const fixture = vi.hoisted(() => ({
     data: {} as any,
@@ -95,7 +108,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe('draft recovery (finding 2)', () => {
     it('keeps a restored draft instead of replacing it with older server values', () => {
         writeSubjectGradeDraft('teacher-1', { selectedClass: 'class-1', subjectGradeInfo: info, scores: { s1: '90' }, baseline: { s1: '70' } });
-        const { result, rerender } = renderHook(() => useMassInputViewModel());
+        const { result, rerender } = renderViewModel();
         expect(result.current.scores.s1).toBe('90');
         expect(result.current.restoredDraft?.count).toBe(1);
 
@@ -111,7 +124,7 @@ describe('draft recovery (finding 2)', () => {
     it('does not show another account\'s draft', () => {
         writeSubjectGradeDraft('teacher-1', { selectedClass: 'class-1', subjectGradeInfo: info, scores: { s1: '90' } });
         fixture.userId = 'teacher-2';
-        const { result } = renderHook(() => useMassInputViewModel());
+        const { result } = renderViewModel();
         expect(result.current.step).toBe(1);
         expect(result.current.scores).toEqual({});
     });
@@ -119,7 +132,7 @@ describe('draft recovery (finding 2)', () => {
     it('discarding the draft brings back the server values', () => {
         writeSubjectGradeDraft('teacher-1', { selectedClass: 'class-1', subjectGradeInfo: info, scores: { s1: '90' }, baseline: { s1: '70' } });
         fixture.data = { ...fixture.data, existingGrades: [grade('s1', 70)] };
-        const { result } = renderHook(() => useMassInputViewModel());
+        const { result } = renderViewModel();
         act(() => result.current.discardRestoredDraft());
         expect(result.current.scores.s1).toBe('70');
         expect(result.current.isScoresDirty).toBe(false);
@@ -131,7 +144,7 @@ describe('draft recovery (finding 2)', () => {
 describe('context switches (finding 3)', () => {
     const openWithTypedScore = () => {
         writeSubjectGradeDraft('teacher-1', { selectedClass: 'class-1', subjectGradeInfo: info, scores: { s1: '95' } });
-        return renderHook(() => useMassInputViewModel());
+        return renderViewModel();
     };
 
     it.each([
@@ -166,7 +179,7 @@ describe('locked semester (finding 1, client side)', () => {
     it('blocks saving grades into a locked semester', () => {
         fixture.semesters = [{ id: 'sem-old', is_locked: true, start_date: '2026-01-01', end_date: '2026-06-30' }];
         writeSubjectGradeDraft('teacher-1', { selectedClass: 'class-1', subjectGradeInfo: info, scores: { s1: '95' } });
-        const { result } = renderHook(() => useMassInputViewModel());
+        const { result } = renderViewModel();
         expect(result.current.isSubmitDisabled).toBe(true);
         expect(result.current.submitButtonTooltip).toContain('dikunci');
     });
@@ -250,7 +263,7 @@ describe('school dates (finding 7)', () => {
     it('defaults every date field to the WIB day at 06:30 WIB', () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date('2026-10-04T06:30:00+07:00'));
-        const { result } = renderHook(() => useMassInputViewModel());
+        const { result } = renderViewModel();
         expect(result.current.quizInfo.date).toBe('2026-10-04');
         expect(result.current.attitudeDate).toBe('2026-10-04');
         expect(result.current.violationDate).toBe('2026-10-04');
@@ -271,13 +284,13 @@ describe('offline grade saves', () => {
             queued: { at: '2026-10-04T08:00:00Z', scores, label: 'PH1 Matematika (7A)' },
         });
 
-    it('queues the save on the device when there is no connection', () => {
+    it('queues the save on the device when there is no connection', async () => {
         fixture.online = false;
         writeSubjectGradeDraft('teacher-1', { selectedClass: 'class-1', subjectGradeInfo: info, scores: { s1: '88' }, baseline: { s1: '70' } });
-        const { result } = renderHook(() => useMassInputViewModel());
+        const { result } = renderViewModel();
         expect(result.current.isSubmitDisabled).toBe(false);
 
-        act(() => result.current.onHandleSubmit());
+        await act(async () => { await result.current.onHandleSubmit(); });
 
         const draft = readSubjectGradeDraft('teacher-1', contextKey)!;
         expect(draft.queued?.scores).toEqual({ s1: '88' });

@@ -57,7 +57,12 @@ export const modulAjarAiService = {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) return;
 
-      const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/modul-ajar-ai-worker`;
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      if (!supabaseUrl) {
+        console.warn('[AI Worker] VITE_SUPABASE_URL tidak dikonfigurasi; lewati trigger worker.');
+        return;
+      }
+      const url = `${String(supabaseUrl).replace(/\/$/, '')}/functions/v1/modul-ajar-ai-worker`;
       
       // Trigger worker. Error TIDAK ditelan sepenuhnya: kalau gagal (network/
       // CORS/403), log agar bisa didiagnosis. Fallback tetap polling job.

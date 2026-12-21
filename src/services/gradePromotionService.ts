@@ -136,6 +136,34 @@ export function clearLocalDraft(toAcademicYearId?: string | null): void {
     }
 }
 
+const PAGE_SIZE = 1000;
+
+async function fetchAllPages<T>(
+    buildQuery: (
+        from: number,
+        to: number
+    ) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>
+): Promise<T[]> {
+    const results: T[] = [];
+    let from = 0;
+
+    while (true) {
+        const to = from + PAGE_SIZE - 1;
+        const { data, error } = await buildQuery(from, to);
+        if (error) {
+            throw new Error(error.message || 'Gagal memuat data dari server.');
+        }
+        const page = data || [];
+        results.push(...page);
+        if (page.length < PAGE_SIZE) {
+            break;
+        }
+        from += PAGE_SIZE;
+    }
+
+    return results;
+}
+
 /**
  * Loads all classes, active students, Grade 3 deliberation metrics (avg score & violation points),
  * and any saved draft or applied promotion batch.
@@ -144,27 +172,32 @@ export async function fetchGradePromotionWorkspace(
     semesterId?: string | null,
     toAcademicYearId?: string | null
 ): Promise<GradePromotionWorkspaceData> {
-    const [classesRes, studentsRes] = await Promise.all([
-        supabase
-            .from('classes')
-            .select('id, name, grade_level, wali_kelas_id, user_id')
-            .is('deleted_at', null)
-            .eq('is_archived', false)
-            .order('name'),
-        supabase
-            .from('students')
-            .select('id, name, nis, nisn, gender, class_id, user_id, status')
-            .is('deleted_at', null)
-            .eq('status', 'active')
-            .not('class_id', 'is', null)
-            .order('name'),
+    const [classesData, studentsData] = await Promise.all([
+        fetchAllPages<PromotionClassItem>((from, to) =>
+            supabase
+                .from('classes')
+                .select('id, name, grade_level, wali_kelas_id, user_id')
+                .is('deleted_at', null)
+                .eq('is_archived', false)
+                .order('name', { ascending: true })
+                .order('id', { ascending: true })
+                .range(from, to)
+        ),
+        fetchAllPages<PromotionStudentRow>((from, to) =>
+            supabase
+                .from('students')
+                .select('id, name, nis, nisn, gender, class_id, user_id, status')
+                .is('deleted_at', null)
+                .eq('status', 'active')
+                .not('class_id', 'is', null)
+                .order('name', { ascending: true })
+                .order('id', { ascending: true })
+                .range(from, to)
+        ),
     ]);
 
-    if (classesRes.error) throw new Error(classesRes.error.message);
-    if (studentsRes.error) throw new Error(studentsRes.error.message);
-
-    const classes = (classesRes.data || []) as PromotionClassItem[];
-    const students = (studentsRes.data || []).filter(s => Boolean(s.class_id)) as PromotionStudentRow[];
+    const classes = classesData;
+    const students = studentsData.filter(s => Boolean(s.class_id));
 
     const autoMap = buildAutoClassPromotionMap(classes);
     const classById = new Map(classes.map(c => [c.id, c]));
@@ -177,26 +210,36 @@ export async function fetchGradePromotionWorkspace(
     const violationMap = new Map<string, number>();
 
     if (grade3StudentIds.length > 0) {
-        let academicQuery = supabase
-            .from('academic_records')
-            .select('student_id, score')
-            .in('student_id', grade3StudentIds)
-            .is('deleted_at', null);
+        const [academicRows, violationRows] = await Promise.all([
+            fetchAllPages<{ student_id: string; score: number | null }>((from, to) => {
+                let query = supabase
+                    .from('academic_records')
+                    .select('student_id, score')
+                    .in('student_id', grade3StudentIds)
+                    .is('deleted_at', null);
 
-        let violationQuery = supabase
-            .from('violations')
-            .select('student_id, points')
-            .in('student_id', grade3StudentIds)
-            .is('deleted_at', null);
+                if (semesterId) {
+                    query = query.eq('semester_id', semesterId);
+                }
 
-        if (semesterId) {
-            academicQuery = academicQuery.eq('semester_id', semesterId);
-            violationQuery = violationQuery.eq('semester_id', semesterId);
-        }
+                return query.order('id', { ascending: true }).range(from, to);
+            }),
+            fetchAllPages<{ student_id: string; points: number | null }>((from, to) => {
+                let query = supabase
+                    .from('violations')
+                    .select('student_id, points')
+                    .in('student_id', grade3StudentIds)
+                    .is('deleted_at', null);
 
-        const [academicRes, violationRes] = await Promise.all([academicQuery, violationQuery]);
+                if (semesterId) {
+                    query = query.eq('semester_id', semesterId);
+                }
 
-        (academicRes.data || []).forEach(row => {
+                return query.order('id', { ascending: true }).range(from, to);
+            }),
+        ]);
+
+        academicRows.forEach(row => {
             if (typeof row.score === 'number') {
                 const current = scoreMap.get(row.student_id) || { sum: 0, count: 0 };
                 current.sum += row.score;
@@ -205,7 +248,7 @@ export async function fetchGradePromotionWorkspace(
             }
         });
 
-        (violationRes.data || []).forEach(row => {
+        violationRows.forEach(row => {
             if (typeof row.points === 'number') {
                 violationMap.set(row.student_id, (violationMap.get(row.student_id) || 0) + row.points);
             }
@@ -238,37 +281,37 @@ export async function fetchGradePromotionWorkspace(
     let appliedBatch: PromotionBatchRecord | null = null;
 
     if (toAcademicYearId) {
-        try {
-            const { data: batchRows, error: batchError } = await supabase
-                .from('grade_promotion_batches')
-                .select('*')
-                .eq('to_academic_year_id', toAcademicYearId)
-                .in('status', ['draft', 'applied'])
-                .order('updated_at', { ascending: false })
-                .limit(5);
+        const { data: batchRows, error: batchError } = await supabase
+            .from('grade_promotion_batches')
+            .select('*')
+            .eq('to_academic_year_id', toAcademicYearId)
+            .in('status', ['draft', 'applied'])
+            .order('updated_at', { ascending: false })
+            .limit(5);
 
-            if (!batchError && Array.isArray(batchRows)) {
-                const applied = batchRows.find((b) => b.status === 'applied');
-                if (applied) {
-                    appliedBatch = applied as unknown as PromotionBatchRecord;
-                }
-                const dbDraft = batchRows.find((b) => b.status === 'draft');
-                if (dbDraft && dbDraft.draft_allocations) {
-                    const draftPayload =
-                        typeof dbDraft.draft_allocations === 'object' &&
-                        !Array.isArray(dbDraft.draft_allocations)
-                            ? (dbDraft.draft_allocations as unknown as Partial<PromotionDraftState>)
-                            : {};
-                    activeDraft = {
-                        ...DEFAULT_PROMOTION_DRAFT,
-                        ...draftPayload,
-                        copyTeacherAssignments: dbDraft.copy_teacher_assignments ?? true,
-                        updatedAt: dbDraft.updated_at,
-                    };
-                }
+        if (batchError) {
+            throw new Error(batchError.message || 'Gagal memuat status batch kenaikan kelas.');
+        }
+
+        if (Array.isArray(batchRows)) {
+            const applied = batchRows.find((b) => b.status === 'applied');
+            if (applied) {
+                appliedBatch = applied as unknown as PromotionBatchRecord;
             }
-        } catch {
-            // Fallback to local draft silently
+            const dbDraft = batchRows.find((b) => b.status === 'draft');
+            if (dbDraft && dbDraft.draft_allocations) {
+                const draftPayload =
+                    typeof dbDraft.draft_allocations === 'object' &&
+                    !Array.isArray(dbDraft.draft_allocations)
+                        ? (dbDraft.draft_allocations as unknown as Partial<PromotionDraftState>)
+                        : {};
+                activeDraft = {
+                    ...DEFAULT_PROMOTION_DRAFT,
+                    ...draftPayload,
+                    copyTeacherAssignments: dbDraft.copy_teacher_assignments ?? true,
+                    updatedAt: dbDraft.updated_at,
+                };
+            }
         }
     }
 
@@ -294,21 +337,18 @@ export async function saveDeliberationDraft(params: {
 }): Promise<void> {
     saveLocalDraft(params.draft, params.toAcademicYearId);
 
-    try {
-        const { error } = await supabase.rpc('save_grade_promotion_draft', {
-            p_from_academic_year_id: (params.fromAcademicYearId || null) as unknown as string,
-            p_to_academic_year_id: (params.toAcademicYearId || null) as unknown as string,
-            p_from_semester_id: (params.fromSemesterId || null) as unknown as string,
-            p_to_semester_id: (params.toSemesterId || null) as unknown as string,
-            p_draft_allocations: params.draft as unknown as Json,
-            p_copy_teacher_assignments: params.draft.copyTeacherAssignments,
-        });
+    const { error } = await supabase.rpc('save_grade_promotion_draft', {
+        p_from_academic_year_id: (params.fromAcademicYearId || null) as unknown as string,
+        p_to_academic_year_id: (params.toAcademicYearId || null) as unknown as string,
+        p_from_semester_id: (params.fromSemesterId || null) as unknown as string,
+        p_to_semester_id: (params.toSemesterId || null) as unknown as string,
+        p_draft_allocations: params.draft as unknown as Json,
+        p_copy_teacher_assignments: params.draft.copyTeacherAssignments,
+    });
 
-        if (error) {
-            logger.warn('Database draft save warning (saved locally)', 'GradePromotionService', error);
-        }
-    } catch (err) {
-        logger.warn('Fallback to local draft storage', 'GradePromotionService', err);
+    if (error) {
+        logger.warn('Database draft save failed (saved locally)', 'GradePromotionService', error);
+        throw new Error(error.message || 'Gagal menyimpan draf kenaikan kelas ke server.');
     }
 }
 
@@ -417,9 +457,9 @@ export function buildPlannedStudentMoves(
             }
 
             const effectiveTargetClassId =
-                studentOverride ||
-                draft.classTargetOverrides[fromClass.id] ||
-                rule?.toClassId ||
+                studentOverride ??
+                draft.classTargetOverrides[fromClass.id] ??
+                rule?.toClassId ??
                 null;
 
             if (effectiveTargetClassId) {
@@ -529,6 +569,16 @@ export async function checkPromotionRollbackImpact(
         academicPromise,
         attendancePromise,
     ]);
+
+    if (newerRes.error) {
+        throw new Error(newerRes.error.message || 'Gagal memeriksa status batch kenaikan kelas terbaru.');
+    }
+    if (academicRes.error) {
+        throw new Error(academicRes.error.message || 'Gagal memeriksa jumlah nilai pada semester tujuan.');
+    }
+    if (attendanceRes.error) {
+        throw new Error(attendanceRes.error.message || 'Gagal memeriksa jumlah absensi pada semester tujuan.');
+    }
 
     return {
         hasNewerAppliedBatch: (newerRes.count ?? 0) > 0,

@@ -24,6 +24,8 @@ import type {
     PortalViolation,
 } from './types';
 
+import { formatPortalDate, parsePortalDate } from './portalSelectors';
+
 interface PortalMoreTabProps {
     activeSection: PortalMoreSection;
     onSectionChange: (section: PortalMoreSection) => void;
@@ -66,51 +68,38 @@ const sectionTone: Record<PortalMoreSection, string> = {
     pengaturan: 'from-slate-700 to-slate-950',
 };
 
-const dateFormatter = new Intl.DateTimeFormat('id-ID', {
+const SHORT_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-});
+    timeZone: 'Asia/Jakarta',
+};
 
-const longDateFormatter = new Intl.DateTimeFormat('id-ID', {
+const LONG_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-});
-
-const getTodayLabel = () => new Intl.DateTimeFormat('id-ID', { weekday: 'long' }).format(new Date());
-
-const toDate = (value: string | null | undefined): Date | null => {
-    if (!value) return null;
-    const trimmed = value.trim();
-    const date = trimmed.includes('T') ? new Date(trimmed) : new Date(`${trimmed}T00:00:00`);
-    return Number.isNaN(date.getTime()) ? null : date;
+    timeZone: 'Asia/Jakarta',
 };
 
-const formatSafeDate = (
-    value: string | null | undefined,
-    formatter: Intl.DateTimeFormat = dateFormatter,
-    fallback = '-'
-): string => {
-    const parsed = toDate(value);
-    return parsed ? formatter.format(parsed) : fallback;
+const getTodayLabel = () => new Intl.DateTimeFormat('id-ID', { weekday: 'long', timeZone: 'Asia/Jakarta' }).format(new Date());
+
+const getJakartaTodayStart = (): Date => {
+    const todayStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+    return new Date(`${todayStr}T00:00:00+07:00`);
 };
 
 const isOverdueTask = (task: PortalTask): boolean => {
-    const dueDate = toDate(task.due_date);
+    const dueDate = parsePortalDate(task.due_date);
     if (!dueDate || task.status === 'done') return false;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return dueDate.getTime() < today.getTime();
+    return dueDate.getTime() < getJakartaTodayStart().getTime();
 };
 
 const getDaysUntilDue = (task: PortalTask): number | null => {
-    const dueDate = toDate(task.due_date);
+    const dueDate = parsePortalDate(task.due_date);
     if (!dueDate) return null;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return Math.ceil((dueDate.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+    return Math.ceil((dueDate.getTime() - getJakartaTodayStart().getTime()) / (24 * 60 * 60 * 1000));
 };
 
 const getTaskStatusLabel = (task: PortalTask): string => {
@@ -167,7 +156,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
     const upcomingTask = useMemo(() => (
         [...activeTasks]
             .filter((task) => task.due_date)
-            .sort((left, right) => (toDate(left.due_date)?.getTime() ?? 0) - (toDate(right.due_date)?.getTime() ?? 0))[0]
+            .sort((left, right) => (parsePortalDate(left.due_date)?.getTime() ?? 0) - (parsePortalDate(right.due_date)?.getTime() ?? 0))[0]
     ), [activeTasks]);
 
     const filteredTasks = useMemo(() => {
@@ -179,14 +168,14 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                     ? overdueTasks
                     : tasks;
 
-        return [...source].sort((left, right) => (toDate(left.due_date)?.getTime() ?? Number.MAX_SAFE_INTEGER) - (toDate(right.due_date)?.getTime() ?? Number.MAX_SAFE_INTEGER));
+        return [...source].sort((left, right) => (parsePortalDate(left.due_date)?.getTime() ?? Number.MAX_SAFE_INTEGER) - (parsePortalDate(right.due_date)?.getTime() ?? Number.MAX_SAFE_INTEGER));
     }, [activeTasks, doneTasks, overdueTasks, taskView, tasks]);
 
     const schedulesByDay = useMemo(() => weekdays.map((day) => ({
         day,
         items: schedules
             .filter((schedule) => schedule.day === day)
-            .sort((left, right) => left.start_time.localeCompare(right.start_time)),
+            .sort((left, right) => (left.start_time || '').localeCompare(right.start_time || '')),
     })), [schedules]);
 
     const selectedDaySchedules = useMemo(
@@ -198,7 +187,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
         [violations]
     );
     const latestViolation = useMemo(
-        () => [...violations].sort((left, right) => (toDate(right.date)?.getTime() ?? 0) - (toDate(left.date)?.getTime() ?? 0))[0],
+        () => [...violations].sort((left, right) => (parsePortalDate(right.date)?.getTime() ?? 0) - (parsePortalDate(left.date)?.getTime() ?? 0))[0],
         [violations]
     );
     const violationGroups = useMemo(() => {
@@ -238,7 +227,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                             </p>
                         </div>
                         <button type="button"
-                            className="inline-flex min-h-[44px] items-center justify-center rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 min-h-[44px] px-4 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 font-semibold text-white shadow-sm shadow-emerald-500/20 transition hover:from-emerald-600 hover:to-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-500/20 transition hover:from-emerald-600 hover:to-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
                             onClick={onDownloadPdf}
                         >
                             <DownloadIcon className="mr-2 h-4 w-4" />
@@ -306,7 +295,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Prioritas Wali</p>
                             <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
                                 {upcomingTask
-                                    ? `Tugas terdekat: ${upcomingTask.title}${upcomingTask.due_date ? `, batas ${longDateFormatter.format(toDate(upcomingTask.due_date)!)}.` : '.'}`
+                                    ? `Tugas terdekat: ${upcomingTask.title}${upcomingTask.due_date ? `, batas ${formatPortalDate(upcomingTask.due_date, LONG_DATE_OPTIONS)}.` : '.'}`
                                     : 'Belum ada tugas aktif dengan tenggat yang perlu diprioritaskan.'}
                             </p>
                         </div>
@@ -323,6 +312,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                     <button
                                         key={filter.value}
                                         type="button"
+                                        aria-pressed={taskView === filter.value}
                                         onClick={() => setTaskView(filter.value)}
                                         className={`rounded-full min-h-[44px] px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 font-semibold transition ${taskView === filter.value
                                             ? 'bg-slate-950 text-white dark:bg-white dark:text-slate-950'
@@ -355,7 +345,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                                 <div className="shrink-0 rounded-2xl bg-white px-3 py-2 text-sm shadow-sm dark:bg-slate-900">
                                                     <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
                                                         <ClockIcon className="h-4 w-4 text-amber-500" />
-                                                        {formatSafeDate(task.due_date, dateFormatter)}
+                                                        {formatPortalDate(task.due_date, SHORT_DATE_OPTIONS)}
                                                     </div>
                                                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                                                         {daysUntilDue === null ? 'Tanpa deadline' : daysUntilDue < 0 ? `${Math.abs(daysUntilDue)} hari lewat` : daysUntilDue === 0 ? 'Hari ini' : `${daysUntilDue} hari lagi`}
@@ -417,7 +407,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                                         {PhScheduleEngine.formatDateHeading(ash.date)}
                                                     </span>
                                                     {rel && (
-                                                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
                                                             isToday
                                                                 ? 'bg-teal-600 text-white'
                                                                 : 'bg-teal-100 text-teal-800 dark:bg-teal-900/60 dark:text-teal-200'
@@ -458,8 +448,9 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                     <button
                                         key={day}
                                         type="button"
+                                        aria-pressed={selectedDay === day}
                                         onClick={() => setSelectedDay(day)}
-                                        className={`rounded-2xl px-3 py-2 text-sm font-semibold transition ${selectedDay === day
+                                        className={`min-h-[44px] rounded-2xl px-3 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${selectedDay === day
                                             ? 'bg-emerald-600 text-white shadow-sm'
                                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                                             }`}
@@ -496,7 +487,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                         <div className="min-w-0 flex-1">
                                             <p className="font-semibold text-slate-900 dark:text-white">{schedule.subject}</p>
                                             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                                                {schedule.start_time.substring(0, 5)} - {schedule.end_time.substring(0, 5)}
+                                                {(schedule.start_time || '').substring(0, 5) || '-'} - {(schedule.end_time || '').substring(0, 5) || '-'}
                                             </p>
                                         </div>
                                     </div>
@@ -527,7 +518,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                             <div className="mt-4 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/70">
                                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Catatan Terbaru</p>
                                 <p className="mt-2 font-semibold text-slate-900 dark:text-white">{latestViolation.type}</p>
-                                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{formatSafeDate(latestViolation.date, dateFormatter)} - {latestViolation.description || 'Tidak ada deskripsi tambahan.'}</p>
+                                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{formatPortalDate(latestViolation.date, SHORT_DATE_OPTIONS)} - {latestViolation.description || 'Tidak ada deskripsi tambahan.'}</p>
                             </div>
                         )}
                     </div>
@@ -571,7 +562,7 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                 <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Dokumen Sekolah</h3>
                                 <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Sekolah: {schoolInfo.school_name}</p>
                             </div>
-                            <button type="button" className="rounded-2xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600" onClick={onDownloadPdf}>
+                            <button type="button" className="min-h-[44px] rounded-2xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60" onClick={onDownloadPdf}>
                                 <DownloadIcon className="mr-2 inline-block h-4 w-4" />
                                 PDF
                             </button>
@@ -585,8 +576,9 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                 <button
                                     key={report.id}
                                     type="button"
+                                    aria-pressed={selectedReport?.id === report.id}
                                     onClick={() => setSelectedReportId(report.id)}
-                                    className={`w-full rounded-3xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${selectedReport?.id === report.id
+                                    className={`w-full rounded-3xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${selectedReport?.id === report.id
                                         ? 'border-amber-300 bg-amber-50 dark:border-amber-400/30 dark:bg-amber-400/10'
                                         : 'border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/70'
                                         }`}
@@ -598,8 +590,8 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                         <div className="min-w-0 flex-1">
                                             <p className="font-semibold text-slate-900 dark:text-white">{report.title}</p>
                                             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{report.type}</p>
-                                            <p className="mt-2 text-xs font-medium uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
-                                                {formatSafeDate(report.date || report.created_at, dateFormatter)}
+                                            <p className="mt-2 text-xs font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                                                {formatPortalDate(report.date || report.created_at, SHORT_DATE_OPTIONS)}
                                             </p>
                                         </div>
                                     </div>

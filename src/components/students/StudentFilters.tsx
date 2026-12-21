@@ -96,7 +96,7 @@ export const StudentFilters: React.FC<StudentFiltersProps> = ({
             onChange={(e) =>
               onGenderFilterChange(e.target.value as 'all' | 'Laki-laki' | 'Perempuan')
             }
-            className="h-10 sm:h-11 !text-xs sm:!text-sm font-medium rounded-xl border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-slate-800/60 text-slate-800 dark:text-white hover:border-slate-300 dark:hover:border-white/20 !px-2.5 sm:!px-3 shadow-2xs cursor-pointer sm:active:scale-[0.98] transition-colors sm:transition-all motion-reduce:transform-none motion-reduce:transition-none w-full"
+            className="min-h-[44px] !text-xs sm:!text-sm font-medium rounded-xl border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-slate-800/60 text-slate-800 dark:text-white hover:border-slate-300 dark:hover:border-white/20 !px-2.5 sm:!px-3 shadow-2xs cursor-pointer sm:active:scale-[0.98] transition-colors sm:transition-all motion-reduce:transform-none motion-reduce:transition-none w-full"
           >
             <option value="all">Semua Gender</option>
             <option value="Laki-laki">Laki-laki</option>
@@ -113,7 +113,7 @@ export const StudentFilters: React.FC<StudentFiltersProps> = ({
             onChange={(e) =>
               onAccessCodeFilterChange(e.target.value as 'all' | 'has_code' | 'no_code')
             }
-            className="h-10 sm:h-11 !text-xs sm:!text-sm font-medium rounded-xl border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-slate-800/60 text-slate-800 dark:text-white hover:border-slate-300 dark:hover:border-white/20 !px-2.5 sm:!px-3 shadow-2xs cursor-pointer sm:active:scale-[0.98] transition-colors sm:transition-all motion-reduce:transform-none motion-reduce:transition-none w-full"
+            className="min-h-[44px] !text-xs sm:!text-sm font-medium rounded-xl border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-slate-800/60 text-slate-800 dark:text-white hover:border-slate-300 dark:hover:border-white/20 !px-2.5 sm:!px-3 shadow-2xs cursor-pointer sm:active:scale-[0.98] transition-colors sm:transition-all motion-reduce:transform-none motion-reduce:transition-none w-full"
           >
             <option value="all">Semua Kode</option>
             <option value="has_code">Sudah ada</option>

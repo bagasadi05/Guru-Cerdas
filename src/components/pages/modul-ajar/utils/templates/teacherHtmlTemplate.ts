@@ -1,5 +1,7 @@
 import type { FormState } from '../../types';
 import {
+  escapeHtml,
+  sanitizeImageDataUrl,
   sanitize,
   listToHtml,
   listToNumberedHtml,
@@ -13,6 +15,7 @@ import {
 } from './templateFormatters';
 
 export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: number, logoBase64: string): string => {
+  const safeLogo = sanitizeImageDataUrl(logoBase64);
   return `
     <div style="font-family: 'Times New Roman', Times, serif; line-height: 1.5; color: #000000; max-width: 800px; margin: 0 auto; padding: 20px; background-color: #ffffff;">
 
@@ -21,14 +24,14 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
         <div style="padding-top: 10px;">
           <h1 style="font-size: 16pt; margin: 0; font-weight: bold; font-family: 'Times New Roman';">PERANGKAT PEMBELAJARAN</h1>
           <h1 style="font-size: 16pt; margin: 5px 0 0 0; font-weight: bold; font-family: 'Times New Roman';">KURIKULUM MERDEKA</h1>
-          <h2 style="font-size: 14pt; margin: 15px 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">${formState.documentType} ${formState.mataPelajaran}</h2>
-          <h2 style="font-size: 12pt; margin: 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">KELAS ${formState.kelas} ${formState.jenjang}</h2>
+          <h2 style="font-size: 14pt; margin: 15px 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">${escapeHtml(formState.documentType)} ${escapeHtml(formState.mataPelajaran)}</h2>
+          <h2 style="font-size: 12pt; margin: 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">KELAS ${escapeHtml(formState.kelas)} ${escapeHtml(formState.jenjang)}</h2>
         </div>
         
         <!-- School Logo -->
         <div style="margin: 25px auto; text-align: center;">
-          ${logoBase64 ? `
-            <img src="${logoBase64}" alt="Logo Sekolah" style="width: 110px; height: 110px; object-fit: contain;" />
+          ${safeLogo ? `
+            <img src="${escapeHtml(safeLogo)}" alt="Logo Sekolah" style="width: 110px; height: 110px; object-fit: contain;" />
           ` : `
             <div style="width: 110px; height: 110px; border: 4px double #000000; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0 auto; padding: 5px; box-sizing: border-box;">
               <div style="font-size: 11pt; font-weight: bold; color: #000000; text-align: center; font-family: 'Times New Roman'; line-height: 1.3;">
@@ -42,21 +45,21 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
         <div style="margin: 20px 0; font-size: 12pt; font-family: 'Times New Roman';">
           <p style="margin-bottom: 15px; font-weight: bold;">Disusun Oleh :</p>
           <table style="margin: 0 auto; text-align: left; font-size: 11pt; font-family: 'Times New Roman'; border: none;">
-            <tr style="border: none;"><td style="width: 36%; padding: 4px 10px; border: none;">Nama Guru</td><td style="width: 64%; padding: 4px; border: none;">: <strong>${formState.guru || 'Guru Mata Pelajaran'}</strong></td></tr>
+            <tr style="border: none;"><td style="width: 36%; padding: 4px 10px; border: none;">Nama Guru</td><td style="width: 64%; padding: 4px; border: none;">: <strong>${escapeHtml(formState.guru || 'Guru Mata Pelajaran')}</strong></td></tr>
             <tr style="border: none;"><td style="width: 36%; padding: 4px 10px; border: none;">NIP/NIM</td><td style="width: 64%; padding: 4px; border: none;">: .......................................</td></tr>
           </table>
         </div>
 
         <div style="margin-top: 30px; padding-bottom: 10px; font-family: 'Times New Roman';">
-          <h2 style="font-size: 14pt; margin: 5px 0; font-weight: bold; text-transform: uppercase;">${formState.satuanPendidikan}</h2>
-          <h3 style="font-size: 12pt; margin: 5px 0; font-weight: bold;">TAHUN AJARAN ${formState.tahunAjaran}</h3>
+          <h2 style="font-size: 14pt; margin: 5px 0; font-weight: bold; text-transform: uppercase;">${escapeHtml(formState.satuanPendidikan)}</h2>
+          <h3 style="font-size: 12pt; margin: 5px 0; font-weight: bold;">TAHUN AJARAN ${escapeHtml(formState.tahunAjaran)}</h3>
         </div>
       </div>
 
       <!-- CONTENT HEADER -->
       <div style="text-align: center; margin-bottom: 20px; padding-top: 5px;">
-        <h1 style="font-size: 14pt; margin: 0; font-weight: bold; font-family: 'Times New Roman'; text-transform: uppercase;">${formState.documentType.toUpperCase()} KURIKULUM MERDEKA</h1>
-        <h2 style="font-size: 12pt; margin: 5px 0 0 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">${formState.mataPelajaran} - KELAS ${formState.kelas} SEMESTER ${formState.semester}</h2>
+        <h1 style="font-size: 14pt; margin: 0; font-weight: bold; font-family: 'Times New Roman'; text-transform: uppercase;">${escapeHtml(String(formState.documentType || '').toUpperCase())} KURIKULUM MERDEKA</h1>
+        <h2 style="font-size: 12pt; margin: 5px 0 0 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">${escapeHtml(formState.mataPelajaran)} - KELAS ${escapeHtml(formState.kelas)} SEMESTER ${escapeHtml(formState.semester)}</h2>
       </div>
 
       <!-- 1. INFORMASI UMUM -->
@@ -70,13 +73,13 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
         </div>
         <div style="padding: 10px;">
           <table style="width: 100%; border-collapse: collapse; border: none; font-size: 10.5pt; font-family: 'Times New Roman';">
-            <tr style="border: none;"><td style="width: 32%; padding: 3px 0; border: none;">Nama Penyusun</td><td style="width: 3%; padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;"><strong>${formState.guru || 'Guru Mata Pelajaran'}</strong></td></tr>
-            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Satuan Pendidikan</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${formState.satuanPendidikan}</td></tr>
-            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Tahun Ajaran</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${formState.tahunAjaran}</td></tr>
-            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Jenjang / Fase / Kelas</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${formState.jenjang} / Fase ${formState.fase} / Kelas ${formState.kelas}</td></tr>
-            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Mata Pelajaran</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${formState.mataPelajaran}</td></tr>
-            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Materi Pokok / Topik</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;"><strong>${formState.topik}</strong></td></tr>
-            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Alokasi Waktu</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${totalJP} JP (${formState.jumlahPertemuan} Pertemuan x ${formState.jpPerPertemuan} JP x ${formState.durasiPerJp} menit)</td></tr>
+            <tr style="border: none;"><td style="width: 32%; padding: 3px 0; border: none;">Nama Penyusun</td><td style="width: 3%; padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;"><strong>${escapeHtml(formState.guru || 'Guru Mata Pelajaran')}</strong></td></tr>
+            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Satuan Pendidikan</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${escapeHtml(formState.satuanPendidikan)}</td></tr>
+            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Tahun Ajaran</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${escapeHtml(formState.tahunAjaran)}</td></tr>
+            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Jenjang / Fase / Kelas</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${escapeHtml(formState.jenjang)} / Fase ${escapeHtml(formState.fase)} / Kelas ${escapeHtml(formState.kelas)}</td></tr>
+            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Mata Pelajaran</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${escapeHtml(formState.mataPelajaran)}</td></tr>
+            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Materi Pokok / Topik</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;"><strong>${escapeHtml(formState.topik)}</strong></td></tr>
+            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Alokasi Waktu</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${escapeHtml(totalJP)} JP (${escapeHtml(formState.jumlahPertemuan)} Pertemuan x ${escapeHtml(formState.jpPerPertemuan)} JP x ${escapeHtml(formState.durasiPerJp)} menit)</td></tr>
             ${(formState.isKbcIntegrated || formState.curriculumApproach === 'Berbasis Cinta') ? `
             <tr style="border: none; background-color: #e8f5e9;"><td style="padding: 4px; border: none; color: #1b5e20;"><strong>Integrasi Kurikulum</strong></td><td style="padding: 4px; border: none; color: #1b5e20;">:</td><td style="padding: 4px; border: none; color: #1b5e20;"><strong>Kurikulum Berbasis Cinta (KBC - Kemenag RI 2025)</strong></td></tr>
             ${formState.materiInsersi ? `<tr style="border: none; background-color: #e8f5e9;"><td style="padding: 4px; border: none; color: #1b5e20;"><strong>Materi Insersi KBC</strong></td><td style="padding: 4px; border: none; color: #1b5e20;">:</td><td style="padding: 4px; border: none; color: #1b5e20;">${sanitize(formState.materiInsersi)}</td></tr>` : ''}
@@ -129,9 +132,9 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
         </div>
         <div style="padding: 10px;">
           <table style="width: 100%; border-collapse: collapse; border: none; font-size: 10.5pt; font-family: 'Times New Roman';">
-            <tr style="border: none;"><td style="width: 32%; padding: 3px 0; border: none;">Pendekatan Pembelajaran</td><td style="width: 3%; padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">Kurikulum ${formState.curriculumApproach} (${formState.pendekatanPembelajaran || 'Student Centered'})</td></tr>
-            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Model Pembelajaran</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;"><strong>${formState.modelPembelajaran}</strong></td></tr>
-            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Metode Utama</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${formState.metodePembelajaran && formState.metodePembelajaran.length > 0 ? formState.metodePembelajaran.join(', ') : 'Demonstrasi, Eksplorasi, Diskusi Kelompok, Tanya Jawab, Penugasan'}</td></tr>
+            <tr style="border: none;"><td style="width: 32%; padding: 3px 0; border: none;">Pendekatan Pembelajaran</td><td style="width: 3%; padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">Kurikulum ${escapeHtml(formState.curriculumApproach)} (${escapeHtml(formState.pendekatanPembelajaran || 'Student Centered')})</td></tr>
+            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Model Pembelajaran</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;"><strong>${escapeHtml(formState.modelPembelajaran)}</strong></td></tr>
+            <tr style="border: none;"><td style="padding: 3px 0; border: none;">Metode Utama</td><td style="padding: 3px 0; border: none;">:</td><td style="padding: 3px 0; border: none;">${escapeHtml(formState.metodePembelajaran && formState.metodePembelajaran.length > 0 ? formState.metodePembelajaran.join(', ') : 'Demonstrasi, Eksplorasi, Diskusi Kelompok, Tanya Jawab, Penugasan')}</td></tr>
           </table>
         </div>
       </div>
@@ -177,7 +180,7 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
           <!-- 1. Pendahuluan -->
           <div style="margin-bottom: 15px; border-left: 3px solid #2e7d32; padding-left: 10px;">
             <div style="font-weight: bold; color: #1b5e20; font-size: 11pt; margin-bottom: 4px;">
-              1. Kegiatan Pendahuluan (${formState.alokasiPendahuluan || 15} Menit)
+              1. Kegiatan Pendahuluan (${escapeHtml(formState.alokasiPendahuluan || 15)} Menit)
             </div>
             ${formatStepList(data.kegiatanPendahuluan)}
           </div>
@@ -185,10 +188,10 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
           <!-- 2. Kegiatan Inti -->
           <div style="margin-bottom: 15px; border-left: 3px solid #0d6b3e; padding-left: 10px;">
             <div style="font-weight: bold; color: #0d6b3e; font-size: 11pt; margin-bottom: 2px;">
-              2. Kegiatan Inti (${formState.alokasiInti || 70} Menit)
+              2. Kegiatan Inti (${escapeHtml(formState.alokasiInti || 70)} Menit)
             </div>
             <div style="margin-bottom: 8px; font-style: italic; font-size: 9.5pt; color: #555555;">
-              Sintaks Model: ${formState.modelPembelajaran}
+              Sintaks Model: ${escapeHtml(formState.modelPembelajaran)}
             </div>
             <div>
               ${intiToHtml(data.kegiatanInti)}
@@ -198,7 +201,7 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
           <!-- 3. Penutup -->
           <div style="margin-bottom: 5px; border-left: 3px solid #e65100; padding-left: 10px;">
             <div style="font-weight: bold; color: #bf360c; font-size: 11pt; margin-bottom: 4px;">
-              3. Kegiatan Penutup (${formState.alokasiPenutup || 15} Menit)
+              3. Kegiatan Penutup (${escapeHtml(formState.alokasiPenutup || 15)} Menit)
             </div>
             ${formatStepList(data.kegiatanPenutup)}
           </div>
@@ -285,7 +288,7 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
           <div style="margin-bottom: 8px; page-break-inside: avoid; break-inside: avoid;">
             <p style="margin: 0 0 4px 0; break-after: avoid; page-break-after: avoid;"><strong>1. Diferensiasi Konten:</strong></p>
             <div style="margin: 0 0 0 12px; line-height: 1.5; text-align: justify;">
-              Menyediakan variasi sumber belajar materi ${formState.topik || formState.mataPelajaran} (benda konkret/alat peraga manipulatif bagi pembelajar kinestetik, infografis/gambar visual bagi pembelajar visual, serta teks bacaan terstruktur).
+              Menyediakan variasi sumber belajar materi ${escapeHtml(formState.topik || formState.mataPelajaran)} (benda konkret/alat peraga manipulatif bagi pembelajar kinestetik, infografis/gambar visual bagi pembelajar visual, serta teks bacaan terstruktur).
             </div>
           </div>
 
@@ -299,7 +302,7 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
           <div style="page-break-inside: avoid; break-inside: avoid;">
             <p style="margin: 0 0 4px 0; break-after: avoid; page-break-after: avoid;"><strong>3. Diferensiasi Produk:</strong></p>
             <div style="margin: 0 0 0 12px; line-height: 1.5; text-align: justify;">
-              Peserta didik diberikan keleluasaan dalam menyajikan hasil pemecahan masalah ${formState.topik || formState.mataPelajaran} (dapat berupa lembar kerja tertulis, peta konsep/diagram alur, maupun demonstrasi peragaan lisan di depan kelas).
+              Peserta didik diberikan keleluasaan dalam menyajikan hasil pemecahan masalah ${escapeHtml(formState.topik || formState.mataPelajaran)} (dapat berupa lembar kerja tertulis, peta konsep/diagram alur, maupun demonstrasi peragaan lisan di depan kelas).
             </div>
           </div>
         </div>
@@ -465,14 +468,14 @@ export const buildHtmlTemplate = (formState: FormState, data: any, totalJP: numb
         <tr style="border: none; page-break-inside: avoid; break-inside: avoid;">
           <td style="width: 50%; text-align: center; border: none; padding: 6px 10px; vertical-align: top;">
             Mengetahui,<br/>
-            Kepala ${formState.satuanPendidikan}<br/><br/><br/>
+            Kepala ${escapeHtml(formState.satuanPendidikan)}<br/><br/><br/>
             <strong><u>(......................................................)</u></strong><br/>
             NIP. ....................................................
           </td>
           <td style="width: 50%; text-align: center; border: none; padding: 6px 10px; vertical-align: top;">
             ........................, ${new Date().toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' })}<br/>
             Guru Kelas / Mata Pelajaran<br/><br/><br/>
-            <strong><u>${formState.guru || 'Guru Mata Pelajaran'}</u></strong><br/>
+            <strong><u>${escapeHtml(formState.guru || 'Guru Mata Pelajaran')}</u></strong><br/>
             NIP/NIM. ....................................................
           </td>
         </tr>

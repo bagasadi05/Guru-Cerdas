@@ -233,7 +233,7 @@ export const DashboardSummaryCards: React.FC<DashboardSummaryCardsProps> = ({ da
                 <span className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider block">
                   Kelas Perlu Perhatian
                 </span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="text-xs text-slate-500 dark:text-slate-300">
                   Prioritas tindak lanjut akademik & disiplin
                 </span>
               </div>
@@ -246,8 +246,16 @@ export const DashboardSummaryCards: React.FC<DashboardSummaryCardsProps> = ({ da
               {classesNeedAttention.map((item, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => navigate(item.link)}
-                  className={`flex items-center justify-between p-2.5 rounded-xl border border-transparent hover:border-slate-200 dark:hover:border-slate-700/60 transition-all cursor-pointer group/item ${item.color}`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      navigate(item.link);
+                    }
+                  }}
+                  className={`flex items-center justify-between p-2.5 rounded-xl border border-transparent hover:border-slate-200 dark:hover:border-slate-700/60 transition-all cursor-pointer group/item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${item.color}`}
                 >
                   <div className="flex items-center gap-2 overflow-hidden">
                     <span className="font-extrabold text-xs px-2 py-0.5 rounded-lg bg-white/80 dark:bg-slate-950/50 shadow-2xs border border-slate-200/30 whitespace-nowrap shrink-0">
@@ -263,7 +271,7 @@ export const DashboardSummaryCards: React.FC<DashboardSummaryCardsProps> = ({ da
             </div>
           </div>
 
-          <div className="text-xxs text-slate-400 dark:text-slate-500 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 italic text-center">
+          <div className="text-xs text-slate-500 dark:text-slate-300 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 italic text-center">
             Klik salah satu kelas untuk melengkapi data
           </div>
         </div>
@@ -278,7 +286,7 @@ export const DashboardSummaryCards: React.FC<DashboardSummaryCardsProps> = ({ da
                 <span className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider block">
                   Siswa Prioritas
                 </span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="text-xs text-slate-500 dark:text-slate-300">
                   Pemantauan nilai dan poin kedisiplinan
                 </span>
               </div>
@@ -305,14 +313,22 @@ export const DashboardSummaryCards: React.FC<DashboardSummaryCardsProps> = ({ da
                 return (
                   <div
                     key={student.studentId}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => navigate(`/siswa/${student.studentId}`)}
-                    className="p-2 rounded-xl border border-slate-100 dark:border-slate-800/40 hover:border-slate-200 dark:hover:border-slate-700/60 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-all cursor-pointer flex flex-col"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate(`/siswa/${student.studentId}`);
+                      }
+                    }}
+                    className="p-2 rounded-xl border border-slate-100 dark:border-slate-800/40 hover:border-slate-200 dark:hover:border-slate-700/60 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-all cursor-pointer flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 truncate flex-1 min-w-0">
                         {student.name}
                       </span>
-                      <span className="text-xxs font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 dark:text-slate-500 px-1.5 py-0.5 rounded border border-slate-200/5 whitespace-nowrap flex-shrink-0">
+                      <span className="text-xs font-bold text-slate-600 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 px-1.5 py-0.5 rounded border border-slate-200/5 whitespace-nowrap flex-shrink-0">
                         {student.className}
                       </span>
                     </div>
@@ -320,7 +336,7 @@ export const DashboardSummaryCards: React.FC<DashboardSummaryCardsProps> = ({ da
                       <div className={`p-0.5 rounded-full shrink-0 ${themeColor}`}>
                         {iconElement}
                       </div>
-                      <span className="text-xs text-slate-500 dark:text-slate-400 truncate font-semibold">
+                      <span className="text-xs text-slate-500 dark:text-slate-300 truncate font-semibold">
                         {student.reason}
                       </span>
                     </div>
@@ -332,7 +348,7 @@ export const DashboardSummaryCards: React.FC<DashboardSummaryCardsProps> = ({ da
 
           <button type="button"
             onClick={() => navigate('/analytics')}
-            className="text-xs font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-center gap-1.5 w-full hover:scale-[1.02] active:scale-[0.98] transition-all"
+            className="min-h-[44px] text-xs font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-center gap-1.5 w-full hover:scale-[1.02] active:scale-[0.98] transition-all"
           >
             <span>Lihat Analisis Lengkap</span>
             <ChevronRight className="w-3.5 h-3.5" />

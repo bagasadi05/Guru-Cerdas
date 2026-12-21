@@ -229,7 +229,7 @@ export async function exportProtaToWord(data: {
                       new Paragraph({ text: identity.principalRole || 'Kepala Madrasah' }),
                       new Paragraph({ text: '\n\n\n' }),
                       new Paragraph({
-                        children: [new TextRun({ text: identity.principalName || 'H. Masturi, S.Pd.I.', bold: true, underline: {} })],
+                        children: [new TextRun({ text: identity.principalName || '', bold: true, underline: {} })],
                       }),
                       new Paragraph({ text: identity.principalNip && identity.principalNip !== '-' ? `NIP. ${identity.principalNip}` : 'NIP. -' }),
                     ],
@@ -248,7 +248,7 @@ export async function exportProtaToWord(data: {
                       new Paragraph({ text: identity.teacherRole || 'Guru Mata Pelajaran' }),
                       new Paragraph({ text: '\n\n\n' }),
                       new Paragraph({
-                        children: [new TextRun({ text: identity.teacherName || 'Bagas Riyadi, S.Pd', bold: true, underline: {} })],
+                        children: [new TextRun({ text: identity.teacherName || '', bold: true, underline: {} })],
                       }),
                       new Paragraph({ text: identity.teacherNip && identity.teacherNip !== '-' ? `NIP. ${identity.teacherNip}` : 'NIP. -' }),
                     ],

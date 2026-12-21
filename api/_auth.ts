@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'http';
 export interface AuthResult {
   authorized: boolean;
   userId?: string;
+  role?: string;
   statusCode?: number;
   error?: string;
 }
@@ -109,7 +110,7 @@ export async function authenticateRequest(
       };
     }
 
-    return { authorized: true, userId: user.id };
+    return { authorized: true, userId: user.id, role: roles[0]?.role };
   } catch (err: unknown) {
     console.error('Authentication service error:', err);
     return {
@@ -125,6 +126,10 @@ export async function authenticateRequest(
  * Never skips authentication in development so admin-only endpoints stay consistent with Edge Functions.
  */
 export async function authenticateAdminRequest(req: IncomingMessage): Promise<AuthResult> {
+  if (req.method === 'OPTIONS') {
+    return { authorized: true };
+  }
+
   const auth = await authenticateRequest(req, { allowDevWithoutAuth: false });
   if (!auth.authorized) {
     return { ...auth, statusCode: auth.statusCode ?? 401 };
@@ -134,43 +139,9 @@ export async function authenticateAdminRequest(req: IncomingMessage): Promise<Au
     return { authorized: false, statusCode: 401, error: 'Unauthorized: Missing user identity' };
   }
 
-  const authHeader = req.headers.authorization;
-  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
-  const supabaseAnonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
-
-  if (!supabaseUrl || !supabaseAnonKey || !token) {
-    return { authorized: false, statusCode: 500, error: 'Internal Server Error: Supabase credentials not configured' };
+  if (auth.role !== 'admin') {
+    return { authorized: false, statusCode: 403, error: 'Forbidden: Admin access required' };
   }
 
-  try {
-    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/is_admin_user`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        apikey: supabaseAnonKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ p_user_id: auth.userId }),
-      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
-    });
-
-    if (!res.ok) {
-      return { authorized: false, statusCode: 403, error: 'Forbidden: Admin access required' };
-    }
-
-    const isAdmin = await res.json();
-    if (isAdmin !== true) {
-      return { authorized: false, statusCode: 403, error: 'Forbidden: Admin access required' };
-    }
-
-    return { authorized: true, userId: auth.userId };
-  } catch (err: unknown) {
-    console.error('Authorization service error:', err);
-    return {
-      authorized: false,
-      statusCode: 503,
-      error: 'Authorization service unavailable',
-    };
-  }
+  return { authorized: true, userId: auth.userId, role: auth.role };
 }

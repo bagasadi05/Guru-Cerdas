@@ -67,6 +67,7 @@ export const useModulAjarFieldAi = ({
   const cancelFieldControllers = useCallback(() => {
     fieldControllers.current.forEach((controller) => controller.abort());
     fieldControllers.current.clear();
+    setFieldLoading((prev) => (Object.keys(prev).length === 0 ? prev : {}));
   }, []);
 
   useEffect(() => {
@@ -205,8 +206,8 @@ export const useModulAjarFieldAi = ({
     } finally {
       if (fieldControllers.current.get(field) === controller) {
         fieldControllers.current.delete(field);
+        setFieldLoading((prev) => ({ ...prev, [field]: false }));
       }
-      setFieldLoading((prev) => ({ ...prev, [field]: false }));
     }
   };
 

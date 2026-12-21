@@ -5,6 +5,7 @@ import { StudentRow } from './types';
 interface ToastApi {
   success: (message: string) => void;
   info: (message: string) => void;
+  error: (message: string) => void;
 }
 
 interface UseStudentsPageInteractionsOptions {
@@ -42,7 +43,7 @@ export const useStudentsPageInteractions = ({
   setIsImportModalOpen,
   setIsClassManageModalOpen,
 }: UseStudentsPageInteractionsOptions) => {
-  const handleBulkCopyCodes = (selectedIds: string[]) => {
+  const handleBulkCopyCodes = async (selectedIds: string[]) => {
     const selected = studentsForActiveClass.filter((s) => selectedIds.includes(s.id));
     if (selected.length === 0) return;
 
@@ -59,8 +60,12 @@ export const useStudentsPageInteractions = ({
       `Gunakan kode di atas untuk login ke Portal Orang Tua & Siswa Guru Cerdas.`,
     ];
 
-    void navigator.clipboard.writeText(lines.join('\n'));
-    toast.success(`Rekap kode akses untuk ${selected.length} siswa berhasil disalin!`);
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toast.success(`Rekap kode akses untuk ${selected.length} siswa berhasil disalin!`);
+    } catch {
+      toast.error('Gagal menyalin rekap kode akses ke clipboard.');
+    }
   };
 
   const bulkActions = createStudentsBulkActions({
@@ -93,9 +98,13 @@ export const useStudentsPageInteractions = ({
     });
   };
 
-  const handleCopyCode = (code: string) => {
-    navigator.clipboard.writeText(code);
-    toast.success('Kode akses disalin!');
+  const handleCopyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success('Kode akses disalin!');
+    } catch {
+      toast.error('Gagal menyalin kode akses ke clipboard.');
+    }
   };
 
   const selectedStudentsForIDCard = studentsForActiveClass.filter((student) => isSelected(student.id));

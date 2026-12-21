@@ -28,10 +28,14 @@ export const BintangEditViolationModal: React.FC<EditViolationModalProps> = ({
   onSubmit,
   isSaving,
 }) => {
+  const safeOnClose = () => {
+    if (!isSaving) onClose();
+  };
+
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={safeOnClose}
       title={`Edit Pelanggaran: ${studentName}`}
       maxWidth="max-w-xl"
     >
@@ -40,7 +44,7 @@ export const BintangEditViolationModal: React.FC<EditViolationModalProps> = ({
           <ViolationForm
             defaultValues={editingViolation}
             onSubmit={onSubmit}
-            onClose={onClose}
+            onClose={safeOnClose}
             isPending={isSaving}
           />
         )}
@@ -67,10 +71,14 @@ export const BintangEditQuizModal: React.FC<EditQuizModalProps> = ({
   onSubmit,
   isSaving,
 }) => {
+  const safeOnClose = () => {
+    if (!isSaving) onClose();
+  };
+
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={safeOnClose}
       title={`Edit Poin Keaktifan: ${studentName}`}
       maxWidth="max-w-lg"
     >
@@ -79,7 +87,7 @@ export const BintangEditQuizModal: React.FC<EditQuizModalProps> = ({
           <QuizForm
             defaultValues={editingQuizPoint}
             onSubmit={onSubmit}
-            onClose={onClose}
+            onClose={safeOnClose}
             isPending={isSaving}
           />
         )}
@@ -103,6 +111,7 @@ interface ObservationModalProps {
   onNotesChange: (notes: string) => void;
   onSubmit: (e: React.FormEvent) => Promise<void>;
   isSubmitting: boolean;
+  isSemesterLocked?: boolean;
 }
 
 export const BintangObservationModal: React.FC<ObservationModalProps> = ({
@@ -119,11 +128,16 @@ export const BintangObservationModal: React.FC<ObservationModalProps> = ({
   onNotesChange,
   onSubmit,
   isSubmitting,
+  isSemesterLocked = false,
 }) => {
+  const safeOnClose = () => {
+    if (!isSubmitting) onClose();
+  };
+
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={safeOnClose}
       title="Input Observasi Harian"
     >
       <form onSubmit={onSubmit} className="space-y-4 pt-2">
@@ -204,8 +218,8 @@ export const BintangObservationModal: React.FC<ObservationModalProps> = ({
         </div>
 
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
-          <Button type="button" variant="outline" onClick={onClose}>Batal</Button>
-          <Button type="submit" disabled={isSubmitting || !studentId || !notes}>
+          <Button type="button" variant="outline" onClick={safeOnClose} disabled={isSubmitting}>Batal</Button>
+          <Button type="submit" disabled={isSemesterLocked || isSubmitting || !studentId || !notes.trim()}>
             {isSubmitting ? 'Menyimpan...' : 'Simpan'}
           </Button>
         </div>
@@ -234,6 +248,7 @@ interface MentoringModalProps {
   onNotesChange: (notes: string) => void;
   onSubmit: (e: React.FormEvent) => Promise<void>;
   isSubmitting: boolean;
+  isSemesterLocked?: boolean;
 }
 
 export const BintangMentoringModal: React.FC<MentoringModalProps> = ({
@@ -255,11 +270,16 @@ export const BintangMentoringModal: React.FC<MentoringModalProps> = ({
   onNotesChange,
   onSubmit,
   isSubmitting,
+  isSemesterLocked = false,
 }) => {
+  const safeOnClose = () => {
+    if (!isSubmitting) onClose();
+  };
+
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={safeOnClose}
       title="Catat Pembinaan"
     >
       <form onSubmit={onSubmit} className="space-y-4 pt-4">
@@ -366,8 +386,8 @@ export const BintangMentoringModal: React.FC<MentoringModalProps> = ({
         </div>
 
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
-          <Button type="button" variant="outline" onClick={onClose}>Batal</Button>
-          <Button type="submit" disabled={isSubmitting || !mentoringClass || !notes}>
+          <Button type="button" variant="outline" onClick={safeOnClose} disabled={isSubmitting}>Batal</Button>
+          <Button type="submit" disabled={isSubmitting || isSemesterLocked || !mentoringClass || !notes.trim()}>
             {isSubmitting ? 'Menyimpan...' : 'Simpan'}
           </Button>
         </div>
@@ -388,6 +408,7 @@ interface MentoringEditModalProps {
   onNotesChange: (notes: string) => void;
   onSubmit: (e: React.FormEvent) => Promise<void>;
   isSubmitting: boolean;
+  isSemesterLocked?: boolean;
 }
 
 export const BintangMentoringEditModal: React.FC<MentoringEditModalProps> = ({
@@ -401,11 +422,16 @@ export const BintangMentoringEditModal: React.FC<MentoringEditModalProps> = ({
   onNotesChange,
   onSubmit,
   isSubmitting,
+  isSemesterLocked = false,
 }) => {
+  const safeOnClose = () => {
+    if (!isSubmitting) onClose();
+  };
+
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={safeOnClose}
       title="Edit Catatan Pembinaan"
     >
       <form onSubmit={onSubmit} className="space-y-4 pt-4">
@@ -436,8 +462,8 @@ export const BintangMentoringEditModal: React.FC<MentoringEditModalProps> = ({
           />
         </div>
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
-          <Button type="button" variant="outline" onClick={onClose}>Batal</Button>
-          <Button type="submit" disabled={isSubmitting}>
+          <Button type="button" variant="outline" onClick={safeOnClose} disabled={isSubmitting}>Batal</Button>
+          <Button type="submit" disabled={isSemesterLocked || isSubmitting || !notes.trim()}>
             {isSubmitting ? 'Menyimpan...' : 'Simpan'}
           </Button>
         </div>

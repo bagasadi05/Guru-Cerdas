@@ -66,6 +66,7 @@ export const BintangTrendChart: React.FC<BintangTrendChartProps> = ({ selectedCl
     const [selectedStudent, setSelectedStudent] = useState(''); // '' means all students
     const [trendData, setTrendData] = useState<TrendMonth[]>([]);
     const [isLoading, setIsLoading] = useState(false);
+    const [hoveredDot, setHoveredDot] = useState<string | null>(null);
 
     // Fetch students when class changes
     useEffect(() => {
@@ -329,7 +330,7 @@ export const BintangTrendChart: React.FC<BintangTrendChartProps> = ({ selectedCl
                             </div>
 
                             {/* Threshold legend */}
-                            <div className="flex flex-wrap gap-2 mb-4 text-xxs text-slate-400">
+                            <div className="flex flex-wrap gap-2 mb-4 text-xxs text-slate-500 dark:text-slate-400">
                                 {BINTANG_THRESHOLDS.map(t => (
                                     <span key={t.grade} className="flex items-center gap-1">
                                         <span className={`inline-flex px-1 py-0.5 rounded text-xxs font-bold ${gradeColors[t.grade]}`}>{t.grade}</span>
@@ -383,7 +384,7 @@ export const BintangTrendChart: React.FC<BintangTrendChartProps> = ({ selectedCl
                                             fontSize="9"
                                             textAnchor="end"
                                             fill="currentColor"
-                                            className="text-slate-400 fill-slate-400"
+                                            className="text-slate-500 fill-slate-500 dark:text-slate-400 dark:fill-slate-400"
                                         >
                                             {val}
                                         </text>
@@ -397,7 +398,7 @@ export const BintangTrendChart: React.FC<BintangTrendChartProps> = ({ selectedCl
                                     fontSize="9"
                                     textAnchor="middle"
                                     transform={`rotate(-90, 12, ${chartDimensions.height / 2})`}
-                                    className="fill-slate-400"
+                                    className="fill-slate-500 dark:fill-slate-400"
                                 >
                                     Poin
                                 </text>
@@ -429,16 +430,20 @@ export const BintangTrendChart: React.FC<BintangTrendChartProps> = ({ selectedCl
                                     const x = xScale(i);
                                     return ASPECT_KEYS.map(aspect => {
                                         const y = yScale(d[aspect].points);
+                                        const dotKey = `${aspect}-${i}`;
+                                        const isHovered = hoveredDot === dotKey;
                                         return (
-                                            <g key={`dot-${aspect}-${i}`}>
+                                            <g key={`dot-${dotKey}`}>
                                                 <circle
                                                     cx={x}
                                                     cy={y}
-                                                    r="4"
+                                                    r={isHovered ? 6 : 4}
                                                     fill="white"
                                                     stroke={ASPECT_COLORS[aspect].stroke}
-                                                    strokeWidth="2"
-                                                    className="cursor-pointer hover:r-6 transition-all"
+                                                    strokeWidth={isHovered ? 2.5 : 2}
+                                                    onMouseEnter={() => setHoveredDot(dotKey)}
+                                                    onMouseLeave={() => setHoveredDot(null)}
+                                                    className="cursor-pointer transition-all duration-150"
                                                 />
                                                 {/* Tooltip on hover — using title for simplicity */}
                                                 <title>{`${ASPECT_LABELS[aspect]} • ${d.label}: ${d[aspect].points} poin (${d[aspect].grade})`}</title>
@@ -455,19 +460,20 @@ export const BintangTrendChart: React.FC<BintangTrendChartProps> = ({ selectedCl
                                         y={chartDimensions.height - 8}
                                         fontSize="10"
                                         textAnchor="middle"
-                                        className="fill-slate-500 text-slate-500"
+                                        className="fill-slate-500 text-slate-500 dark:fill-slate-400 dark:text-slate-400"
                                     >
                                         {d.label}
                                     </text>
                                 ))}
                             </svg>
 
-                            {/* Threshold labels */}
-                            <div className="flex justify-between text-xxs text-slate-400 mt-2 px-10">
-                                <span className="text-emerald-500 font-medium">A (Sangat Baik)</span>
-                                <span className="text-blue-500 font-medium">B (Baik)</span>
-                                <span className="text-amber-500 font-medium">C (Cukup)</span>
-                                <span className="text-rose-500 font-medium">D (Kurang)</span>
+                            {/* Y-axis threshold band legend */}
+                            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xxs text-slate-500 dark:text-slate-400 mt-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <span className="font-semibold text-slate-600 dark:text-slate-300">Zona Latar (Sumbu Y):</span>
+                                <span className="text-emerald-600 dark:text-emerald-400 font-medium">A (0 · Sangat Baik)</span>
+                                <span className="text-blue-600 dark:text-blue-400 font-medium">B (1–10 · Baik)</span>
+                                <span className="text-amber-600 dark:text-amber-400 font-medium">C (11–20 · Cukup)</span>
+                                <span className="text-rose-600 dark:text-rose-400 font-medium">D (&gt;20 · Kurang)</span>
                             </div>
                         </div>
                     </div>

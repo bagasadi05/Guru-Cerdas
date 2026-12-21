@@ -33,6 +33,7 @@ const TasksPage: React.FC = () => {
         mobileActiveTab,
         setMobileActiveTab,
         updatingTaskId,
+        updatingTaskIds,
         isModalOpen,
         setIsModalOpen,
         editingTask,
@@ -60,6 +61,22 @@ const TasksPage: React.FC = () => {
         deleteTaskMutation,
         clearCompletedTasksMutation,
     } = useTasksPageState();
+
+    const isSavePending = createTaskMutation.isPending || updateTaskMutation.isPending;
+    const isDeletePending = deleteTaskMutation.isPending;
+    const hasSearchQuery = searchQuery.trim().length > 0;
+    const totalFiltered =
+        tasksByStatus.todo.length +
+        tasksByStatus.in_progress.length +
+        tasksByStatus.done.length;
+    const showGlobalEmptyState = tasks.length === 0 && !isError;
+    const showNoSearchResults = tasks.length > 0 && hasSearchQuery && totalFiltered === 0 && !isError;
+
+    const handleCloseModal = () => {
+        if (isSavePending) return;
+        setIsModalOpen(false);
+        resetForm();
+    };
 
     if (isLoading) {
         return <TasksPageSkeleton />;
@@ -124,6 +141,8 @@ const TasksPage: React.FC = () => {
                 onStatusChange={handleStatusChange}
                 onAddTask={handleAddTask}
                 updatingTaskId={updatingTaskId}
+                updatingTaskIds={updatingTaskIds}
+                hideEmptyState={showGlobalEmptyState || showNoSearchResults}
             />
 
             {/* Desktop Kanban Board */}
@@ -138,12 +157,14 @@ const TasksPage: React.FC = () => {
                         onStatusChange={handleStatusChange}
                         onAddTask={handleAddTask}
                         updatingTaskId={updatingTaskId}
+                        updatingTaskIds={updatingTaskIds}
+                        hideEmptyState={showGlobalEmptyState || showNoSearchResults}
                     />
                 ))}
             </div>
 
-            {/* Empty State */}
-            {tasks.length === 0 && !isError && (
+            {/* Empty State (no tasks at all) */}
+            {showGlobalEmptyState && (
                 <div className="text-center py-16 bg-slate-100/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/50 dark:border-slate-700/50">
                     <div className="w-20 h-20 mx-auto rounded-2xl bg-slate-200 dark:bg-slate-800 flex items-center justify-center mb-4">
                         <CheckSquareIcon className="w-10 h-10 text-slate-400 dark:text-slate-600" />
@@ -160,13 +181,32 @@ const TasksPage: React.FC = () => {
                 </div>
             )}
 
+            {/* No Search Results State */}
+            {showNoSearchResults && (
+                <div className="text-center py-16 bg-slate-100/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/50 dark:border-slate-700/50">
+                    <div className="w-16 h-16 mx-auto rounded-2xl bg-slate-200 dark:bg-slate-800 flex items-center justify-center mb-4">
+                        <CheckSquareIcon className="w-8 h-8 text-slate-400 dark:text-slate-500" />
+                    </div>
+                    <h3 className="text-lg font-semibold text-slate-800 dark:text-white mb-2">
+                        Tugas tidak ditemukan
+                    </h3>
+                    <p className="text-slate-600 dark:text-slate-400 mb-6">
+                        Tidak ada tugas yang cocok dengan pencarian &ldquo;{searchQuery.trim()}&rdquo;
+                    </p>
+                    <Button
+                        variant="ghost"
+                        onClick={() => setSearchQuery('')}
+                        className="min-h-[44px] rounded-xl text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-950/30"
+                    >
+                        Reset Pencarian
+                    </Button>
+                </div>
+            )}
+
             {/* Modals & Dialogs */}
             <TasksModals
                 isModalOpen={isModalOpen}
-                onCloseModal={() => {
-                    setIsModalOpen(false);
-                    resetForm();
-                }}
+                onCloseModal={handleCloseModal}
                 editingTask={editingTask}
                 title={title}
                 onTitleChange={setTitle}
@@ -178,13 +218,18 @@ const TasksPage: React.FC = () => {
                 onStatusChange={setStatus}
                 errors={errors}
                 isPastDate={isPastDate}
-                isSavePending={createTaskMutation.isPending || updateTaskMutation.isPending}
+                isSavePending={isSavePending}
                 onSubmitForm={handleSubmit}
                 taskToDeleteId={taskToDeleteId}
-                onCloseDeleteModal={() => setTaskToDeleteId(null)}
+                onCloseDeleteModal={() => {
+                    if (!isDeletePending) setTaskToDeleteId(null);
+                }}
                 onConfirmDelete={(id) => deleteTaskMutation.mutate(id)}
+                isDeletePending={isDeletePending}
                 isConfirmingClearAll={isConfirmingClearAll}
-                onCloseClearAllModal={() => setIsConfirmingClearAll(false)}
+                onCloseClearAllModal={() => {
+                    if (!clearCompletedTasksMutation.isPending) setIsConfirmingClearAll(false);
+                }}
                 onConfirmClearAll={() => clearCompletedTasksMutation.mutate()}
                 isClearAllPending={clearCompletedTasksMutation.isPending}
             />

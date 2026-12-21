@@ -15,8 +15,8 @@ export const useAdminPageState = () => {
     const currentTime = useRealTimeClock();
     const { user, authLoading, isAdmin } = useAdminAuth();
 
-    const { stats, statsLoading, fetchStats } = useAdminStats();
-    const { systemHealth, checkSystemHealth } = useAdminSystemHealth();
+    const { stats, statsLoading, fetchStats, error: statsError = null } = useAdminStats() as ReturnType<typeof useAdminStats> & { error?: string | null };
+    const { systemHealth, checkSystemHealth, isChecking = false } = useAdminSystemHealth() as ReturnType<typeof useAdminSystemHealth> & { isChecking?: boolean };
 
     const {
         activityLogs,
@@ -28,10 +28,11 @@ export const useAdminPageState = () => {
         logTotal,
         fetchActivityLogs,
         logAdminAction,
+        error: logsError = null,
     } = useAdminActivityLogs({
         userId: user?.id,
         userEmail: user?.email,
-    });
+    }) as ReturnType<typeof useAdminActivityLogs> & { error?: string | null };
 
     const {
         announcements,
@@ -71,6 +72,7 @@ export const useAdminPageState = () => {
         newName,
         setNewName,
         updating,
+        isDeleting = false,
         deleteModal,
         setDeleteModal,
         undoToast,
@@ -92,7 +94,7 @@ export const useAdminPageState = () => {
         onAfterMutation: () => {
             fetchStats();
         },
-    });
+    }) as ReturnType<typeof useAdminUsers> & { isDeleting?: boolean };
 
     // Initial load when admin confirmed
     useEffect(() => {
@@ -136,13 +138,16 @@ export const useAdminPageState = () => {
         // Stats
         stats,
         statsLoading,
+        statsError,
         fetchStats,
         // System Health
         systemHealth,
+        isChecking,
         checkSystemHealth,
         // Logs
         activityLogs,
         logsLoading,
+        logsError,
         logSearchTerm,
         setLogSearchTerm,
         logPage,
@@ -178,6 +183,7 @@ export const useAdminPageState = () => {
         newName,
         setNewName,
         updating,
+        isDeleting,
         deleteModal,
         setDeleteModal,
         undoToast,

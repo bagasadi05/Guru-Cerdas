@@ -8,8 +8,10 @@
  */
 
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { UsersIcon, ClockIcon, CalendarIcon } from '../Icons';
 import { useI18n } from '../../utils/i18n';
+import { formatLocalDate } from '../../hooks/dashboard/dashboardHelpers';
 
 interface ScheduleItem {
   id: string;
@@ -59,8 +61,11 @@ const ScheduleTimeline: React.FC<ScheduleTimelineProps> = ({ schedule, currentTi
           if (isCurrent) {
             const totalDuration = endTime.getTime() - startTime.getTime();
             const elapsed = now.getTime() - startTime.getTime();
-            progressPercent = Math.min(100, Math.max(0, Math.round((elapsed / totalDuration) * 100)));
-            minutesRemaining = Math.round((endTime.getTime() - now.getTime()) / 60000);
+            progressPercent =
+              totalDuration > 0
+                ? Math.min(100, Math.max(0, Math.round((elapsed / totalDuration) * 100)))
+                : 0;
+            minutesRemaining = Math.max(0, Math.round((endTime.getTime() - now.getTime()) / 60000));
           }
 
           return (
@@ -135,12 +140,12 @@ const ScheduleTimeline: React.FC<ScheduleTimelineProps> = ({ schedule, currentTi
                     <span>{Math.round((endTime.getTime() - startTime.getTime()) / 60000)} {t.dashboard.minutesUnit}</span>
                   </div>
                   {(isCurrent || isPast) && item.class_id && (
-                    <a
-                      href={`/jurnal?classId=${item.class_id}&subject=${encodeURIComponent(item.subject)}&scheduleId=${item.id}&action=add`}
+                    <Link
+                      to={`/jadwal?tab=jurnal&classId=${encodeURIComponent(item.class_id)}&subject=${encodeURIComponent(item.subject)}&date=${encodeURIComponent(formatLocalDate(currentTime))}&scheduleId=${encodeURIComponent(item.id)}&action=add`}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:hover:bg-emerald-500/30 transition-all duration-150 cursor-pointer active:scale-95"
                     >
                       Isi Jurnal
-                    </a>
+                    </Link>
                   )}
                 </div>
               </div>

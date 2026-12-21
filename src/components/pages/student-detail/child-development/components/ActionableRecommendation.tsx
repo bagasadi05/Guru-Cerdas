@@ -65,7 +65,7 @@ export const ActionableRecommendation: React.FC<{
       <div className="p-4">
         {/* Priority + Category row */}
         <div className="flex items-center gap-2 mb-2.5">
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${config.badgeBg} ${config.badgeText}`}>
+          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xxs font-semibold ${config.badgeBg} ${config.badgeText}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${config.dot}`} />
             {config.label}
           </span>
@@ -82,7 +82,9 @@ export const ActionableRecommendation: React.FC<{
           <MarkdownText text={description} />
         </div>
         {isLongDescription && (
-          <button type="button"
+          <button
+            type="button"
+            aria-expanded={isDescriptionExpanded}
             onClick={() => setIsDescriptionExpanded(!isDescriptionExpanded)}
             className="mt-1 text-xs text-brand-500 dark:text-brand-400 hover:underline font-medium"
           >
@@ -91,7 +93,9 @@ export const ActionableRecommendation: React.FC<{
         )}
 
         {/* Expand action steps */}
-        <button type="button"
+        <button
+          type="button"
+          aria-expanded={isExpanded}
           onClick={() => setIsExpanded(!isExpanded)}
           className="mt-3 text-sm text-brand-600 dark:text-brand-400 font-semibold flex items-center gap-1.5 hover:text-brand-700 dark:hover:text-brand-300 transition-colors"
         >

@@ -93,15 +93,17 @@ export const useAnalyticsData = ({ dateRange, selectedClassId }: { dateRange: st
     const studentAverages = useMemo(() => calculateStudentAverages(academicRecords), [academicRecords]);
     const attendanceByStudent = useMemo(() => groupBy(attendance, (a) => a.student_id), [attendance]);
 
+    const countedAttendance = useMemo(() => attendance.filter((a) => a.status !== 'Libur'), [attendance]);
+
     const attendanceStats = useMemo((): AttendanceStats => {
-        const counts = countStatuses(attendance);
-        const total = attendance.length;
+        const counts = countStatuses(countedAttendance);
+        const total = countedAttendance.length;
         return { total, ...counts, hadirRate: total > 0 ? Math.round((counts.hadir / total) * 100) : 0 };
-    }, [attendance]);
+    }, [countedAttendance]);
 
     const studentAttendanceSummaries = useMemo((): StudentAttendanceSummary[] => {
         return students.map(student => {
-            const records = attendanceByStudent.get(student.id) ?? [];
+            const records = (attendanceByStudent.get(student.id) ?? []).filter((a) => a.status !== 'Libur');
             const { hadir, izin, sakit, alpha } = countStatuses(records);
             const total = records.length;
             const rate = total > 0 ? Math.round((hadir / total) * 100) : 0;
@@ -115,15 +117,15 @@ export const useAnalyticsData = ({ dateRange, selectedClassId }: { dateRange: st
     }, [students, attendanceByStudent]);
 
     const autoFillStats = useMemo((): AutoFillStats => {
-        const total = attendance.length;
-        const autoFilled = attendance.filter(a => a.notes?.includes('[Auto-fill')).length;
+        const total = countedAttendance.length;
+        const autoFilled = countedAttendance.filter(a => a.notes?.includes('[Auto-fill')).length;
         return {
             totalRecords: total,
             autoFilledRecords: autoFilled,
             manualRecords: total - autoFilled,
             autoFillPercentage: total > 0 ? Math.round((autoFilled / total) * 100) : 0,
         };
-    }, [attendance]);
+    }, [countedAttendance]);
 
     const classStats = useMemo((): ClassStats[] => {
         const studentsByClass = groupBy(students, (s) => s.class_id ?? '');
@@ -132,7 +134,7 @@ export const useAnalyticsData = ({ dateRange, selectedClassId }: { dateRange: st
             let total = 0;
             let hadir = 0;
             for (const s of classStudents) {
-                const records = attendanceByStudent.get(s.id) ?? [];
+                const records = (attendanceByStudent.get(s.id) ?? []).filter((a) => a.status !== 'Libur');
                 total += records.length;
                 hadir += records.filter((a) => a.status === 'Hadir').length;
             }
@@ -149,7 +151,7 @@ export const useAnalyticsData = ({ dateRange, selectedClassId }: { dateRange: st
         const risks: (AtRiskItem & { severity: number })[] = [];
         for (const student of students) {
             const avg = studentAverages.get(student.id);
-            const records = attendanceByStudent.get(student.id) ?? [];
+            const records = (attendanceByStudent.get(student.id) ?? []).filter((a) => a.status !== 'Libur');
             const att = records.length > 0
                 ? (records.filter((r) => r.status === 'Hadir').length / records.length) * 100
                 : null;
@@ -192,6 +194,7 @@ export const useAnalyticsData = ({ dateRange, selectedClassId }: { dateRange: st
         }
 
         for (const a of attendance) {
+            if (a.status === 'Libur') continue;
             const day = fullRangeMap.get(a.date);
             if (!day) continue;
             day.total++;
@@ -278,24 +281,26 @@ export const useAnalyticsData = ({ dateRange, selectedClassId }: { dateRange: st
         };
     }, [quizPoints, studentById]);
 
-    // Missing weekdays for the current week; checks at most 10 classes to bound the request fan-out.
+    // Missing weekdays for the current week across all scoped classes.
     const { data: missingWeekdays = [] } = useQuery({
         queryKey: ['analytics_missing_weekdays', scopedClassIds.join(','), students.length],
         queryFn: async (): Promise<MissingWeekday[]> => {
             const studentsByClass = groupBy(students, (s) => s.class_id ?? '');
             const results = await Promise.all(
-                scopedClassIds.slice(0, 10).map((classId) => {
+                scopedClassIds.map(async (classId) => {
                     const classStudents = studentsByClass.get(classId) ?? [];
-                    if (classStudents.length === 0) return Promise.resolve([]);
-                    return attendanceAutoFillService.getMissingWeekdaysForClass(classId, classStudents.map((s) => s.id));
+                    if (classStudents.length === 0) return [] as Array<{ classId: string; item: MissingWeekday }>;
+                    const items = await attendanceAutoFillService.getMissingWeekdaysForClass(classId, classStudents.map((s) => s.id));
+                    return items.map((item) => ({ classId, item }));
                 })
             );
 
-            const dateMap = new Map<string, MissingWeekday>();
-            for (const item of results.flat()) {
-                if (!dateMap.has(item.date)) dateMap.set(item.date, item);
+            const keyedMap = new Map<string, MissingWeekday>();
+            for (const { classId, item } of results.flat()) {
+                const key = `${classId}::${item.date}`;
+                if (!keyedMap.has(key)) keyedMap.set(key, item);
             }
-            return Array.from(dateMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+            return Array.from(keyedMap.values()).sort((a, b) => a.date.localeCompare(b.date));
         },
         enabled: scopedClassIds.length > 0 && students.length > 0,
     });

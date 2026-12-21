@@ -46,6 +46,8 @@ interface StatCardConfig {
     color: string;
     /** Secondary value/description */
     subValue: string;
+    /** Optional native tooltip text for truncated subValue */
+    subValueTitle?: string;
     /** Compact status label shown in the card header */
     statusLabel: string;
     /** Operational detail shown below the metric */
@@ -167,6 +169,7 @@ const StatsGrid: React.FC<StatsGridProps> = ({ data, currentTime }) => {
             subValue: nextClassIndex >= 0
                 ? `Next: ${schedule[nextClassIndex]?.subject.slice(0, 12)}${(schedule[nextClassIndex]?.subject.length || 0) > 12 ? '...' : ''}`
                 : 'Selesai',
+            subValueTitle: nextClassIndex >= 0 ? schedule[nextClassIndex]?.subject : undefined,
             statusLabel: nextClassIndex >= 0 ? 'Berikutnya' : 'Selesai',
             statusDetail: nextClassIndex >= 0
                 ? `${schedule[nextClassIndex]?.start_time} pelajaran berikutnya`
@@ -199,7 +202,7 @@ const StatsGrid: React.FC<StatsGridProps> = ({ data, currentTime }) => {
                                 <div className={`w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-xl flex items-center justify-center bg-gradient-to-br ${stat.color} shadow-sm text-white transform group-hover:scale-105 transition-transform duration-300`}>
                                     <stat.icon className="w-5 h-5 sm:w-6 sm:h-6" />
                                 </div>
-                                <span className={`max-w-[116px] truncate rounded-full px-2.5 py-1 text-xxs font-bold uppercase tracking-[0.12em] whitespace-nowrap shrink-0 ${getToneBadgeClass(stat.tone)}`}>
+                                <span className={`max-w-[116px] truncate rounded-full px-2.5 py-1 text-xs font-bold uppercase tracking-[0.08em] whitespace-nowrap shrink-0 ${getToneBadgeClass(stat.tone)}`}>
                                     {stat.statusLabel}
                                 </span>
                             </div>
@@ -213,14 +216,17 @@ const StatsGrid: React.FC<StatsGridProps> = ({ data, currentTime }) => {
                                         stat.value
                                     )}
                                 </span>
-                                <span className={`block font-bold text-slate-500 dark:text-slate-400 mt-2 ${'text-xs sm:text-sm'}`}>
+                                <span className={`block font-bold text-slate-600 dark:text-slate-300 mt-2 ${'text-xs sm:text-sm'}`}>
                                     {stat.label}
                                 </span>
                             </div>
 
                             {stat.subValue && (
                                 <div className="relative z-10 mt-3">
-                                    <p className={`font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/5 px-2 py-1 rounded-lg inline-block ${'text-xs'}`}>
+                                    <p
+                                        title={stat.subValueTitle}
+                                        className={`font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-white/5 px-2 py-1 rounded-lg inline-block ${'text-xs'}`}
+                                    >
                                         {stat.subValue}
                                     </p>
                                 </div>
@@ -242,12 +248,12 @@ const StatsGrid: React.FC<StatsGridProps> = ({ data, currentTime }) => {
 
                             <div className="relative z-10 mt-4 pt-4 border-t border-slate-100 dark:border-white/5 flex items-center justify-between gap-2">
                                 <span className={`font-semibold line-clamp-1 flex-1 ${
-                                    'text-xxs text-slate-400 dark:text-slate-500'
+                                    'text-xs text-slate-500 dark:text-slate-300'
                                 }`}>
                                     {stat.statusDetail}
                                 </span>
                                 <ArrowRightIcon className={`shrink-0 transition-transform duration-300 group-hover:translate-x-1 ${
-                                    'w-3.5 h-3.5 text-slate-400 dark:text-slate-600'
+                                    'w-3.5 h-3.5 text-slate-500 dark:text-slate-400'
                                 }`} />
                             </div>
                         </div>

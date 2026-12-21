@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useCallback } from 'react';
+import React, { lazy, Suspense, useState, useCallback, useEffect, useRef } from 'react';
 import { AttendancePageSkeleton } from '../skeletons/PageSkeletons';
 import {
     SearchIcon,
@@ -14,6 +14,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { ErrorState } from '../ui/ErrorState';
 import { CollapsibleSection } from '../ui/CollapsibleSection';
 import { Modal } from '../ui/Modal';
+import { SemesterLockedBanner } from '../ui/SemesterSelector';
 import { useI18n } from '../../utils/i18n';
 import { attendanceCopy } from '../../locales/attendance';
 
@@ -78,6 +79,7 @@ const AttendancePage: React.FC = () => {
         setIsAiModalOpen,
         aiAnalysisResult,
         isAiLoading,
+        aiError = null,
         isResetModalOpen,
         setIsResetModalOpen,
         isLoadingClasses,
@@ -123,55 +125,95 @@ const AttendancePage: React.FC = () => {
         keepEditing,
         discardAndContinue,
         saveAndContinue,
+        isSelectedSemesterLocked = false,
     } = useAttendance();
 
     const [highlightedStudentId, setHighlightedStudentId] = useState<string | null>(null);
+    const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [dismissedAutoFillKey, setDismissedAutoFillKey] = useState<string | null>(null);
     const isAutoFillBannerDismissed = dismissedAutoFillKey === `${selectedClass}_${selectedDate}`;
 
+    useEffect(() => {
+        return () => {
+            if (highlightTimeoutRef.current) {
+                clearTimeout(highlightTimeoutRef.current);
+            }
+        };
+    }, []);
+
     useWarnUnsavedChanges(isDirty, 'Ada data absensi yang belum disimpan. Yakin ingin keluar?');
 
+    const handleCalendarMonthChange = useCallback((date: Date) => {
+        setCalendarMonth(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`);
+    }, [setCalendarMonth]);
+
+    const handleCalendarDateClick = useCallback((date: string) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+        const withinSemester = !selectedSemester || (date >= selectedSemester.start_date && date <= selectedSemester.end_date);
+        if (!withinSemester) return;
+        setSelectedDate(date);
+        if (!isDirty) {
+            setViewMode('list');
+        }
+    }, [selectedSemester, setSelectedDate, isDirty, setViewMode]);
+
+    const handleStudentStreakClick = useCallback((studentId: string) => {
+        if (highlightTimeoutRef.current) {
+            clearTimeout(highlightTimeoutRef.current);
+        }
+        setHighlightedStudentId(studentId);
+        const el = document.getElementById(`student-${studentId}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        highlightTimeoutRef.current = setTimeout(() => {
+            setHighlightedStudentId(null);
+            highlightTimeoutRef.current = null;
+        }, 2000);
+    }, []);
+
     const handleToggleSelect = useCallback((studentId: string) => {
+        if (isSelectedSemesterLocked) return;
         setSelectedStudents(prev => {
             const next = new Set(prev);
             if (next.has(studentId)) next.delete(studentId);
             else next.add(studentId);
             return next;
         });
-    }, [setSelectedStudents]);
+    }, [setSelectedStudents, isSelectedSemesterLocked]);
 
     const handleSelectAll = useCallback(() => {
+        if (isSelectedSemesterLocked) return;
         setSelectedStudents(prev => {
             const allSelected = filteredStudents.every(s => prev.has(s.id));
             if (allSelected) return new Set();
             return new Set(filteredStudents.map(s => s.id));
         });
-    }, [filteredStudents, setSelectedStudents]);
+    }, [filteredStudents, setSelectedStudents, isSelectedSemesterLocked]);
 
     const handleBatchStatusChange = useCallback((status: string) => {
+        if (isSelectedSemesterLocked) return;
         const ids = Array.from(selectedStudents);
         ids.forEach(id => handleStatusChange(id, status as import('../../types').AttendanceStatus));
         setSelectedStudents(new Set());
-    }, [selectedStudents, handleStatusChange, setSelectedStudents]);
+    }, [selectedStudents, handleStatusChange, setSelectedStudents, isSelectedSemesterLocked]);
 
     const handleNoteClick = useCallback((studentId: string, currentNote: string) => {
+        if (isSelectedSemesterLocked) return;
         setNoteText(currentNote);
         setSelectedStudents(new Set([studentId]));
         setIsNoteModalOpen(true);
-    }, [setNoteText, setSelectedStudents, setIsNoteModalOpen]);
+    }, [setNoteText, setSelectedStudents, setIsNoteModalOpen, isSelectedSemesterLocked]);
 
     // Keep the selected class and page controls visible while its students load.
     if (isLoadingClasses) return <AttendancePageSkeleton />;
 
-    if (classesError || studentsError) {
+    if (classesError) {
         return (
             <div className="w-full min-h-full p-4 sm:p-6 lg:p-8">
                 <ErrorState
-                    title="Gagal memuat data absensi"
+                    title="Gagal memuat data kelas"
                     message="Periksa koneksi internet Anda dan coba lagi."
                     onRetry={() => {
                         refetchClasses();
-                        refetchStudents();
                     }}
                     fullWidth
                     className="max-w-xl"
@@ -186,7 +228,7 @@ const AttendancePage: React.FC = () => {
         <div
             className={`w-full min-h-full px-0 pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:pt-8 flex flex-col max-w-7xl mx-auto ${
                 hasFloatingSaveBar
-                    ? 'pb-[calc(11rem+env(safe-area-inset-bottom,0px))] sm:pb-28 lg:pb-24'
+                    ? 'pb-[calc(12.5rem+env(safe-area-inset-bottom,0px))] sm:pb-28 lg:pb-24'
                     : 'pb-4 sm:pb-6 lg:pb-8'
             }`}
         >
@@ -213,6 +255,12 @@ const AttendancePage: React.FC = () => {
                 setDatePickerOpen={setDatePickerOpen}
             />
 
+            {isSelectedSemesterLocked && (
+                <div className="mb-3">
+                    <SemesterLockedBanner isLocked={isSelectedSemesterLocked} />
+                </div>
+            )}
+
             <div role="region" aria-label="Daftar Absensi" className="bg-transparent flex flex-col">
                 {/* Assistant Banners: Missing Weekdays & Auto-filled indicators */}
                 <AttendanceAssistantBanners
@@ -238,6 +286,7 @@ const AttendancePage: React.FC = () => {
                         onApplyTemplate={handleApplyTemplate}
                         onReset={handleResetAttendance}
                         onViewModeChange={setViewMode}
+                        isLocked={isSelectedSemesterLocked}
                     />
                 )}
 
@@ -249,8 +298,9 @@ const AttendancePage: React.FC = () => {
                             <span className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold py-1 px-2.5 rounded-full border border-slate-200 dark:border-slate-700">{filteredStudents.length}</span>
                         </h3>
                         {viewMode === 'list' && filteredStudents.length > 0 && <button type="button" onClick={handleSelectAll}
+                            disabled={isSelectedSemesterLocked}
                             aria-pressed={filteredStudents.every(student => selectedStudents.has(student.id))}
-                            className="min-h-11 flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300 rounded-lg focus-visible:ring-2 focus-visible:ring-emerald-500">
+                            className="min-h-11 flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300 rounded-lg focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">
                             {filteredStudents.every(student => selectedStudents.has(student.id)) ? <CheckSquare size={16} /> : <Square size={16} />}
                             {filteredStudents.every(student => selectedStudents.has(student.id)) ? 'Batal pilih' : 'Pilih semua'}
                         </button>}
@@ -270,8 +320,9 @@ const AttendancePage: React.FC = () => {
                         {unmarkedStudents.length > 0 && viewMode === 'list' && (
                             <Button
                                 onClick={markRestAsPresent}
+                                disabled={isSelectedSemesterLocked}
                                 size="default"
-                                className="w-full sm:w-auto text-sm font-bold shadow-md bg-brand-600 hover:bg-brand-700 border border-brand-500/30 transition-all cursor-pointer active:scale-95 duration-200 !min-h-11 rounded-xl"
+                                className="w-full sm:w-auto text-sm font-bold shadow-md bg-brand-600 hover:bg-brand-700 border border-brand-500/30 transition-all cursor-pointer active:scale-95 duration-200 !min-h-11 rounded-xl disabled:opacity-50"
                             >
                                 <CheckCircleIcon className="w-4 h-4 mr-2" />
                                 Tandai Sisa Hadir ({unmarkedStudents.length})
@@ -281,7 +332,7 @@ const AttendancePage: React.FC = () => {
                 </div>
 
                 {/* Batch Action Bar — appears when students are selected in list view */}
-                {viewMode === 'list' && (
+                {viewMode === 'list' && !isSelectedSemesterLocked && (
                     <AttendanceBatchActionBar
                         selectedStudents={selectedStudents}
                         setSelectedStudents={setSelectedStudents}
@@ -290,8 +341,22 @@ const AttendancePage: React.FC = () => {
                 )}
 
                 <div className="space-y-3">
-                    {isLoadingStudents ? (
-                        <div className="p-12 text-center text-slate-500">Memuat daftar siswa...</div>
+                    {studentsError ? (
+                        <ErrorState
+                            title="Gagal memuat daftar siswa"
+                            message="Periksa koneksi internet Anda lalu coba muat ulang daftar siswa."
+                            onRetry={() => refetchStudents()}
+                            fullWidth
+                        />
+                    ) : isLoadingStudents ? (
+                        <div className="p-12 text-center text-slate-600 dark:text-slate-300">Memuat daftar siswa...</div>
+                    ) : attendanceClasses.length === 0 ? (
+                        <EmptyState
+                            icon={<UsersIcon className="w-10 h-10" />}
+                            title="Belum Ada Kelas"
+                            description="Tambahkan kelas terlebih dahulu di menu Siswa untuk mulai mencatat absensi."
+                            className="bg-white/50 dark:bg-white/5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700"
+                        />
                     ) : !students || students.length === 0 ? (
                         <EmptyState
                             icon={<UsersIcon className="w-10 h-10" />}
@@ -309,12 +374,14 @@ const AttendancePage: React.FC = () => {
                             className="bg-white/50 dark:bg-white/5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700"
                         />
                     ) : viewMode === 'calendar' ? (
-                        <Suspense fallback={<div className="p-8 text-center text-slate-500">Memuat kalender...</div>}>
+                        <Suspense fallback={<div className="p-8 text-center text-slate-600 dark:text-slate-300">Memuat kalender...</div>}>
                             <AttendanceCalendar
                                 records={calendarSummaryRecords}
                                 selectedDate={selectedDate}
-                                onDateClick={(date) => { setSelectedDate(date); setViewMode('list'); }}
-                                onMonthChange={(date) => setCalendarMonth(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`)}
+                                onDateClick={handleCalendarDateClick}
+                                onMonthChange={handleCalendarMonthChange}
+                                semesterStartDate={selectedSemester?.start_date}
+                                semesterEndDate={selectedSemester?.end_date}
                             />
                         </Suspense>
                     ) : (
@@ -329,6 +396,7 @@ const AttendancePage: React.FC = () => {
                             onToggleSelect={handleToggleSelect}
                             onSelectAll={handleSelectAll}
                             showSelectionHeader={false}
+                            isLocked={isSelectedSemesterLocked}
                         />
                     )}
                 </div>
@@ -338,15 +406,17 @@ const AttendancePage: React.FC = () => {
                     <div className="mt-6 mb-4">
                         <Button
                             onClick={handleSave}
-                            disabled={isSaving}
+                            disabled={isSaving || isSelectedSemesterLocked}
                             data-tutorial="attendance-save"
-                            className={`w-full !h-14 text-base sm:text-lg font-bold rounded-2xl transition-all cursor-pointer active:scale-[0.98] text-white ${
-                                isDirty
+                            className={`w-full !h-14 text-base sm:text-lg font-bold rounded-2xl transition-all cursor-pointer active:scale-[0.98] text-white disabled:opacity-60 disabled:cursor-not-allowed ${
+                                isSelectedSemesterLocked
+                                    ? 'bg-slate-500'
+                                    : isDirty
                                     ? 'bg-emerald-600 hover:bg-emerald-700 shadow-md ring-2 ring-emerald-400/50'
                                     : 'bg-brand-700 hover:bg-brand-800 shadow-md border border-white/20'
                             }`}
                         >
-                            {isSaving ? copy.saving : (isOnline ? copy.save : copy.offline)}
+                            {isSelectedSemesterLocked ? 'Semester Terkunci' : isSaving ? copy.saving : (isOnline ? copy.save : copy.offline)}
                         </Button>
                     </div>
                 )}
@@ -367,12 +437,7 @@ const AttendancePage: React.FC = () => {
                             {attendanceStreaks.length > 0 && (
                                 <AttendanceStreakIndicator
                                     streaks={attendanceStreaks}
-                                    onStudentClick={(studentId) => {
-                                        setHighlightedStudentId(studentId);
-                                        const el = document.getElementById(`student-${studentId}`);
-                                        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                        setTimeout(() => setHighlightedStudentId(null), 2000);
-                                    }}
+                                    onStudentClick={handleStudentStreakClick}
                                 />
                             )}
                         </CollapsibleSection>
@@ -385,6 +450,7 @@ const AttendancePage: React.FC = () => {
                                     attendanceRecords={attendanceRecords}
                                     selectedDate={selectedDate}
                                     isHomeroom={isHomeroom}
+                                    isSemesterLocked={isSelectedSemesterLocked}
                                 />
                             </div>
                         )}
@@ -399,6 +465,7 @@ const AttendancePage: React.FC = () => {
                 setIsAiModalOpen={setIsAiModalOpen}
                 isAiLoading={isAiLoading}
                 aiAnalysisResult={aiAnalysisResult}
+                aiError={aiError}
                 isNoteModalOpen={isNoteModalOpen}
                 setIsNoteModalOpen={setIsNoteModalOpen}
                 noteText={noteText}
@@ -444,7 +511,7 @@ const AttendancePage: React.FC = () => {
                 <div className="mt-5 flex flex-col gap-2">
                     <Button variant="outline" onClick={() => keepEditing?.()} className="min-h-11">{copy.stay}</Button>
                     <Button variant="outline" onClick={() => discardAndContinue?.()} className="min-h-11 text-rose-700 dark:text-rose-300">{copy.discard}</Button>
-                    <Button onClick={() => void saveAndContinue?.()} disabled={isSaving} className="min-h-11">{copy.saveAndMove}</Button>
+                    <Button onClick={() => void saveAndContinue?.()} disabled={isSaving || isSelectedSemesterLocked} className="min-h-11">{copy.saveAndMove}</Button>
                 </div>
             </Modal>
 
@@ -455,6 +522,7 @@ const AttendancePage: React.FC = () => {
                 handleSave={handleSave}
                 isSaving={isSaving}
                 isOnline={isOnline}
+                isLocked={isSelectedSemesterLocked}
             />
         </div>
     );

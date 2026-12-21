@@ -38,7 +38,7 @@ const ParentMessagesWidget: React.FC = () => {
     const { user } = useAuth();
     const navigate = useNavigate();
 
-    const { data, isLoading } = useQuery({
+    const { data, isLoading, isError, refetch } = useQuery({
         queryKey: ['parentMessages', user?.id],
         queryFn: async (): Promise<{ messages: ParentMessageWithStudent[]; unreadCount: number }> => {
             // Fetch recent parent messages with student info
@@ -53,6 +53,7 @@ const ParentMessagesWidget: React.FC = () => {
                     student_id,
                     students!inner(name, avatar_url)
                 `)
+                .is('deleted_at', null)
                 .eq('sender', 'parent')
                 .order('created_at', { ascending: false })
                 .limit(5);
@@ -76,11 +77,14 @@ const ParentMessagesWidget: React.FC = () => {
             }));
 
             // Count unread messages
-            const { count } = await supabase
+            const { count, error: countError } = await supabase
                 .from('communications')
                 .select('id', { count: 'exact', head: true })
+                .is('deleted_at', null)
                 .eq('sender', 'parent')
                 .eq('is_read', false);
+
+            if (countError) throw countError;
 
             return { messages, unreadCount: count || 0 };
         },
@@ -123,6 +127,39 @@ const ParentMessagesWidget: React.FC = () => {
                             </div>
                         </div>
                     ))}
+                </DashboardPanelContent>
+            </DashboardPanel>
+        );
+    }
+
+    if (isError) {
+        return (
+            <DashboardPanel className="flex flex-col h-full">
+                <DashboardPanelHeader className="bg-emerald-500/10">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-lg bg-emerald-500 flex items-center justify-center shadow-sm">
+                            <MessageSquareIcon className="w-5 h-5 text-white" />
+                        </div>
+                        <div>
+                            <h3 className="font-bold text-lg text-slate-800 dark:text-white">Pesan Orang Tua</h3>
+                            <p className="text-xs text-rose-600 dark:text-rose-400">
+                                Gagal memuat pesan
+                            </p>
+                        </div>
+                    </div>
+                </DashboardPanelHeader>
+                <DashboardPanelContent className="flex flex-col items-center justify-center text-center py-8 gap-3">
+                    <p className="text-sm text-slate-600 dark:text-slate-400">
+                        Terjadi kendala saat mengambil pesan orang tua.
+                    </p>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => refetch()}
+                        className="rounded-xl"
+                    >
+                        Coba Lagi
+                    </Button>
                 </DashboardPanelContent>
             </DashboardPanel>
         );

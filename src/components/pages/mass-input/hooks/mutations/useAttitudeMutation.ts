@@ -5,6 +5,9 @@ import { recordAction } from '../../../../../services/UndoManager';
 import { schoolDate } from '../../../../../utils/reminderDates';
 import * as functionalQueue from '../../../../../services/offline/functionalQueue';
 import { isNetworkError } from '../../../../../services/queuedGradeSync';
+import { fetchAllPages } from '../../../../../utils/fetchAllPages';
+
+const STUDENT_ID_CHUNK_SIZE = 100;
 
 /** Mutation outcome that saved the main data but needs the teacher's attention. */
 export interface MutationWarning {
@@ -20,11 +23,12 @@ interface ExecuteAttitudeMutationParams {
     attitudeDate?: string;
     attitudeNotes?: string;
     subjectGradeInfo: { semester: string };
-    activeSemester: { id: string } | null | undefined;
+    activeSemester: { id: string; is_locked?: boolean | null } | null | undefined;
     /** Semester resolved from the attitude date. Takes precedence when provided. */
-    attitudeSemester?: { id: string } | null;
+    attitudeSemester?: { id: string; is_locked?: boolean | null } | null;
     shouldBypassGuard: boolean;
     getDuplicateGuardWindowIso: () => string;
+    isSemesterLocked?: boolean;
 }
 
 const ATTITUDE_SUMMARY_SUBJECT = 'Sikap & Pembiasaan';
@@ -203,22 +207,40 @@ async function syncAttitudeSummary(
 ): Promise<number> {
     if (rows.length === 0) return 0;
 
-    let existingQuery = supabase
-        .from('attitude_records')
-        .select('id, student_id, notes')
-        .in('student_id', rows.map(r => r.student_id))
-        .eq('subject', ATTITUDE_SUMMARY_SUBJECT)
-        .eq('assessment_name', activityName)
-        .is('deleted_at', null);
-    existingQuery = semesterId ? existingQuery.eq('semester_id', semesterId) : existingQuery.is('semester_id', null);
+    const rowStudentIds = rows.map(r => r.student_id);
+    const existingRows: { id: string; student_id: string; notes: string | null }[] = [];
+    for (let i = 0; i < rowStudentIds.length; i += STUDENT_ID_CHUNK_SIZE) {
+        const chunk = rowStudentIds.slice(i, i + STUDENT_ID_CHUNK_SIZE);
+        const buildExistingQuery = () => {
+            const q = supabase
+                .from('attitude_records')
+                .select('id, student_id, notes')
+                .in('student_id', chunk)
+                .eq('subject', ATTITUDE_SUMMARY_SUBJECT)
+                .eq('assessment_name', activityName)
+                .is('deleted_at', null);
+            return semesterId ? q.eq('semester_id', semesterId) : q.is('semester_id', null);
+        };
 
-    const { data: existingRows, error: existingError } = await existingQuery;
-    if (existingError) {
-        if (isNetworkError(existingError)) throw existingError;
-        return rows.length;
+        try {
+            const baseQuery = buildExistingQuery();
+            if (typeof baseQuery.order === 'function' && typeof baseQuery.range === 'function') {
+                const chunkRows = await fetchAllPages<{ id: string; student_id: string; notes: string | null }>(
+                    (from, to) => buildExistingQuery().order('id').range(from, to),
+                );
+                existingRows.push(...chunkRows);
+            } else {
+                const { data, error: existingError } = await baseQuery;
+                if (existingError) throw existingError;
+                existingRows.push(...((data || []) as { id: string; student_id: string; notes: string | null }[]));
+            }
+        } catch (existingError) {
+            if (isNetworkError(existingError)) throw existingError;
+            return rows.length;
+        }
     }
 
-    const existingByStudent = new Map((existingRows || []).map(r => [r.student_id, r]));
+    const existingByStudent = new Map(existingRows.map(r => [r.student_id, r]));
     let failed = 0;
 
     for (const row of rows) {
@@ -273,7 +295,12 @@ export async function executeAttitudeMutation({
     attitudeSemester,
     shouldBypassGuard,
     getDuplicateGuardWindowIso: _getDuplicateGuardWindowIso,
+    isSemesterLocked = false,
 }: ExecuteAttitudeMutationParams): Promise<string | MutationWarning> {
+    const effectiveSemester = attitudeSemester === undefined ? activeSemester : attitudeSemester;
+    if (isSemesterLocked || effectiveSemester?.is_locked) {
+        throw new Error('Semester ini sedang terkunci dan tidak dapat diubah.');
+    }
     const targetStudentIds = Array.from(new Set(selectedStudentIds));
     if (targetStudentIds.length === 0) {
         throw new Error('Pilih minimal satu siswa untuk diberi poin sikap.');

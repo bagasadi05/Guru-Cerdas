@@ -33,13 +33,16 @@ export const AdminPage: React.FC = () => {
         // Stats
         stats,
         statsLoading,
+        statsError,
         fetchStats,
         // System Health
         systemHealth,
+        isChecking,
         checkSystemHealth,
         // Logs
         activityLogs,
         logsLoading,
+        logsError,
         logSearchTerm,
         setLogSearchTerm,
         logPage,
@@ -75,6 +78,7 @@ export const AdminPage: React.FC = () => {
         newName,
         setNewName,
         updating,
+        isDeleting,
         deleteModal,
         setDeleteModal,
         undoToast,
@@ -105,111 +109,127 @@ export const AdminPage: React.FC = () => {
                 />
 
                 {/* Tab Content */}
-                {activeTab === 'overview' && (
-                    <OverviewTab
-                        stats={stats}
-                        statsLoading={statsLoading}
-                        onTabChange={setActiveTab}
-                    />
-                )}
+                <div
+                    role="tabpanel"
+                    id={`admin-tabpanel-${activeTab}`}
+                    aria-labelledby={`admin-tab-${activeTab}`}
+                    tabIndex={0}
+                    className="focus:outline-none"
+                >
+                    {activeTab === 'overview' && (
+                        <OverviewTab
+                            stats={stats}
+                            statsLoading={statsLoading}
+                            loading={statsLoading}
+                            error={statsError}
+                            onTabChange={setActiveTab}
+                        />
+                    )}
 
-                {activeTab === 'students' && (
-                    <StudentsMasterDataTab />
-                )}
+                    {activeTab === 'students' && (
+                        <StudentsMasterDataTab />
+                    )}
 
-                {activeTab === 'classes' && (
-                    <ClassesMasterDataTab onLogAction={logAdminAction} />
-                )}
-                {activeTab === 'academic' && (
-                    <SemesterManagement />
-                )}
+                    {activeTab === 'classes' && (
+                        <ClassesMasterDataTab onLogAction={logAdminAction} />
+                    )}
+                    {activeTab === 'academic' && (
+                        <SemesterManagement />
+                    )}
 
-                {activeTab === 'users' && (
-                    <UsersTab
-                        users={users}
-                        deletedUsers={deletedUsers}
-                        usersLoading={usersLoading}
-                        searchTerm={searchTerm}
-                        setSearchTerm={setSearchTerm}
-                        roleFilter={roleFilter}
-                        setRoleFilter={setRoleFilter}
-                        userPage={userPage}
-                        setUserPage={setUserPage}
-                        deletedPage={deletedPage}
-                        setDeletedPage={setDeletedPage}
-                        editingUserId={editingUserId}
-                        setEditingUserId={setEditingUserId}
-                        newRole={newRole}
-                        setNewRole={setNewRole}
-                        newName={newName}
-                        setNewName={setNewName}
-                        updating={updating}
-                        handleUpdateUser={handleUpdateUser}
-                        handleToggleApproval={handleToggleApproval}
-                        openDeleteModal={openDeleteModal}
-                        restoreUser={restoreUser}
-                        permanentDeleteUser={permanentDeleteUser}
-                        userTotal={userTotal}
-                        deletedTotal={deletedTotal}
-                        showDeletedUsers={showDeletedUsers}
-                        setShowDeletedUsers={setShowDeletedUsers}
-                        onRefreshRequested={() => {
-                            fetchStats();
-                            fetchUsers();
-                            fetchActivityLogs();
-                        }}
-                    />
-                )}
+                    {activeTab === 'users' && (
+                        <UsersTab
+                            currentUserId={user?.id}
+                            users={users}
+                            deletedUsers={deletedUsers}
+                            usersLoading={usersLoading}
+                            searchTerm={searchTerm}
+                            setSearchTerm={setSearchTerm}
+                            roleFilter={roleFilter}
+                            setRoleFilter={setRoleFilter}
+                            userPage={userPage}
+                            setUserPage={setUserPage}
+                            deletedPage={deletedPage}
+                            setDeletedPage={setDeletedPage}
+                            editingUserId={editingUserId}
+                            setEditingUserId={setEditingUserId}
+                            newRole={newRole}
+                            setNewRole={setNewRole}
+                            newName={newName}
+                            setNewName={setNewName}
+                            updating={updating}
+                            isDeleting={isDeleting}
+                            handleUpdateUser={handleUpdateUser}
+                            handleToggleApproval={handleToggleApproval}
+                            openDeleteModal={openDeleteModal}
+                            restoreUser={restoreUser}
+                            permanentDeleteUser={permanentDeleteUser}
+                            userTotal={userTotal}
+                            deletedTotal={deletedTotal}
+                            showDeletedUsers={showDeletedUsers}
+                            setShowDeletedUsers={setShowDeletedUsers}
+                            onLogAction={logAdminAction}
+                            onRefreshRequested={() => {
+                                fetchStats();
+                                fetchUsers();
+                                fetchActivityLogs();
+                            }}
+                        />
+                    )}
 
-                {activeTab === 'announcements' && (
-                    <AnnouncementsTab
-                        announcements={announcements}
-                        announcementsLoading={announcementsLoading}
-                        onCreateAnnouncement={handleCreateAnnouncement}
-                        onDeleteAnnouncement={handleDeleteAnnouncement}
-                    />
-                )}
+                    {activeTab === 'announcements' && (
+                        <AnnouncementsTab
+                            announcements={announcements}
+                            announcementsLoading={announcementsLoading}
+                            onCreateAnnouncement={handleCreateAnnouncement}
+                            onDeleteAnnouncement={handleDeleteAnnouncement}
+                        />
+                    )}
 
-                {activeTab === 'assignments' && (
-                    <TeacherAssignmentsTab
-                        currentUserId={user?.id}
-                        onLogAction={async (tableName, action, recordId, oldData, newData) => {
-                            await logAdminAction(tableName, action, recordId, oldData, newData);
-                            fetchActivityLogs();
-                        }}
-                    />
-                )}
+                    {activeTab === 'assignments' && (
+                        <TeacherAssignmentsTab
+                            currentUserId={user?.id}
+                            onLogAction={async (tableName, action, recordId, oldData, newData) => {
+                                await logAdminAction(tableName, action, recordId, oldData, newData);
+                                fetchActivityLogs();
+                            }}
+                        />
+                    )}
 
-                {activeTab === 'activity' && (
-                    <ActivityLogsTab
-                        activityLogs={activityLogs}
-                        logsLoading={logsLoading}
-                        logSearchTerm={logSearchTerm}
-                        setLogSearchTerm={setLogSearchTerm}
-                        logPage={logPage}
-                        setLogPage={setLogPage}
-                        logTotal={logTotal}
-                        fetchActivityLogs={fetchActivityLogs}
-                    />
-                )}
+                    {activeTab === 'activity' && (
+                        <ActivityLogsTab
+                            activityLogs={activityLogs}
+                            logsLoading={logsLoading}
+                            error={logsError}
+                            onRetry={fetchActivityLogs}
+                            logSearchTerm={logSearchTerm}
+                            setLogSearchTerm={setLogSearchTerm}
+                            logPage={logPage}
+                            setLogPage={setLogPage}
+                            logTotal={logTotal}
+                            fetchActivityLogs={fetchActivityLogs}
+                        />
+                    )}
 
-                {activeTab === 'system' && (
-                    <SystemTab
-                        systemHealth={systemHealth}
-                        checkSystemHealth={checkSystemHealth}
-                        stats={stats}
-                        deletedTotal={deletedTotal}
-                        logTotal={logTotal}
-                    />
-                )}
+                    {activeTab === 'system' && (
+                        <SystemTab
+                            systemHealth={systemHealth}
+                            isChecking={isChecking}
+                            checkSystemHealth={checkSystemHealth}
+                            stats={stats}
+                            deletedTotal={deletedTotal}
+                            logTotal={logTotal}
+                        />
+                    )}
 
-                {activeTab === 'modul-ajar-bank' && (
-                    <ModulAjarBankTab />
-                )}
+                    {activeTab === 'modul-ajar-bank' && (
+                        <ModulAjarBankTab />
+                    )}
 
-                {activeTab === 'notifications' && (
-                    <TelegramNotificationTab />
-                )}
+                    {activeTab === 'notifications' && (
+                        <TelegramNotificationTab />
+                    )}
+                </div>
 
                 {/* Error Toast */}
                 <AdminErrorToast
@@ -221,6 +241,7 @@ export const AdminPage: React.FC = () => {
                 <AdminDeleteUserModal
                     isOpen={deleteModal.show}
                     user={deleteModal.user}
+                    isDeleting={isDeleting}
                     onClose={() => setDeleteModal({ show: false, user: null })}
                     onConfirm={confirmSoftDelete}
                 />

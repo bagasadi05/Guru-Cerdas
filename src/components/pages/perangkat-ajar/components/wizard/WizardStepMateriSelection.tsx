@@ -43,7 +43,7 @@ export const WizardStepMateriSelection: React.FC<WizardStepMateriSelectionProps>
   totalAllocatedSem2,
 }) => {
   return (
-    <div className="space-y-4 animate-in fade-in duration-150">
+    <div className="space-y-4">
       <div>
         <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
           Pilih Cara Menentukan Materi & Tujuan Pembelajaran (TP):
@@ -136,10 +136,14 @@ export const WizardStepMateriSelection: React.FC<WizardStepMateriSelectionProps>
           </span>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              <label
+                htmlFor="wizard-chapters-sem1"
+                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+              >
                 Jumlah Bab Semester 1:
               </label>
               <input
+                id="wizard-chapters-sem1"
                 type="number"
                 min={1}
                 max={12}
@@ -149,10 +153,14 @@ export const WizardStepMateriSelection: React.FC<WizardStepMateriSelectionProps>
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              <label
+                htmlFor="wizard-chapters-sem2"
+                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+              >
                 Jumlah Bab Semester 2:
               </label>
               <input
+                id="wizard-chapters-sem2"
                 type="number"
                 min={1}
                 max={12}

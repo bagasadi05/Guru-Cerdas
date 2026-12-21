@@ -11,23 +11,28 @@ import * as fc from 'fast-check';
 vi.mock('../services/supabase', () => ({
     supabase: {
         from: vi.fn(() => {
-            const builder = {
-                select: vi.fn().mockReturnThis(),
+            const builder: Record<string, unknown> = {
+                select: vi.fn(),
                 insert: vi.fn().mockResolvedValue({ data: null, error: null }),
-                update: vi.fn().mockReturnThis(),
-                delete: vi.fn().mockReturnThis(),
-                eq: vi.fn().mockResolvedValue({ data: null, error: null }),
-                in: vi.fn().mockResolvedValue({ data: null, error: null }),
-                not: vi.fn().mockReturnThis(),
-                lt: vi.fn().mockReturnThis(),
-                order: vi.fn().mockReturnThis(),
-                range: vi.fn().mockReturnThis(),
+                update: vi.fn(),
+                delete: vi.fn(),
+                eq: vi.fn(),
+                in: vi.fn(),
+                is: vi.fn(),
+                not: vi.fn(),
+                lt: vi.fn(),
+                order: vi.fn(),
+                range: vi.fn(),
                 single: vi.fn().mockResolvedValue({ data: null, error: null }),
+                then: (resolve: (v: unknown) => void) => resolve({ data: null, error: null }),
             };
 
             builder.select = vi.fn().mockReturnValue(builder);
             builder.update = vi.fn().mockReturnValue(builder);
             builder.delete = vi.fn().mockReturnValue(builder);
+            builder.eq = vi.fn().mockReturnValue(builder);
+            builder.in = vi.fn().mockReturnValue(builder);
+            builder.is = vi.fn().mockReturnValue(builder);
             builder.not = vi.fn().mockReturnValue(builder);
             builder.lt = vi.fn().mockReturnValue(builder);
             builder.order = vi.fn().mockReturnValue(builder);

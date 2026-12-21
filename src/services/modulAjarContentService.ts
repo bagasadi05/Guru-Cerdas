@@ -110,33 +110,69 @@ function unpackBoilerplate(item: any): RefBoilerplateTopik | null {
   return result as RefBoilerplateTopik;
 }
 
+const ALLOWED_FASE = new Set(['A', 'B', 'C']);
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+function withLimit<T>(query: T, max: number): T {
+  const candidate = query as { limit?: (n: number) => T };
+  return typeof candidate.limit === 'function' ? candidate.limit(max) : query;
+}
+
+function buildBoilerplateVisibilityFilter(fase?: string): string {
+  const normalizedFase = fase?.trim().toUpperCase();
+  const safeFase = normalizedFase && ALLOWED_FASE.has(normalizedFase) ? normalizedFase : undefined;
+  const verifiedCore = 'content_status.eq.verified,and(is_verified.eq.true,content_status.is.null)';
+  return safeFase
+    ? `and(or(${verifiedCore}),or(fase.eq.${safeFase},fase.is.null))`
+    : verifiedCore;
+}
+
 export const modulAjarContentService = {
   // 0. Get Learning Models from DB
   async getLearningModels(): Promise<RefModelPembelajaran[]> {
-    const { data, error } = await supabase
-      .from('ref_model_pembelajaran')
-      .select('*, ref_sintaks_kegiatan(*)')
-      .order('nama_model', { ascending: true });
-      
-    if (error || !data) return [];
-    return data as unknown as RefModelPembelajaran[];
+    const query = withLimit(
+      supabase
+        .from('ref_model_pembelajaran')
+        .select('*, ref_sintaks_kegiatan(*)')
+        .order('nama_model', { ascending: true }),
+      100,
+    );
+    const { data, error } = await query;
+
+    if (error) {
+      console.error('[getLearningModels] Query gagal:', error);
+      throw new Error(`Gagal memuat model pembelajaran: ${error.message}`);
+    }
+    return (data ?? []) as unknown as RefModelPembelajaran[];
   },
   // 1a. Get Topik Recommendations
   async getTopikRecommendations(mapel: string): Promise<string[]> {
     const normMapel = mapel.toLowerCase().trim();
     if (!normMapel) return [];
-    
-    const { data, error } = await supabase
-      .from('ref_boilerplate_topik')
-      .select('topik')
-      .ilike('mata_pelajaran', `%${normMapel}%`)
-      .eq('content_status', 'verified');
-      
-    if (!error && data && data.length > 0) {
-      return Array.from(new Set(data.map(d => d.topik)));
+
+    const escapedMapel = escapeLikePattern(normMapel);
+    const query = withLimit(
+      supabase
+        .from('ref_boilerplate_topik')
+        .select('topik')
+        .ilike('mata_pelajaran', `%${escapedMapel}%`)
+        .eq('content_status', 'verified'),
+      100,
+    );
+    const { data, error } = await query;
+
+    if (error) {
+      console.error('[getTopikRecommendations] Query gagal:', error);
+      throw new Error(`Gagal memuat rekomendasi topik: ${error.message}`);
+    }
+    if (data && data.length > 0) {
+      return Array.from(new Set(data.map((d) => d.topik)));
     }
 
-    // Fallback topic recommendations if DB is unmigrated or loading
+    // Fallback topic recommendations if DB has no verified topics for this subject yet
     const FALLBACK_RECOMMENDATIONS: Record<string, string[]> = {
       'matematika': ['penjumlahan', 'pengurangan', 'perkalian', 'pembagian', 'pecahan'],
       'bahasa indonesia': ['kosa kata baru', 'kalimat efektif', 'karangan narasi', 'puisi anak'],
@@ -164,18 +200,23 @@ export const modulAjarContentService = {
   async getBoilerplate(mapel: string, topik: string, fase?: string): Promise<RefBoilerplateTopik | null> {
     const normMapel = mapel.toLowerCase().trim();
     const normTopik = topik.toLowerCase().trim();
+    const visibilityFilter = buildBoilerplateVisibilityFilter(fase);
 
     // Hanya konten yang sudah di-review/verified yang boleh dipakai guru lain.
     // Draf (draft_ai/draft_manual) milik guru lain tidak boleh bocor sebagai
     // boilerplate sebelum admin meninjau (alur Bank Bersama).
     // Baris lama (pra-pipeline AI) hanya punya is_verified=true tanpa content_status —
     // tangkap keduanya agar konten verified tidak "hilang" dari guru.
-    const query = supabase
-      .from('ref_boilerplate_topik')
-      .select('*')
-      .eq('mata_pelajaran', normMapel)
-      .eq('topik', normTopik)
-      .or(`content_status.eq.verified,and(is_verified.eq.true,content_status.is.null)${fase ? `,fase.eq.${fase},fase.is.null` : ''}`);
+    // Predikat fase dikelompokkan dengan AND(...) agar tidak membocorkan baris belum verified.
+    const query = withLimit(
+      supabase
+        .from('ref_boilerplate_topik')
+        .select('*')
+        .eq('mata_pelajaran', normMapel)
+        .eq('topik', normTopik)
+        .or(visibilityFilter),
+      20,
+    );
 
     // Cek error! Query yang gagal (RLS/network/kolom hilang) TIDAK boleh
     // disamakan dengan "bank kosong" — nanti UI menyesatkan guru.
@@ -189,13 +230,18 @@ export const modulAjarContentService = {
       return unpackBoilerplate(specificMatch || exactMatches[0]);
     }
 
-    // Fallback ilike
-    const fallbackQuery = supabase
-      .from('ref_boilerplate_topik')
-      .select('*')
-      .ilike('mata_pelajaran', `%${normMapel}%`)
-      .ilike('topik', `%${normTopik}%`)
-      .or(`content_status.eq.verified,and(is_verified.eq.true,content_status.is.null)${fase ? `,fase.eq.${fase},fase.is.null` : ''}`);
+    // Fallback ilike dengan escaping karakter wildcard LIKE
+    const escapedMapel = escapeLikePattern(normMapel);
+    const escapedTopik = escapeLikePattern(normTopik);
+    const fallbackQuery = withLimit(
+      supabase
+        .from('ref_boilerplate_topik')
+        .select('*')
+        .ilike('mata_pelajaran', `%${escapedMapel}%`)
+        .ilike('topik', `%${escapedTopik}%`)
+        .or(visibilityFilter),
+      20,
+    );
 
     const { data: partialMatches, error: partialError } = await fallbackQuery;
     if (partialError) {
@@ -216,14 +262,26 @@ export const modulAjarContentService = {
     // PostgREST rejects it: invalid input syntax for type uuid (HTTP 400).
     const resolvedId = await resolveModelId(modelId);
     if (!resolvedId) return [];
-    const { data, error } = await supabase.from('ref_sintaks_kegiatan').select('*').eq('model_id', resolvedId).order('urutan', { ascending: true });
-    
-    if (error || !data) return [];
+    const query = withLimit(
+      supabase
+        .from('ref_sintaks_kegiatan')
+        .select('*')
+        .eq('model_id', resolvedId)
+        .order('urutan', { ascending: true }),
+      50,
+    );
+    const { data, error } = await query;
+
+    if (error) {
+      console.error('[getSintaksKegiatan] Query gagal:', error);
+      throw new Error(`Gagal memuat sintaks kegiatan: ${error.message}`);
+    }
+    if (!data) return [];
 
     return data.map((item) => {
       let kegiatanGuru = item.kegiatan_guru;
       let kegiatanSiswa = item.kegiatan_siswa;
-      
+
       // Interpolate {topik}, {mapel}, {kelas}
       for (const [key, value] of Object.entries(placeholders)) {
         const regex = new RegExp(`{${key}}`, 'gi');
@@ -236,29 +294,61 @@ export const modulAjarContentService = {
 
   // 3. Get Rubrik Templates
   async getRubrikTemplates(kategori: string): Promise<RefRubrikTemplate[]> {
-    const { data, error } = await (supabase as any).from('ref_rubrik_template').select('*').eq('kategori', kategori).order('urutan', { ascending: true });
-    if (error || !data) return [];
-    return data as RefRubrikTemplate[];
+    const query = withLimit(
+      (supabase as any)
+        .from('ref_rubrik_template')
+        .select('*')
+        .eq('kategori', kategori)
+        .order('urutan', { ascending: true }),
+      50,
+    );
+    const { data, error } = await query;
+    if (error) {
+      console.error('[getRubrikTemplates] Query gagal:', error);
+      throw new Error(`Gagal memuat template rubrik: ${error.message}`);
+    }
+    return (data ?? []) as RefRubrikTemplate[];
   },
 
   // 4. Get Tema KBC
   async getTemaKbc(): Promise<RefTemaKbc[]> {
-    const { data, error } = await supabase.from('ref_tema_kbc').select('*').order('urutan', { ascending: true });
-    if (error || !data) return [];
-    return data as unknown as RefTemaKbc[];
+    const query = withLimit(
+      supabase.from('ref_tema_kbc').select('*').order('urutan', { ascending: true }),
+      50,
+    );
+    const { data, error } = await query;
+    if (error) {
+      console.error('[getTemaKbc] Query gagal:', error);
+      throw new Error(`Gagal memuat tema KBC: ${error.message}`);
+    }
+    return (data ?? []) as unknown as RefTemaKbc[];
   },
 
   // 5. Get Materi Insersi by Tema
   async getMateriInsersi(temaId: string): Promise<RefMateriInsersi[]> {
-    const { data, error } = await supabase.from('ref_materi_insersi').select('*').eq('tema_id', temaId);
-    if (error || !data) return [];
-    return data as unknown as RefMateriInsersi[];
+    const query = withLimit(
+      supabase.from('ref_materi_insersi').select('*').eq('tema_id', temaId),
+      100,
+    );
+    const { data, error } = await query;
+    if (error) {
+      console.error('[getMateriInsersi] Query gagal:', error);
+      throw new Error(`Gagal memuat materi insersi: ${error.message}`);
+    }
+    return (data ?? []) as unknown as RefMateriInsersi[];
   },
 
   // 6. Get Bank TP & IKTP
   async getBankTp(cpId: string): Promise<RefBankTpIktp[]> {
-    const { data, error } = await (supabase as any).from('ref_bank_tp_iktp').select('*').eq('cp_id', cpId);
-    if (error || !data) return [];
-    return data as unknown as RefBankTpIktp[];
+    const query = withLimit(
+      (supabase as any).from('ref_bank_tp_iktp').select('*').eq('cp_id', cpId),
+      100,
+    );
+    const { data, error } = await query;
+    if (error) {
+      console.error('[getBankTp] Query gagal:', error);
+      throw new Error(`Gagal memuat bank TP & IKTP: ${error.message}`);
+    }
+    return (data ?? []) as unknown as RefBankTpIktp[];
   }
 };

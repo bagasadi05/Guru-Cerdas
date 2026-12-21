@@ -107,7 +107,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                         <button
                             type="button"
                             onClick={onOpenFullAudit}
-                            className="inline-flex items-center gap-1 self-start sm:self-center min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/40 dark:hover:text-brand-300 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                            className="inline-flex items-center gap-1 self-start sm:self-center min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/40 dark:hover:text-brand-300 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                         >
                             <span>Audit Lengkap</span>
                             <ChevronRight className="w-3.5 h-3.5" />
@@ -125,7 +125,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                         <button
                             type="button"
                             onClick={() => onInputGrade({})}
-                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
                         >
                             <ClipboardPen className="w-3.5 h-3.5" />
                             <span>Input PH</span>
@@ -151,7 +151,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                                     type="button"
                                     aria-pressed={effectiveSubjectFilter === 'all'}
                                     onClick={() => setSubjectFilter('all')}
-                                    className={`shrink-0 min-h-[38px] px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                                    className={`shrink-0 min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                                         effectiveSubjectFilter === 'all'
                                             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
                                             : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -167,7 +167,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                                             type="button"
                                             aria-pressed={active}
                                             onClick={() => setSubjectFilter(subject)}
-                                            className={`shrink-0 min-h-[38px] px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                                            className={`shrink-0 min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                                                 active
                                                     ? 'bg-amber-600 text-white shadow-xs'
                                                     : 'bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/50 hover:bg-amber-100 dark:hover:bg-amber-900/40'
@@ -197,7 +197,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                                             assessmentName: firstItem?.assessmentName,
                                         });
                                     }}
-                                    className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[32px] px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                                 >
                                     <ClipboardPen className="w-3.5 h-3.5" />
                                     <span>
@@ -228,11 +228,11 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                                                         {student.studentName}
                                                     </Link>
                                                     {student.className && student.className !== '-' && (
-                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xxs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                                             {formatClassBadge(student.className)}
                                                         </span>
                                                     )}
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xxs font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
                                                         Belum {student.filteredItems.length} PH
                                                     </span>
                                                 </div>
@@ -253,7 +253,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                                                                     })
                                                                 }
                                                                 title={`Sudah dinilai ${item.gradedCount}/${item.classSize} siswa di kelas — klik untuk input nilai ${item.subject} (${item.assessmentName})`}
-                                                                className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                                                                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                                                             >
                                                                 <span>{item.subject}</span>
                                                                 <span className="font-extrabold tabular-nums">
@@ -270,7 +270,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                                                 <Link
                                                     to={`/siswa/${student.studentId}`}
                                                     aria-label={`Lihat profil ${student.studentName}`}
-                                                    className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                                                    className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                                                 >
                                                     <User className="w-3.5 h-3.5" />
                                                     <span>Profil</span>
@@ -285,7 +285,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                                                                 assessmentName: primaryItem.assessmentName,
                                                             })
                                                         }
-                                                        className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg bg-brand-50 dark:bg-brand-950/40 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800/60 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                                                        className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg bg-brand-50 dark:bg-brand-950/40 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800/60 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                                                     >
                                                         <ClipboardPen className="w-3.5 h-3.5" />
                                                         <span>Input Nilai</span>

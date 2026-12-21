@@ -27,12 +27,14 @@ export function useModulAjarHistory(userId: string | undefined) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const historyRef = useRef(history);
+  const fetchSeqRef = useRef(0);
   useEffect(() => {
     historyRef.current = history;
   }, [history]);
 
   const fetchHistory = useCallback(async () => {
     if (!userId) return;
+    const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     try {
       const { data, error: queryError } = await supabase
@@ -41,20 +43,22 @@ export function useModulAjarHistory(userId: string | undefined) {
         .eq('user_id', userId)
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
+      if (seq !== fetchSeqRef.current) return;
       if (queryError) {
         console.error('Failed to load history:', queryError);
         setError(`Gagal memuat riwayat: ${queryError.message}`);
-        setHistory([]);
       } else {
         setHistory((data || []) as LessonPlanListItem[]);
         setError(null);
       }
     } catch (e) {
+      if (seq !== fetchSeqRef.current) return;
       console.error('Failed to load history:', e);
       setError('Gagal memuat riwayat. Periksa koneksi lalu coba lagi.');
-      setHistory([]);
     } finally {
-      setIsLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [userId]);
 
@@ -66,13 +70,27 @@ export function useModulAjarHistory(userId: string | undefined) {
   const loadPlanContent = useCallback(
     async (plan: { id: string; generated_content?: string | null }): Promise<string | null> => {
       if (plan.generated_content) return plan.generated_content;
-      const { data, error: queryError } = await supabase
-        .from('lesson_plans')
-        .select('generated_content')
-        .eq('id', plan.id)
-        .single();
-      if (queryError || !data?.generated_content) return null;
-      return data.generated_content as string;
+      try {
+        const { data, error: queryError } = await supabase
+          .from('lesson_plans')
+          .select('generated_content')
+          .eq('id', plan.id)
+          .single();
+        if (queryError) {
+          console.error('Failed to load plan content:', queryError);
+          setError(`Gagal memuat isi dokumen: ${queryError.message}`);
+          return null;
+        }
+        if (!data?.generated_content) {
+          console.warn('Plan content is empty for id:', plan.id);
+          return null;
+        }
+        return data.generated_content as string;
+      } catch (e) {
+        console.error('Failed to load plan content:', e);
+        setError('Gagal memuat isi dokumen. Periksa koneksi lalu coba lagi.');
+        return null;
+      }
     },
     [],
   );

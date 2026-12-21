@@ -91,7 +91,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
   onExportComparativeReport,
 }) => {
   const [renderedAt] = React.useState(() => Date.now());
-  const shouldReduceMotion = useReducedMotion();
+  const { shouldReduceMotion } = useReducedMotion();
 
   const chartSize = 260;
   const centerX = chartSize / 2;
@@ -113,7 +113,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
             strokeWidth={8}
           />
           <div>
-            <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Rata-rata Semester 1</p>
+            <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Rata-rata Semester 1</p>
             <h4 className="text-lg font-extrabold text-slate-800 dark:text-white mt-0.5">Semester Ganjil</h4>
             <span className="mt-2 inline-flex items-center rounded-full bg-brand-50 text-brand-700 dark:bg-brand-950/30 dark:text-brand-400 px-2 py-0.5 text-xxs font-bold">
               {sem1Academic.length} Rekor Nilai
@@ -130,7 +130,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
             strokeWidth={8}
           />
           <div>
-            <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Rata-rata Semester 2</p>
+            <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Rata-rata Semester 2</p>
             <h4 className="text-lg font-extrabold text-slate-800 dark:text-white mt-0.5">Semester Genap</h4>
             <span className="mt-2 inline-flex items-center rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 px-2 py-0.5 text-xxs font-bold">
               {sem2Academic.length} Rekor Nilai
@@ -335,7 +335,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                     {/* Semester 1 Bar */}
                     {item.sem1 !== null && (
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xxs text-slate-400 font-semibold w-7">Sem 1</span>
+                        <span className="text-xxs text-slate-500 dark:text-slate-400 font-semibold w-7">Sem 1</span>
                         <div className="flex-1 h-2 bg-slate-200/50 dark:bg-slate-700 rounded-full overflow-hidden">
                           <div 
                             className="h-full rounded-full bg-gradient-to-r from-brand-600 to-brand-700 transition-all duration-500" 
@@ -348,7 +348,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                     {/* Semester 2 Bar */}
                     {item.sem2 !== null && (
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xxs text-slate-400 font-semibold w-7">Sem 2</span>
+                        <span className="text-xxs text-slate-500 dark:text-slate-400 font-semibold w-7">Sem 2</span>
                         <div className="flex-1 h-2 bg-slate-200/50 dark:bg-slate-700 rounded-full overflow-hidden">
                           <div 
                             className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-600 transition-all duration-500" 
@@ -380,26 +380,26 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="bg-slate-50 dark:bg-slate-850 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[11px] text-slate-400 font-semibold">SEMESTER 1</p>
+              <p className="text-xxs text-slate-500 dark:text-slate-400 font-semibold">SEMESTER 1</p>
               <p className="text-2xl font-bold mt-1 text-brand-600 dark:text-brand-400">
                 {compAttendanceStats.sem1.percentage}%
               </p>
-              <p className="text-xxs text-slate-500 mt-2 font-medium">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 mt-2 font-medium">
                 Hadir: {compAttendanceStats.sem1.hadir} hari
               </p>
-              <p className="text-xxs text-slate-400 mt-1">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 mt-1">
                 S/I/A: {compAttendanceStats.sem1.sakit}/{compAttendanceStats.sem1.izin}/{compAttendanceStats.sem1.alpha}
               </p>
             </div>
-            <div className="bg-slate-50 dark:bg-slate-855 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[11px] text-slate-400 font-semibold">SEMESTER 2</p>
+            <div className="bg-slate-50 dark:bg-slate-850 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 font-semibold">SEMESTER 2</p>
               <p className="text-2xl font-bold mt-1 text-emerald-600 dark:text-emerald-400">
                 {compAttendanceStats.sem2.percentage}%
               </p>
-              <p className="text-xxs text-slate-500 mt-2 font-medium">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 mt-2 font-medium">
                 Hadir: {compAttendanceStats.sem2.hadir} hari
               </p>
-              <p className="text-xxs text-slate-400 mt-1">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 mt-1">
                 S/I/A: {compAttendanceStats.sem2.sakit}/{compAttendanceStats.sem2.izin}/{compAttendanceStats.sem2.alpha}
               </p>
             </div>
@@ -421,20 +421,20 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="bg-slate-50 dark:bg-slate-850 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[11px] text-slate-400 font-semibold">SEMESTER 1</p>
+              <p className="text-xxs text-slate-500 dark:text-slate-400 font-semibold">SEMESTER 1</p>
               <p className="text-2xl font-bold mt-1 text-slate-700 dark:text-slate-300">
                 {compViolationStats.sem1.points}
               </p>
-              <p className="text-xxs text-slate-500 mt-2 font-medium">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 mt-2 font-medium">
                 {compViolationStats.sem1.count} Pelanggaran
               </p>
             </div>
-            <div className="bg-slate-50 dark:bg-slate-855 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[11px] text-slate-400 font-semibold">SEMESTER 2</p>
+            <div className="bg-slate-50 dark:bg-slate-850 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 font-semibold">SEMESTER 2</p>
               <p className={`text-2xl font-bold mt-1 ${compViolationStats.sem2.points > compViolationStats.sem1.points ? 'text-rose-600 dark:text-rose-400 font-extrabold' : 'text-emerald-600 dark:text-emerald-400'}`}>
                 {compViolationStats.sem2.points}
               </p>
-              <p className="text-xxs text-slate-500 mt-2 font-medium">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 mt-2 font-medium">
                 {compViolationStats.sem2.count} Pelanggaran
               </p>
             </div>
@@ -456,20 +456,20 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="bg-slate-50 dark:bg-slate-850 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[11px] text-slate-400 font-semibold">SEMESTER 1</p>
+              <p className="text-xxs text-slate-500 dark:text-slate-400 font-semibold">SEMESTER 1</p>
               <p className="text-2xl font-bold mt-1 text-slate-700 dark:text-slate-300">
                 {sem1Quizzes.reduce((sum, q) => sum + (q.points || 0), 0)}
               </p>
-              <p className="text-xxs text-slate-500 mt-2 font-medium">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 mt-2 font-medium">
                 {sem1Quizzes.length} Aktivitas
               </p>
             </div>
-            <div className="bg-slate-50 dark:bg-slate-855 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[11px] text-slate-400 font-semibold">SEMESTER 2</p>
+            <div className="bg-slate-50 dark:bg-slate-850 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 font-semibold">SEMESTER 2</p>
               <p className="text-2xl font-bold mt-1 text-emerald-600 dark:text-emerald-400">
                 {sem2Quizzes.reduce((sum, q) => sum + (q.points || 0), 0)}
               </p>
-              <p className="text-xxs text-slate-500 mt-2 font-medium">
+              <p className="text-xxs text-slate-500 dark:text-slate-400 mt-2 font-medium">
                 {sem2Quizzes.length} Aktivitas
               </p>
             </div>
@@ -500,11 +500,24 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
             onClick={onGenerateComparativeAnalysis}
             size="lg"
             disabled={sem1Academic.length === 0 || sem2Academic.length === 0}
+            aria-describedby={sem1Academic.length === 0 || sem2Academic.length === 0 ? 'comp-analysis-disabled-reason' : undefined}
             className="bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-700 hover:to-brand-800 shadow-md transition-all duration-300"
           >
             <SparklesIcon className="w-5 h-5 mr-2" />
             Jalankan Analisis Perbandingan AI
           </Button>
+          {(sem1Academic.length === 0 || sem2Academic.length === 0) && (
+            <p
+              id="comp-analysis-disabled-reason"
+              className="mt-3 text-xs font-medium text-amber-800 dark:text-amber-300 text-center max-w-md"
+            >
+              {sem1Academic.length === 0 && sem2Academic.length === 0
+                ? 'Tombol dinonaktifkan karena nilai Semester 1 dan Semester 2 belum tersedia.'
+                : sem1Academic.length === 0
+                  ? 'Tombol dinonaktifkan karena nilai Semester 1 belum tersedia.'
+                  : 'Tombol dinonaktifkan karena nilai Semester 2 belum tersedia.'}
+            </p>
+          )}
         </div>
       ) : (
         <div className="space-y-8">
@@ -530,7 +543,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                     <CardDescription className="mt-1 font-medium text-slate-600 dark:text-slate-400 text-xs">
                       {studentData.student.name} • Tahun Ajaran {activeAcademicYear?.name || 'Aktif'}
                       {compGeneratedAt && (
-                        <span className="ml-2 text-slate-400 dark:text-slate-500">
+                        <span className="ml-2 text-slate-500 dark:text-slate-400">
                           • Dibuat: {new Date(compGeneratedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                         </span>
                       )}
@@ -591,7 +604,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                 <span className="text-2xl">🧠</span>
                 <div>
                   <h4 className="font-bold text-slate-800 dark:text-slate-200 text-base">Perkembangan Kognitif (Belajar & Akademik)</h4>
-                  <p className="text-xs text-slate-400">Ulasan perbandingan proses belajar dan pencapaian akademik ananda</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Ulasan perbandingan proses belajar dan pencapaian akademik ananda</p>
                 </div>
               </div>
 
@@ -602,7 +615,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                   </h5>
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[11px] font-bold text-slate-400 mb-1">Kekuatan Belajar</p>
+                      <p className="text-xxs font-bold text-slate-500 dark:text-slate-400 mb-1">Kekuatan Belajar</p>
                       <ul className="list-disc pl-4 text-xs text-slate-600 dark:text-slate-300 space-y-1 font-medium">
                         {comparativeAnalysis.cognitive.semester1Strengths.map((str, idx) => (
                           <li key={idx}>{stripMarkdown(str)}</li>
@@ -618,7 +631,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                   </h5>
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[11px] font-bold text-slate-400 mb-1">Kekuatan Belajar</p>
+                      <p className="text-xxs font-bold text-slate-500 dark:text-slate-400 mb-1">Kekuatan Belajar</p>
                       <ul className="list-disc pl-4 text-xs text-slate-600 dark:text-slate-300 space-y-1 font-medium">
                         {comparativeAnalysis.cognitive.semester2Strengths.map((str, idx) => (
                           <li key={idx}>{stripMarkdown(str)}</li>
@@ -645,7 +658,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                 <span className="text-2xl">❤️</span>
                 <div>
                   <h4 className="font-bold text-slate-800 dark:text-slate-200 text-base">Perkembangan Afektif (Karakter & Sosial)</h4>
-                  <p className="text-xs text-slate-400">Ulasan perbandingan karakter mulia, emosional, dan sosial ananda</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Ulasan perbandingan karakter mulia, emosional, dan sosial ananda</p>
                 </div>
               </div>
               
@@ -656,7 +669,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                   </h5>
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[11px] font-bold text-slate-400 mb-1">Karakter Unggul</p>
+                      <p className="text-xxs font-bold text-slate-500 dark:text-slate-400 mb-1">Karakter Unggul</p>
                       <ul className="list-disc pl-4 text-xs text-slate-600 dark:text-slate-300 space-y-1 font-medium">
                         {comparativeAnalysis.affective.semester1PositiveCharacters.map((char, idx) => (
                           <li key={idx}>{stripMarkdown(char)}</li>
@@ -672,7 +685,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                   </h5>
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[11px] font-bold text-slate-400 mb-1">Karakter Unggul</p>
+                      <p className="text-xxs font-bold text-slate-500 dark:text-slate-400 mb-1">Karakter Unggul</p>
                       <ul className="list-disc pl-4 text-xs text-slate-600 dark:text-slate-300 space-y-1 font-medium">
                         {comparativeAnalysis.affective.semester2PositiveCharacters.map((char, idx) => (
                           <li key={idx}>{stripMarkdown(char)}</li>
@@ -699,7 +712,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                 <span className="text-2xl">🏃‍♂️</span>
                 <div>
                   <h4 className="font-bold text-slate-800 dark:text-slate-200 text-base">Perkembangan Psikomotorik (Fisik & Kreativitas)</h4>
-                  <p className="text-xs text-slate-400">Ulasan perbandingan motorik halus/kasar, olahraga, dan kreativitas ananda</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Ulasan perbandingan motorik halus/kasar, olahraga, dan kreativitas ananda</p>
                 </div>
               </div>
               
@@ -710,7 +723,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                   </h5>
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[11px] font-bold text-slate-400 mb-1">Keterampilan Kuat</p>
+                      <p className="text-xxs font-bold text-slate-500 dark:text-slate-400 mb-1">Keterampilan Kuat</p>
                       <ul className="list-disc pl-4 text-xs text-slate-600 dark:text-slate-300 space-y-1 font-medium">
                         {comparativeAnalysis.psychomotor.semester1Skills.map((sk, idx) => (
                           <li key={idx}>{stripMarkdown(sk)}</li>
@@ -726,7 +739,7 @@ export const ComparativeAnalysisView: React.FC<ComparativeAnalysisViewProps> = (
                   </h5>
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[11px] font-bold text-slate-400 mb-1">Keterampilan Kuat</p>
+                      <p className="text-xxs font-bold text-slate-500 dark:text-slate-400 mb-1">Keterampilan Kuat</p>
                       <ul className="list-disc pl-4 text-xs text-slate-600 dark:text-slate-300 space-y-1 font-medium">
                         {comparativeAnalysis.psychomotor.semester2Skills.map((sk, idx) => (
                           <li key={idx}>{stripMarkdown(sk)}</li>

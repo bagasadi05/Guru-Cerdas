@@ -105,7 +105,7 @@ export const StudentsClassTabsHeader: React.FC<StudentsClassTabsHeaderProps> = (
           <button
             type="button"
             onClick={() => scroll('left')}
-            className="flex items-center justify-center w-10 h-10 rounded-full border border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl hover:bg-slate-100 dark:hover:bg-slate-800 shadow-md text-slate-700 dark:text-slate-200 pointer-events-auto transition-transform hover:scale-105 active:scale-95"
+            className="flex items-center justify-center min-h-[44px] min-w-[44px] rounded-full border border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl hover:bg-slate-100 dark:hover:bg-slate-800 shadow-md text-slate-700 dark:text-slate-200 pointer-events-auto transition-transform hover:scale-105 active:scale-95"
             aria-label="Kelas sebelumnya"
             title="Kelas sebelumnya"
           >
@@ -120,7 +120,7 @@ export const StudentsClassTabsHeader: React.FC<StudentsClassTabsHeaderProps> = (
           <button
             type="button"
             onClick={() => scroll('right')}
-            className="flex items-center justify-center w-10 h-10 rounded-full border border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl hover:bg-slate-100 dark:hover:bg-slate-800 shadow-md text-slate-700 dark:text-slate-200 pointer-events-auto transition-transform hover:scale-105 active:scale-95"
+            className="flex items-center justify-center min-h-[44px] min-w-[44px] rounded-full border border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl hover:bg-slate-100 dark:hover:bg-slate-800 shadow-md text-slate-700 dark:text-slate-200 pointer-events-auto transition-transform hover:scale-105 active:scale-95"
             aria-label="Kelas berikutnya"
             title="Kelas berikutnya"
           >

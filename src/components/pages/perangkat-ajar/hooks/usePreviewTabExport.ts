@@ -10,6 +10,7 @@ import type {
 } from '../../../../types/perangkatAjar';
 import { exportProtaToPdf } from '../../../../utils/protaPdfExport';
 import { exportPromesToPdf } from '../../../../utils/promesPdfExport';
+import { toSafeFileName } from '../../../../utils/perangkatAjarPackage';
 
 // exportPerangkatAjar pulls in docx/JSZip (~400 KB); load it only on export.
 const loadOfficeExport = () => import('../../../../utils/exportPerangkatAjar');
@@ -75,7 +76,7 @@ export function usePreviewTabExport({
           items: protaItems,
           validation,
         });
-        downloadBlob(blob, `Prota_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}.xlsx`);
+        downloadBlob(blob, `${toSafeFileName(`Prota_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}`)}.xlsx`);
       } else {
         const sem = selectedDoc === 'PROMES_1' ? 1 : 2;
         const targetCells = getPromesCellsForSemester(sem);
@@ -85,7 +86,7 @@ export function usePreviewTabExport({
           weeks: kaldikWeeks,
           cells: targetCells,
         });
-        downloadBlob(blob, `Promes_Sem${sem}_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}.xlsx`);
+        downloadBlob(blob, `${toSafeFileName(`Promes_Sem${sem}_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}`)}.xlsx`);
       }
       toast.success('File Microsoft Excel (.xlsx) berhasil diunduh!');
     } catch (err) {
@@ -106,7 +107,7 @@ export function usePreviewTabExport({
           items: protaItems,
           validation,
         });
-        downloadBlob(blob, `Prota_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}.docx`);
+        downloadBlob(blob, `${toSafeFileName(`Prota_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}`)}.docx`);
       } else {
         const sem = selectedDoc === 'PROMES_1' ? 1 : 2;
         const targetCells = getPromesCellsForSemester(sem);
@@ -116,7 +117,7 @@ export function usePreviewTabExport({
           weeks: kaldikWeeks,
           cells: targetCells,
         });
-        downloadBlob(blob, `Promes_Sem${sem}_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}.docx`);
+        downloadBlob(blob, `${toSafeFileName(`Promes_Sem${sem}_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}`)}.docx`);
       }
       toast.success('File Microsoft Word (.docx) berhasil diunduh!');
     } catch (err) {
@@ -130,7 +131,7 @@ export function usePreviewTabExport({
   // Dedicated Print Engine via react-to-print with dynamic A4 Landscape/Portrait page setup
   const handlePrint = useReactToPrint({
     contentRef: printRef,
-    documentTitle: `${selectedDoc}_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}`,
+    documentTitle: toSafeFileName(`${selectedDoc}_${identity.subject.replace(/\s+/g, '_')}_${identity.gradeLevel}`),
     pageStyle: `
       @page {
         size: A4 ${orientation};

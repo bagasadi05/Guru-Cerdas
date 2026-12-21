@@ -38,6 +38,24 @@ interface UsePhScheduleFormStateParams {
     semester?: { start_date: string; end_date: string };
 }
 
+function getJakartaYmd(offsetDays = 0): string {
+    const nowJakarta = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+    const [y, m, d] = nowJakarta.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + offsetDays);
+    return formatLocalYmd(dt);
+}
+
+function getJakartaNextMondayYmd(): string {
+    const nowJakarta = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+    const [y, m, d] = nowJakarta.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    const day = dt.getDay();
+    const daysUntilMonday = ((8 - day) % 7) || 7;
+    dt.setDate(dt.getDate() + daysUntilMonday);
+    return formatLocalYmd(dt);
+}
+
 export function usePhScheduleFormState({
     isOpen,
     editingSchedule,
@@ -56,6 +74,7 @@ export function usePhScheduleFormState({
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [subjectSearch, setSubjectSearch] = useState('');
     const dropdownRef = useRef<HTMLDivElement>(null);
+    const userTouchedSubjectRef = useRef(false);
 
     // Period state
     const [isCustomPeriod, setIsCustomPeriod] = useState(false);
@@ -64,6 +83,7 @@ export function usePhScheduleFormState({
     /* eslint-disable react-hooks/set-state-in-effect */
     useEffect(() => {
         if (!isOpen) return;
+        userTouchedSubjectRef.current = false;
 
         if (formData.subject) {
             const { baseSubject, topic: parsedTopic } = parseSubjectString(formData.subject);
@@ -94,6 +114,16 @@ export function usePhScheduleFormState({
         setIsDropdownOpen(false);
         setSubjectSearch('');
     }, [isOpen, editingSchedule]);
+
+    // If subjectSuggestions resolves asynchronously while adding and user hasn't touched subject
+    useEffect(() => {
+        if (!isOpen || editingSchedule || userTouchedSubjectRef.current) return;
+        if (!selectedSubject && !formData.subject && subjectSuggestions.length > 0) {
+            const defaultSubject = subjectSuggestions[0];
+            setSelectedSubject(defaultSubject);
+            setFormData((prev) => (prev.subject ? prev : { ...prev, subject: defaultSubject }));
+        }
+    }, [isOpen, editingSchedule, selectedSubject, formData.subject, subjectSuggestions, setFormData]);
     /* eslint-enable react-hooks/set-state-in-effect */
 
     // Close subject dropdown when clicking outside
@@ -123,6 +153,7 @@ export function usePhScheduleFormState({
     );
 
     const handleSelectSubject = (s: string) => {
+        userTouchedSubjectRef.current = true;
         if (s === '__CUSTOM__') {
             setIsCustomSubject(true);
             setSelectedSubject('');
@@ -142,6 +173,7 @@ export function usePhScheduleFormState({
     };
 
     const handleCustomSubjectChange = (val: string) => {
+        userTouchedSubjectRef.current = true;
         setSelectedSubject(val);
         updateCombinedSubject(val, topic);
     };
@@ -167,21 +199,12 @@ export function usePhScheduleFormState({
     const dayInfo = useMemo(() => getDayInfo(formData.date), [formData.date]);
     const holidayInfo = useMemo(() => getHolidayForDate(formData.date), [formData.date]);
 
-    // Quick date values for active-state highlighting
-    const quickDateTargets = useMemo(() => {
-        const today = new Date();
-        const tomorrow = new Date();
-        tomorrow.setDate(today.getDate() + 1);
-        const nextMon = new Date();
-        const day = nextMon.getDay();
-        const daysUntilMonday = ((8 - day) % 7) || 7;
-        nextMon.setDate(nextMon.getDate() + daysUntilMonday);
-        return {
-            today: formatLocalYmd(today),
-            tomorrow: formatLocalYmd(tomorrow),
-            nextMonday: formatLocalYmd(nextMon),
-        };
-    }, []);
+    // Quick date values for active-state highlighting (Asia/Jakarta timezone)
+    const quickDateTargets = useMemo(() => ({
+        today: getJakartaYmd(0),
+        tomorrow: getJakartaYmd(1),
+        nextMonday: getJakartaNextMondayYmd(),
+    }), []);
 
     // Topic recommendations from Prota / Kurikulum / Fallback
     const topicSuggestions = useMemo(
@@ -190,17 +213,11 @@ export function usePhScheduleFormState({
     );
 
     const setQuickDate = (offsetDays: number) => {
-        const d = new Date();
-        d.setDate(d.getDate() + offsetDays);
-        setFormData((prev) => ({ ...prev, date: formatLocalYmd(d) }));
+        setFormData((prev) => ({ ...prev, date: getJakartaYmd(offsetDays) }));
     };
 
     const setQuickNextMonday = () => {
-        const d = new Date();
-        const day = d.getDay();
-        const daysUntilMonday = ((8 - day) % 7) || 7;
-        d.setDate(d.getDate() + daysUntilMonday);
-        setFormData((prev) => ({ ...prev, date: formatLocalYmd(d) }));
+        setFormData((prev) => ({ ...prev, date: getJakartaNextMondayYmd() }));
     };
 
     // Filtered subject suggestions for dropdown search

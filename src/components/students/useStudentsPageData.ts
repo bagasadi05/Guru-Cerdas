@@ -4,6 +4,8 @@ import { supabase } from '../../services/supabase';
 import { ClassRow, SortConfig, StudentRow } from './types';
 import { TeacherClassAssignmentRow, hasHomeroomAssignment } from '../../services/teacherAssignments';
 
+import { fetchAllPages } from '../../utils/fetchAllPages';
+
 interface ToastApi {
   error: (message: string) => void;
 }
@@ -13,13 +15,20 @@ interface UseStudentsPageDataOptions {
   toast: ToastApi;
   isAdmin?: boolean;
   canViewAll?: boolean;
+  activeSemesterId?: string;
 }
 
 const EMPTY_CLASSES: ClassRow[] = [];
 const EMPTY_STUDENTS: StudentRow[] = [];
 const EMPTY_ASSIGNMENTS: TeacherClassAssignmentRow[] = [];
+const CLASS_COUNTS_CHUNK_SIZE = 50;
 
-export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = false }: UseStudentsPageDataOptions) => {
+export const useStudentsPageData = ({
+  userId,
+  isAdmin = false,
+  canViewAll = false,
+  activeSemesterId,
+}: UseStudentsPageDataOptions) => {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearchTerm = useDeferredValue(searchTerm);
@@ -55,16 +64,25 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
     isLoading: isLoadingAssignments,
     isError: isAssignmentsError,
   } = useQuery({
-    queryKey: ['teacherClassAssignments', userId],
+    queryKey: ['teacherClassAssignments', userId, activeSemesterId],
     queryFn: async () => {
       if (!userId) return EMPTY_ASSIGNMENTS;
 
-      const { data, error } = await supabase
+      let query = supabase
         .from('teacher_class_assignments')
         .select('id, teacher_user_id, class_id, semester_id, assignment_role, subject_name, notes, created_by, created_at, updated_at, deleted_at')
         .eq('teacher_user_id', userId)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false });
+        .is('deleted_at', null);
+
+      if (activeSemesterId) {
+        query = query.eq('semester_id', activeSemesterId);
+      }
+
+      if (typeof query.order === 'function') {
+        query = query.order('created_at', { ascending: false }).order('id', { ascending: true });
+      }
+
+      const { data, error } = await query;
 
       if (error) throw new Error(error.message);
       return (data || EMPTY_ASSIGNMENTS) as TeacherClassAssignmentRow[];
@@ -103,7 +121,11 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
         }
       }
 
-      const { data, error } = await query.order('name');
+      if (typeof query.order === 'function') {
+        query = query.order('name').order('id', { ascending: true });
+      }
+
+      const { data, error } = await query;
 
       if (error) throw new Error(error.message);
       return (data || EMPTY_CLASSES) as unknown as ClassRow[];
@@ -114,6 +136,11 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
   });
 
   const classes = classesData || EMPTY_CLASSES;
+  const sortedClassIds = useMemo(
+    () => Array.from(new Set(classes.map((c) => c.id).filter(Boolean))).sort(),
+    [classes],
+  );
+  const sortedClassIdsKey = sortedClassIds.join(',');
 
   const activeClassId = useMemo(() => {
     if (!classes.length) return '';
@@ -143,12 +170,18 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
     queryFn: async () => {
       if (!userId || !activeClassId) return EMPTY_STUDENTS;
 
-      const { data, error } = await supabase
+      let query = supabase
         .from('students')
         .select('id, name, user_id, class_id, gender, avatar_url, access_code, parent_name, parent_phone, nis, nisn, birth_date, created_at, deleted_at')
         .eq('class_id', activeClassId)
         .eq('status', 'active')
         .is('deleted_at', null);
+
+      if (typeof query.order === 'function') {
+        query = query.order('id', { ascending: true });
+      }
+
+      const { data, error } = await query;
 
       if (error) throw new Error(error.message);
       return (data || EMPTY_STUDENTS) as unknown as StudentRow[];
@@ -159,31 +192,47 @@ export const useStudentsPageData = ({ userId, isAdmin = false, canViewAll = fals
   const students = studentsData || EMPTY_STUDENTS;
 
   const { data: classStudentCounts = {} } = useQuery({
-    queryKey: ['classStudentCounts', userId, assignedClassIdsKey],
+    queryKey: ['classStudentCounts', userId, isAdmin, canViewAll, sortedClassIdsKey],
     queryFn: async () => {
-      if (!userId || classes.length === 0) return {};
-      const classIds = classes.map((c) => c.id);
-      const { data, error } = await supabase
-        .from('students')
-        .select('class_id')
-        .in('class_id', classIds)
-        .eq('status', 'active')
-        .is('deleted_at', null);
+      if (!userId || sortedClassIds.length === 0) return {};
 
-      if (error) return {};
       const counts: Record<string, number> = {};
-      data?.forEach((row) => {
-        if (row.class_id) {
-          counts[row.class_id] = (counts[row.class_id] || 0) + 1;
-        }
-      });
+      for (let i = 0; i < sortedClassIds.length; i += CLASS_COUNTS_CHUNK_SIZE) {
+        const chunk = sortedClassIds.slice(i, i + CLASS_COUNTS_CHUNK_SIZE);
+        const rows = await fetchAllPages<{ class_id: string | null }>(async (from, to) => {
+          let query = supabase
+            .from('students')
+            .select('class_id')
+            .eq('status', 'active')
+            .is('deleted_at', null);
+
+          if (typeof query.in === 'function') {
+            query = query.in('class_id', chunk);
+          }
+          if (typeof query.order === 'function') {
+            query = query.order('id', { ascending: true });
+          }
+          if (typeof query.range === 'function') {
+            return query.range(from, to);
+          }
+          const result = await query;
+          return result;
+        });
+
+        rows.forEach((row) => {
+          if (row.class_id) {
+            counts[row.class_id] = (counts[row.class_id] || 0) + 1;
+          }
+        });
+      }
+
       return counts;
     },
-    enabled: !!userId && classes.length > 0 && !isClassesError,
+    enabled: !!userId && sortedClassIds.length > 0 && !isClassesError,
   });
 
   const activeClass = classes.find((classItem) => classItem.id === activeClassId) || null;
-  const canManageActiveClass = isAdmin || activeClass?.user_id === userId || hasHomeroomAssignment(userAssignments, activeClassId);
+  const canManageActiveClass = isAdmin || activeClass?.user_id === userId || hasHomeroomAssignment(userAssignments, activeClassId, activeSemesterId);
   const isLoading = isLoadingAssignments || isLoadingClasses || (!!activeClassId && isLoadingStudents);
   const isError = isAssignmentsError || isClassesError || (!!activeClassId && isStudentsError);
   const retryData = async () => {

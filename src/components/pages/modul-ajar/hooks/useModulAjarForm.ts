@@ -331,11 +331,19 @@ export const useModulAjarForm = () => {
     return () => clearTimeout(timer);
   }, [contentKey, formState.generationMethod, applyAutoContent]);
 
+  const [modelsError, setModelsError] = useState<string | null>(null);
+
   const fetchModels = useCallback(async () => {
     setIsLoadingModels(true);
     try {
       const { data, error } = await supabase.from('ref_model_pembelajaran').select('*');
-      if (data && !error) {
+      if (error) {
+        console.error('Failed to fetch models:', error);
+        setModelsError(error.message || 'Gagal memuat model pembelajaran.');
+        return;
+      }
+      setModelsError(null);
+      if (data) {
         setModels(data);
         if (data.length > 0) {
           setFormState((prev) =>
@@ -345,6 +353,7 @@ export const useModulAjarForm = () => {
       }
     } catch (err) {
       console.error('Failed to fetch models:', err);
+      setModelsError(err instanceof Error ? err.message : 'Gagal memuat model pembelajaran.');
     } finally {
       setIsLoadingModels(false);
     }
@@ -491,6 +500,7 @@ export const useModulAjarForm = () => {
     boilerplateMissingBanner,
     models,
     isLoadingModels,
+    modelsError,
     handleInputChange,
     handleProfilToggle,
     handleMetodeToggle,

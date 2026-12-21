@@ -332,9 +332,9 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
 
                         <div className="space-y-4">
                             <div>
-                                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Kelas</label>
+                                <label htmlFor="export-class-select" className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Kelas</label>
                                 <CustomDropdown
-                                    id="class-select"
+                                    id="export-class-select"
                                     value={selectedClass}
                                     onChange={setSelectedClass}
                                     disabled={isLoadingClasses}
@@ -350,7 +350,7 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
                             </div>
 
                             <div>
-                                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Filter Bulan</label>
+                                <label htmlFor="month-select" className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Filter Bulan</label>
                                 <CustomDropdown
                                     id="month-select"
                                     value={monthFilter}
@@ -403,8 +403,9 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
                                 </p>
                             </div>
 
-                            <label className="flex items-center gap-2.5 text-xs text-emerald-50 cursor-pointer select-none bg-white/10 hover:bg-white/15 transition rounded-xl px-3 py-2.5">
+                            <label htmlFor="export-include-clean" className="flex items-center gap-2.5 min-h-[44px] text-xs text-emerald-50 cursor-pointer select-none bg-white/10 hover:bg-white/15 transition rounded-xl px-3 py-2.5">
                                 <input
+                                    id="export-include-clean"
                                     type="checkbox"
                                     checked={includeCleanStudents}
                                     onChange={(e) => setIncludeCleanStudents(e.target.checked)}
@@ -497,11 +498,11 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
 
                     {/* Table Header */}
                     <div className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        <div className="col-span-1 flex items-center">
-                            <Checkbox checked={isAllSelected} onChange={e => handleSelectAll(e.target.checked)} />
+                        <div className="col-span-1 flex items-center min-h-[44px] sm:min-h-0">
+                            <Checkbox checked={isAllSelected} onChange={e => handleSelectAll(e.target.checked)} aria-label="Pilih semua siswa" />
                         </div>
-                        <div className="col-span-7">Nama Siswa</div>
-                        <div className="col-span-4 text-right">Status</div>
+                        <div className="col-span-7 flex items-center">Nama Siswa</div>
+                        <div className="col-span-4 flex items-center justify-end text-right">Status</div>
                     </div>
 
                     {/* Table Body */}
@@ -513,10 +514,23 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
                         ) : (
                             filteredStudents.map(student => {
                                 const count = violationCountByStudent.get(student.id) || 0;
+                                const isChecked = selectedStudentIds.has(student.id);
                                 return (
-                                    <div key={student.id} className="grid grid-cols-12 gap-4 items-center px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                                        <div className="col-span-1 flex items-center">
-                                            <Checkbox checked={selectedStudentIds.has(student.id)} onChange={() => handleToggleStudent(student.id)} />
+                                    <div
+                                        key={student.id}
+                                        onClick={() => handleToggleStudent(student.id)}
+                                        className="grid grid-cols-12 gap-4 items-center px-4 py-3 min-h-[44px] cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                                    >
+                                        <div className="col-span-1 flex items-center min-h-[44px]">
+                                            <Checkbox
+                                                checked={isChecked}
+                                                onClick={(e) => e.stopPropagation()}
+                                                onChange={(e) => {
+                                                    e.stopPropagation();
+                                                    handleToggleStudent(student.id);
+                                                }}
+                                                aria-label={`Pilih ${student.name}`}
+                                            />
                                         </div>
                                         <div className="col-span-7 flex items-center gap-3 min-w-0">
                                             <StudentAvatar name={student.name} avatarUrl={student.avatar_url} gender={student.gender} studentId={student.id} />
@@ -528,8 +542,8 @@ export const ViolationExportPanel: React.FC<ViolationExportPanelProps> = ({
                                             </div>
                                         </div>
                                         <div className="col-span-4 text-right">
-                                            <span className={`text-xs italic ${selectedStudentIds.has(student.id) ? 'text-emerald-500' : 'text-slate-400'}`}>
-                                                {selectedStudentIds.has(student.id) ? 'Dipilih' : 'Belum dipilih'}
+                                            <span className={`text-xs italic ${isChecked ? 'text-emerald-500' : 'text-slate-400'}`}>
+                                                {isChecked ? 'Dipilih' : 'Belum dipilih'}
                                             </span>
                                         </div>
                                     </div>

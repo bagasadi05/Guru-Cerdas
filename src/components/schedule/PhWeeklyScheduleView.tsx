@@ -112,7 +112,7 @@ export const PhWeeklyScheduleView: React.FC<PhWeeklyScheduleViewProps> = ({
                             <button
                                 type="button"
                                 onClick={() => setShowWeekendManual(true)}
-                                className="text-xs text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-300 underline font-medium"
+                                className="inline-flex min-h-11 sm:min-h-0 items-center px-1 sm:px-0 text-xs text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-300 underline font-medium"
                             >
                                 + Akhir Pekan
                             </button>
@@ -120,7 +120,7 @@ export const PhWeeklyScheduleView: React.FC<PhWeeklyScheduleViewProps> = ({
                             <button
                                 type="button"
                                 onClick={() => setShowWeekendManual(false)}
-                                className="text-xs text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-300 underline font-medium"
+                                className="inline-flex min-h-11 sm:min-h-0 items-center px-1 sm:px-0 text-xs text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-300 underline font-medium"
                             >
                                 Sembunyikan Akhir Pekan
                             </button>
@@ -133,7 +133,7 @@ export const PhWeeklyScheduleView: React.FC<PhWeeklyScheduleViewProps> = ({
                     <Button
                         type="button"
                         variant="outline"
-                        className="!h-10 !w-9 sm:!h-11 sm:!w-11 !min-h-10 !min-w-9 sm:!min-h-11 sm:!min-w-11 !p-0 rounded-xl"
+                        className="!h-11 !w-11 !min-h-11 !min-w-11 !p-0 rounded-xl"
                         aria-label="Minggu Sebelumnya"
                         title="Minggu sebelumnya"
                         onClick={() => { setWeekOffset((offset) => offset - 1); setSelectedMobileDate(''); }}
@@ -143,7 +143,7 @@ export const PhWeeklyScheduleView: React.FC<PhWeeklyScheduleViewProps> = ({
                     <Button
                         type="button"
                         variant="outline"
-                        className="!h-10 sm:!h-11 !min-h-10 sm:!min-h-11 !px-2.5 sm:min-w-28 text-xs sm:text-sm font-semibold rounded-xl"
+                        className="!h-11 !min-h-11 !px-2.5 sm:min-w-28 text-xs sm:text-sm font-semibold rounded-xl"
                         aria-label="Minggu Ini"
                         onClick={() => { setWeekOffset(0); setSelectedMobileDate(''); }}
                     >
@@ -152,7 +152,7 @@ export const PhWeeklyScheduleView: React.FC<PhWeeklyScheduleViewProps> = ({
                     <Button
                         type="button"
                         variant="outline"
-                        className="!h-10 !w-9 sm:!h-11 sm:!w-11 !min-h-10 !min-w-9 sm:!min-h-11 sm:!min-w-11 !p-0 rounded-xl"
+                        className="!h-11 !w-11 !min-h-11 !min-w-11 !p-0 rounded-xl"
                         aria-label="Minggu Berikutnya"
                         title="Minggu berikutnya"
                         onClick={() => { setWeekOffset((offset) => offset + 1); setSelectedMobileDate(''); }}
@@ -347,7 +347,7 @@ export const PhWeeklyScheduleView: React.FC<PhWeeklyScheduleViewProps> = ({
                                                                 <DropdownTrigger
                                                                     aria-label="Menu Aksi Jadwal"
                                                                     title={`Aksi jadwal ${item.subject}`}
-                                                                    className="-mr-1 -my-1 !h-7 !w-7 !min-h-7 !min-w-7 shrink-0 !p-0 !shadow-none !rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700/70 dark:hover:text-slate-100"
+                                                                    className="-mr-1 -my-1 !h-11 !w-11 !min-h-11 !min-w-11 sm:!h-7 sm:!w-7 sm:!min-h-7 sm:!min-w-7 shrink-0 !p-0 !shadow-none !rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700/70 dark:hover:text-slate-100"
                                                                 >
                                                                     <MoreVertical className="h-3.5 w-3.5" />
                                                                 </DropdownTrigger>
@@ -432,7 +432,7 @@ export const PhWeeklyScheduleView: React.FC<PhWeeklyScheduleViewProps> = ({
                                                     <Button
                                                         type="button"
                                                         variant={isComplete ? 'outline' : 'primary'}
-                                                        className={`mt-2.5 !min-h-9 !h-9 w-full !px-2 gap-1.5 text-xs font-bold rounded-lg transition-all ${
+                                                        className={`mt-2.5 !min-h-11 !h-11 sm:!min-h-9 sm:!h-9 w-full !px-2 gap-1.5 text-xs font-bold rounded-lg transition-all ${
                                                             isComplete
                                                                 ? '!border-emerald-500/30 !bg-emerald-500/10 hover:!bg-emerald-500/20 !text-emerald-700 dark:!text-emerald-300 shadow-none'
                                                                 : '!bg-teal-600 hover:!bg-teal-500 text-white shadow-xs'
@@ -473,7 +473,7 @@ export const PhWeeklyScheduleView: React.FC<PhWeeklyScheduleViewProps> = ({
                                                     type="button"
                                                     onClick={() => onAdd(day.dateStr)}
                                                     title={`Tambah Jadwal ASH untuk ${day.dayName}, ${day.dateFormatted}`}
-                                                    className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-2 px-3 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:border-brand-400 hover:bg-brand-50/50 dark:hover:border-brand-600 dark:hover:bg-brand-950/30 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                                                    className="flex min-h-11 sm:min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-2 px-3 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:border-brand-400 hover:bg-brand-50/50 dark:hover:border-brand-600 dark:hover:bg-brand-950/30 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                                                 >
                                                     <Plus className="h-3.5 w-3.5" aria-hidden />
                                                     <span>Tambah ASH</span>

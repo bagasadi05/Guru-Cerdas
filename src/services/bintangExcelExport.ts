@@ -2,6 +2,7 @@ import { getExcelJS } from '../utils/dynamicImports';
 import { getAspectForViolation, calculateAspectPoints, type AspectPointsSummary, type BintangGrade } from './bintangService';
 import { formatExportDate } from '../utils/exportUtils';
 import { dedupeViolations, dedupeQuizPoints } from '../utils/academicRecordUtils';
+import { sanitizeSpreadsheetCell } from '../utils/gradeExporter';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -101,7 +102,7 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
 
     const ExcelJS = await getExcelJS();
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = schoolName;
+    workbook.creator = String(sanitizeSpreadsheetCell(schoolName));
 
     const exportDate = new Date().toLocaleDateString('id-ID', {
         day: 'numeric', month: 'long', year: 'numeric',
@@ -174,7 +175,7 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
     
     wsRekap.mergeCells(1, 1, 1, totalColsRekap);
     const title1Rekap = wsRekap.getCell(1, 1);
-    title1Rekap.value = (schoolName || '').toUpperCase();
+    title1Rekap.value = sanitizeSpreadsheetCell((schoolName || '').toUpperCase());
     title1Rekap.font = fontHeader;
     title1Rekap.alignment = { horizontal: 'center', vertical: 'middle' };
     title1Rekap.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF073642' } }; 
@@ -187,16 +188,16 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
 
     wsRekap.mergeCells(3, 1, 3, totalColsRekap);
     const title3Rekap = wsRekap.getCell(3, 1);
-    title3Rekap.value = `KELAS: ${(className || '').toUpperCase()}`;
+    title3Rekap.value = sanitizeSpreadsheetCell(`KELAS: ${(className || '').toUpperCase()}`);
     title3Rekap.font = fontBold;
     title3Rekap.alignment = { horizontal: 'center', vertical: 'middle' };
     
     wsRekap.mergeCells(4, 1, 4, totalColsRekap);
-    wsRekap.getCell(4, 1).value = `Periode: ${monthName} | Semester ${semesterName} TA ${academicYear}`;
+    wsRekap.getCell(4, 1).value = sanitizeSpreadsheetCell(`Periode: ${monthName} | Semester ${semesterName} TA ${academicYear}`);
     wsRekap.getCell(4, 1).alignment = { horizontal: 'center' };
 
     wsRekap.mergeCells(5, 1, 5, totalColsRekap);
-    wsRekap.getCell(5, 1).value = `Tanggal Export: ${exportDate}`;
+    wsRekap.getCell(5, 1).value = sanitizeSpreadsheetCell(`Tanggal Export: ${exportDate}`);
     wsRekap.getCell(5, 1).alignment = { horizontal: 'center' };
 
     wsRekap.addRow([]);
@@ -233,18 +234,18 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
     studentSummaries.forEach((s, idx) => {
         const row = wsRekap.addRow([
             idx + 1,
-            s.name,
+            sanitizeSpreadsheetCell(s.name),
             s.totalViolationPoints,
             s.totalViolations,
-            s.aspects.ADAB.points, getGradeColorLabel(s.effectiveAdabGrade),
-            s.aspects.KEDISIPLINAN.points, getGradeColorLabel(s.effectiveKedisiplinanGrade),
-            s.aspects.KERAPIAN.points, getGradeColorLabel(s.effectiveKerapianGrade),
+            s.aspects.ADAB.points, sanitizeSpreadsheetCell(getGradeColorLabel(s.effectiveAdabGrade)),
+            s.aspects.KEDISIPLINAN.points, sanitizeSpreadsheetCell(getGradeColorLabel(s.effectiveKedisiplinanGrade)),
+            s.aspects.KERAPIAN.points, sanitizeSpreadsheetCell(getGradeColorLabel(s.effectiveKerapianGrade)),
             s.keaktifanPoints,
             s.keaktifanCount,
-            s.attitude?.spiritual || '-',
-            s.attitude?.social || '-',
-            s.evaluationStatus,
-            s.catatanWali || '-',
+            sanitizeSpreadsheetCell(s.attitude?.spiritual || '-'),
+            sanitizeSpreadsheetCell(s.attitude?.social || '-'),
+            sanitizeSpreadsheetCell(s.evaluationStatus),
+            sanitizeSpreadsheetCell(s.catatanWali || '-'),
         ]);
         
         const fillColor = idx % 2 !== 0 ? 'FFF8FAFC' : 'FFFFFFFF';
@@ -315,7 +316,7 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
     
     wsVios.mergeCells(1, 1, 1, totalColsVios);
     const title1Vios = wsVios.getCell(1, 1);
-    title1Vios.value = (schoolName || '').toUpperCase();
+    title1Vios.value = sanitizeSpreadsheetCell((schoolName || '').toUpperCase());
     title1Vios.font = fontHeader;
     title1Vios.alignment = { horizontal: 'center', vertical: 'middle' };
     title1Vios.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF073642' } }; 
@@ -327,11 +328,11 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
     title2Vios.alignment = { horizontal: 'center', vertical: 'middle' };
 
     wsVios.mergeCells(3, 1, 3, totalColsVios);
-    wsVios.getCell(3, 1).value = `Kelas: ${className} | Periode: ${monthName}`;
+    wsVios.getCell(3, 1).value = sanitizeSpreadsheetCell(`Kelas: ${className} | Periode: ${monthName}`);
     wsVios.getCell(3, 1).alignment = { horizontal: 'center' };
 
     wsVios.mergeCells(4, 1, 4, totalColsVios);
-    wsVios.getCell(4, 1).value = `Tanggal Export: ${exportDate}`;
+    wsVios.getCell(4, 1).value = sanitizeSpreadsheetCell(`Tanggal Export: ${exportDate}`);
     wsVios.getCell(4, 1).alignment = { horizontal: 'center' };
 
     wsVios.addRow([]);
@@ -360,12 +361,12 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
 
         const row = wsVios.addRow([
             idx + 1,
-            formatDate(v.date),
-            studentName,
-            v.description || '-',
-            aspectLabel,
+            sanitizeSpreadsheetCell(formatDate(v.date)),
+            sanitizeSpreadsheetCell(studentName),
+            sanitizeSpreadsheetCell(v.description || '-'),
+            sanitizeSpreadsheetCell(aspectLabel),
             Number(v.points) || 0,
-            severityLabel,
+            sanitizeSpreadsheetCell(severityLabel),
         ]);
         
         const fillColor = idx % 2 !== 0 ? 'FFF8FAFC' : 'FFFFFFFF';
@@ -404,7 +405,7 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
     
     wsQP.mergeCells(1, 1, 1, totalColsQP);
     const title1QP = wsQP.getCell(1, 1);
-    title1QP.value = (schoolName || '').toUpperCase();
+    title1QP.value = sanitizeSpreadsheetCell((schoolName || '').toUpperCase());
     title1QP.font = fontHeader;
     title1QP.alignment = { horizontal: 'center', vertical: 'middle' };
     title1QP.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF073642' } }; 
@@ -416,11 +417,11 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
     title2QP.alignment = { horizontal: 'center', vertical: 'middle' };
 
     wsQP.mergeCells(3, 1, 3, totalColsQP);
-    wsQP.getCell(3, 1).value = `Kelas: ${className} | Periode: ${monthName}`;
+    wsQP.getCell(3, 1).value = sanitizeSpreadsheetCell(`Kelas: ${className} | Periode: ${monthName}`);
     wsQP.getCell(3, 1).alignment = { horizontal: 'center' };
 
     wsQP.mergeCells(4, 1, 4, totalColsQP);
-    wsQP.getCell(4, 1).value = `Tanggal Export: ${exportDate}`;
+    wsQP.getCell(4, 1).value = sanitizeSpreadsheetCell(`Tanggal Export: ${exportDate}`);
     wsQP.getCell(4, 1).alignment = { horizontal: 'center' };
 
     wsQP.addRow([]);
@@ -441,14 +442,16 @@ export const exportBintangToExcel = async (options: BintangExcelOptions): Promis
 
     sortedQP.forEach((q, idx) => {
         const studentName = getStudentName(q.student_id, students);
-        const activityType = q.subject != null ? `📚 ${q.subject} (Akademik)` : '⚡ Keaktifan Umum';
+        const activityType = q.subject != null && String(q.subject).trim() !== ''
+            ? `${q.subject} (Akademik)`
+            : 'Keaktifan Umum';
 
         const row = wsQP.addRow([
             idx + 1,
-            formatDate(q.quiz_date),
-            studentName,
-            q.quiz_name || '-',
-            activityType,
+            sanitizeSpreadsheetCell(formatDate(q.quiz_date)),
+            sanitizeSpreadsheetCell(studentName),
+            sanitizeSpreadsheetCell(q.quiz_name || '-'),
+            sanitizeSpreadsheetCell(activityType),
             Number(q.points) || 0,
         ]);
         

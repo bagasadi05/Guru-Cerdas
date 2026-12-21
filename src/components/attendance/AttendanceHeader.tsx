@@ -42,7 +42,14 @@ export const AttendanceHeader: React.FC<AttendanceHeaderProps> = ({ onAnalyze, o
                     </DropdownTrigger>
                     <DropdownContent align="right">
                         <DropdownItem className="min-h-11" icon={<BrainCircuitIcon className="w-4 h-4" />} onClick={onAnalyze} disabled={!isOnline}>
-                            Analisis kehadiran dengan AI
+                            <span className="flex flex-col text-left">
+                                <span>Analisis kehadiran dengan AI</span>
+                                {!isOnline && (
+                                    <span className="text-[11px] font-normal text-slate-600 dark:text-slate-300">
+                                        Memerlukan koneksi internet
+                                    </span>
+                                )}
+                            </span>
                         </DropdownItem>
                         <DropdownItem className="min-h-11" icon={<DownloadCloudIcon className="w-4 h-4" />} onClick={onExport}>
                             Ekspor Data

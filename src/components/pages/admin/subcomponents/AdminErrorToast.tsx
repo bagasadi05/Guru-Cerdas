@@ -10,16 +10,20 @@ export const AdminErrorToast: React.FC<AdminErrorToastProps> = ({ error, onDismi
     if (!error) return null;
 
     return (
-        <div className="fixed bottom-4 right-4 bg-red-500 text-white px-6 py-3 rounded-xl shadow-lg flex items-center gap-3 z-50 animate-in fade-in slide-in-from-bottom-2">
-            <AlertCircle size={20} />
-            <span>{error}</span>
+        <div
+            role="alert"
+            aria-live="assertive"
+            className="fixed bottom-4 right-4 max-w-[calc(100vw-2rem)] bg-red-600 text-white px-4 py-3 sm:px-6 rounded-xl shadow-lg flex items-center gap-3 z-50 animate-fade-in"
+        >
+            <AlertCircle size={20} className="shrink-0" aria-hidden="true" />
+            <span className="text-sm font-medium break-words">{error}</span>
             <button
                 type="button"
                 onClick={onDismiss}
                 aria-label="Tutup pesan error"
-                className="cursor-pointer hover:bg-white/10 p-1 rounded-lg transition-colors"
+                className="shrink-0 cursor-pointer hover:bg-white/15 rounded-lg transition-colors min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
-                <X size={18} />
+                <X size={18} aria-hidden="true" />
             </button>
         </div>
     );

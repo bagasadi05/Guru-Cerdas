@@ -5,6 +5,7 @@ import { recordAction } from '../../../../../services/UndoManager';
 import { buildQuizPointDailyKey } from '../../../../../utils/academicRecordUtils';
 import { addToQueue } from '../../../../../services/offline/functionalQueue';
 import { isNetworkError } from '../../../../../services/queuedGradeSync';
+import { fetchAllPages } from '../../../../../utils/fetchAllPages';
 
 /** Keeps each duplicate-check request URL short for large "Semua Kelas" selections. */
 const GUARD_CHUNK_SIZE = 100;
@@ -13,9 +14,10 @@ interface ExecuteQuizPointsMutationParams {
     user: AppUser;
     quizInfo: { name: string; category?: string; subject: string; date: string; points: number; max_points: number };
     selectedStudentIds: Set<string>;
-    activeSemester: { id: string } | null | undefined;
+    activeSemester: { id: string; is_locked?: boolean | null } | null | undefined;
     shouldBypassGuard: boolean;
     getDuplicateGuardWindowIso: () => string;
+    isSemesterLocked?: boolean;
 }
 
 const inFlightQuizKeys = new Set<string>();
@@ -62,7 +64,11 @@ export async function executeQuizPointsMutation({
     activeSemester,
     shouldBypassGuard,
     getDuplicateGuardWindowIso: _getDuplicateGuardWindowIso,
+    isSemesterLocked = false,
 }: ExecuteQuizPointsMutationParams): Promise<string> {
+    if (isSemesterLocked || activeSemester?.is_locked) {
+        throw new Error('Semester ini sedang terkunci dan tidak dapat diubah.');
+    }
     const normalizedQuizName = (quizInfo.name || '').trim();
     const normalizedSubject = (quizInfo.subject || '').trim();
 
@@ -99,15 +105,25 @@ export async function executeQuizPointsMutation({
                 // Same rule as the Bintang read side: any teacher's point for this
                 // activity, subject and day counts, compared case-insensitively.
                 for (let i = 0; i < studentIds.length; i += GUARD_CHUNK_SIZE) {
-                    const { data: existingQuizRows, error: existingQuizError } = await supabase
+                    const chunk = studentIds.slice(i, i + GUARD_CHUNK_SIZE);
+                    const buildQuery = () => supabase
                         .from('quiz_points')
-                        .select('student_id, subject, quiz_name, quiz_date')
-                        .in('student_id', studentIds.slice(i, i + GUARD_CHUNK_SIZE))
+                        .select('id, student_id, subject, quiz_name, quiz_date')
+                        .in('student_id', chunk)
                         .eq('quiz_date', quizInfo.date)
                         .is('deleted_at', null);
-                    if (existingQuizError) throw existingQuizError;
 
-                    for (const row of existingQuizRows || []) {
+                    const baseQuery = buildQuery();
+                    let existingQuizRows: { student_id: string; subject: string | null; quiz_name: string | null; quiz_date: string }[] = [];
+                    if (typeof baseQuery.order === 'function' && typeof baseQuery.range === 'function') {
+                        existingQuizRows = await fetchAllPages((from, to) => buildQuery().order('id').range(from, to));
+                    } else {
+                        const { data, error: existingQuizError } = await baseQuery;
+                        if (existingQuizError) throw existingQuizError;
+                        existingQuizRows = data || [];
+                    }
+
+                    for (const row of existingQuizRows) {
                         const sameActivity = buildQuizPointDailyKey(row) === buildQuizPointDailyKey({
                             student_id: row.student_id,
                             subject: normalizedSubject,

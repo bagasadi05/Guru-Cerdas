@@ -59,6 +59,8 @@ interface Step2_StudentListProps {
     kkm?: number;
     onClearRequest?: () => void;
     violationStatusMap?: Map<string, StudentViolationStatus>;
+    isLocked?: boolean;
+    studentsError?: unknown;
 }
 
 export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
@@ -71,6 +73,8 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
     classes, selectedClass, kkm = 75,
     onClearRequest,
     violationStatusMap,
+    isLocked = false,
+    studentsError,
 }) => {
     // Sorting and Grouping State
     const [sortConfig, setSortConfig] = useState<{ field: SortField; direction: SortDirection }>({
@@ -217,6 +221,45 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
     }, [groupedStudents, flatStudentList.length, renderLimit]);
     const hasMoreRows = flatStudentList.length > renderLimit;
 
+    // Expand renderLimit automatically when keyboard navigation reaches the batch boundary
+    const pendingFocusIndexRef = React.useRef<number | null>(null);
+    React.useEffect(() => {
+        if (pendingFocusIndexRef.current !== null && pendingFocusIndexRef.current < renderLimit) {
+            const targetIdx = pendingFocusIndexRef.current;
+            pendingFocusIndexRef.current = null;
+            const raf = requestAnimationFrame(() => {
+                gridNav.focusItem(targetIdx);
+            });
+            return () => cancelAnimationFrame(raf);
+        }
+    }, [renderLimit, gridNav]);
+
+    const handleRowKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLInputElement>, index: number) => {
+        if (
+            mode === 'subject_grade' &&
+            ((e.key === 'Enter' && !e.shiftKey) || e.key === 'ArrowDown') &&
+            index + 1 >= renderLimit &&
+            index + 1 < flatStudentList.length
+        ) {
+            e.preventDefault();
+            pendingFocusIndexRef.current = index + 1;
+            setRenderLimit((limit) => Math.min(flatStudentList.length, limit + ROW_BATCH));
+            return;
+        }
+        if (
+            mode === 'subject_grade' &&
+            e.key === 'End' &&
+            e.ctrlKey &&
+            hasMoreRows
+        ) {
+            e.preventDefault();
+            pendingFocusIndexRef.current = flatStudentList.length - 1;
+            setRenderLimit(flatStudentList.length);
+            return;
+        }
+        handleGridKeyDown(e, index);
+    }, [mode, renderLimit, flatStudentList.length, hasMoreRows, handleGridKeyDown]);
+
     const loadMoreRef = React.useRef<HTMLDivElement | null>(null);
     React.useEffect(() => {
         const sentinel = loadMoreRef.current;
@@ -354,8 +397,9 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                         <button
                             type="button"
                             onClick={() => setIsVoiceModalOpen(true)}
-                            className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] h-11 sm:h-10 px-3 sm:px-3.5 rounded-xl text-xs sm:text-sm font-bold transition-all bg-brand-600 hover:bg-brand-700 text-white shadow-sm shadow-brand-600/20 active:scale-95 flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
-                            title="Input nilai menggunakan suara (Dikte)"
+                            disabled={isLocked}
+                            className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] h-11 sm:h-10 px-3 sm:px-3.5 rounded-xl text-xs sm:text-sm font-bold transition-all bg-brand-600 hover:bg-brand-700 text-white shadow-sm shadow-brand-600/20 active:scale-95 flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+                            title={isLocked ? 'Semester dikunci' : 'Input nilai menggunakan suara (Dikte)'}
                         >
                             <Mic className="w-3.5 h-3.5 text-brand-100" />
                             <span className="whitespace-nowrap">Dikte</span>
@@ -403,12 +447,13 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                         <button
                             type="button"
                             onClick={() => setShowBatchFill(prev => !prev)}
-                            className={`flex items-center gap-1 min-h-[44px] sm:min-h-[36px] px-3 py-2 sm:py-1.5 text-xs font-bold rounded-full transition-all flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                            disabled={isLocked}
+                            className={`flex items-center gap-1 min-h-[44px] sm:min-h-[36px] px-3 py-2 sm:py-1.5 text-xs font-bold rounded-full transition-all flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                                 showBatchFill
                                     ? 'bg-amber-500 text-white shadow-sm'
                                     : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-amber-500/20'
                             }`}
-                            title="Isi nilai massal sekaligus"
+                            title={isLocked ? 'Semester dikunci' : 'Isi nilai massal sekaligus'}
                         >
                             <Zap className={`w-3.5 h-3.5 shrink-0 ${showBatchFill ? 'text-white' : 'text-amber-500'}`} />
                             <span className="whitespace-nowrap">Isi Massal</span>
@@ -495,6 +540,13 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                         <div className="w-10 h-10 border-4 border-brand-500 border-t-transparent rounded-full animate-spin mb-4"></div>
                         <p className="text-sm font-medium">Memuat data siswa...</p>
                     </div>
+                ) : studentsError ? (
+                    <div role="alert" className="flex flex-col items-center justify-center h-64 px-4 text-center text-rose-700 dark:text-rose-300 bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/40 rounded-2xl">
+                        <p className="text-base font-bold">Gagal memuat data siswa.</p>
+                        <p className="text-xs sm:text-sm opacity-80 mt-1 max-w-md">
+                            {studentsError instanceof Error ? studentsError.message : 'Periksa koneksi internet Anda lalu coba muat ulang halaman.'}
+                        </p>
+                    </div>
                 ) : students && students.length > 0 ? (
                     <>
                         {isDesktop ? (
@@ -562,7 +614,8 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                                                         onScoreChange={handleScoreChange}
                                                         onScoreFocus={onScoreFieldFocus}
                                                         registerInputRef={registerInputRef}
-                                                        onKeyDown={handleGridKeyDown}
+                                                        onKeyDown={handleRowKeyDown}
+                                                        isLocked={isLocked}
                                                     />
                                                 );
                                             })}
@@ -613,7 +666,8 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
                                                 onScoreChange={handleScoreChange}
                                                 onScoreFocus={onScoreFieldFocus}
                                                 registerInputRef={registerInputRef}
-                                                onKeyDown={handleGridKeyDown}
+                                                onKeyDown={handleRowKeyDown}
+                                                isLocked={isLocked}
                                             />
                                         );
                                     })}

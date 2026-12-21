@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import type {
   CurriculumType,
   PhaseType,
@@ -113,8 +113,22 @@ export const useProtaWizardState = ({
   const [aiError, setAiError] = useState('');
   const aiTopics = aiDraft?.key === aiKey ? aiDraft.topics : null;
   const waitingForAi = materiMethod === 'ai' && !aiTopics;
+  const aiBusyRef = useRef(false);
+  const aiSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!isOpen) {
+      aiSeqRef.current += 1;
+      aiBusyRef.current = false;
+      setAiStatus('idle');
+      setAiError('');
+    }
+  }, [isOpen]);
 
   const handleGenerateWithAi = async () => {
+    if (aiBusyRef.current) return;
+    aiBusyRef.current = true;
+    const seq = ++aiSeqRef.current;
     setAiStatus('loading');
     setAiError('');
     const key = aiKey;
@@ -125,11 +139,17 @@ export const useProtaWizardState = ({
         phase: activePhase,
         curriculum,
       });
+      if (aiSeqRef.current !== seq) return;
       setAiDraft({ key, topics });
       setAiStatus('idle');
     } catch (err) {
+      if (aiSeqRef.current !== seq) return;
       setAiStatus('error');
       setAiError(err instanceof Error ? err.message : 'AI tidak bisa dihubungi. Coba lagi.');
+    } finally {
+      if (aiSeqRef.current === seq) {
+        aiBusyRef.current = false;
+      }
     }
   };
 
@@ -238,7 +258,7 @@ export const useProtaWizardState = ({
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && aiStatus !== 'loading') {
         onClose();
       }
     };
@@ -248,7 +268,7 @@ export const useProtaWizardState = ({
       document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, aiStatus]);
 
   return {
     step,

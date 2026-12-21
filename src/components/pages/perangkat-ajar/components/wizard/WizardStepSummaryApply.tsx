@@ -39,7 +39,7 @@ export const WizardStepSummaryApply: React.FC<WizardStepSummaryApplyProps> = ({
   onTargetChange,
 }) => {
   return (
-    <div className="space-y-4 animate-in fade-in duration-150">
+    <div className="space-y-4">
       <div className="p-4 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/80 rounded-2xl space-y-3">
         <div className="flex items-center gap-2">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />

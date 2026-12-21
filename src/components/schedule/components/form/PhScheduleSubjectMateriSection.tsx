@@ -71,6 +71,8 @@ export const PhScheduleSubjectMateriSection: React.FC<PhScheduleSubjectMateriSec
                         <button
                             id="ph-modal-subject-trigger"
                             type="button"
+                            aria-expanded={isDropdownOpen}
+                            aria-haspopup="listbox"
                             onClick={onToggleDropdown}
                             className={`w-full h-11 px-3.5 rounded-xl border text-left flex items-center justify-between text-sm font-medium transition-all ${
                                 isDropdownOpen
@@ -92,7 +94,7 @@ export const PhScheduleSubjectMateriSection: React.FC<PhScheduleSubjectMateriSec
                         </button>
 
                         {isDropdownOpen && (
-                            <div className="absolute left-0 right-0 z-50 mt-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-750 shadow-2xl overflow-hidden animate-fade-in">
+                            <div className="absolute left-0 right-0 z-50 mt-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-fade-in">
                                 <div className="p-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50">
                                     <div className="relative">
                                         <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -101,6 +103,7 @@ export const PhScheduleSubjectMateriSection: React.FC<PhScheduleSubjectMateriSec
                                             value={subjectSearch}
                                             onChange={(e) => onSubjectSearchChange(e.target.value)}
                                             placeholder="Cari mata pelajaran..."
+                                            aria-label="Cari mata pelajaran"
                                             className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-brand-500"
                                             autoFocus
                                         />
@@ -120,7 +123,7 @@ export const PhScheduleSubjectMateriSection: React.FC<PhScheduleSubjectMateriSec
                                                     key={s}
                                                     type="button"
                                                     onClick={() => onSelectSubject(s)}
-                                                    className={`w-full px-3.5 py-2 text-xs text-left flex items-center justify-between transition-colors ${
+                                                    className={`w-full min-h-11 sm:min-h-0 px-3.5 py-2.5 sm:py-2 text-xs text-left flex items-center justify-between transition-colors ${
                                                         isSelected
                                                             ? 'bg-brand-500/15 text-brand-600 dark:text-brand-400 font-bold'
                                                             : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -139,7 +142,7 @@ export const PhScheduleSubjectMateriSection: React.FC<PhScheduleSubjectMateriSec
                                 <button
                                     type="button"
                                     onClick={() => onSelectSubject('__CUSTOM__')}
-                                    className="w-full px-3.5 py-2.5 text-xs text-left font-bold text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-950/40 border-t border-slate-200 dark:border-slate-700 flex items-center gap-1.5 transition-colors bg-white dark:bg-slate-900"
+                                    className="w-full min-h-11 sm:min-h-0 px-3.5 py-2.5 text-xs text-left font-bold text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-950/40 border-t border-slate-200 dark:border-slate-700 flex items-center gap-1.5 transition-colors bg-white dark:bg-slate-900"
                                 >
                                     <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                                     <span>Tambah Mapel Kustom...</span>
@@ -150,19 +153,20 @@ export const PhScheduleSubjectMateriSection: React.FC<PhScheduleSubjectMateriSec
                 ) : (
                     <div className="space-y-1.5 animate-fade-in">
                         <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-brand-600 dark:text-brand-400 flex items-center gap-1">
+                            <label htmlFor="ph-modal-custom-subject" className="text-xs font-semibold text-brand-600 dark:text-brand-400 flex items-center gap-1">
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>Mata Pelajaran Kustom:</span>
-                            </span>
+                            </label>
                             <button
                                 type="button"
                                 onClick={onResetToSuggestions}
-                                className="text-xs text-slate-500 hover:text-brand-500 underline font-medium"
+                                className="inline-flex min-h-11 sm:min-h-0 items-center px-1 text-xs text-slate-500 hover:text-brand-500 underline font-medium"
                             >
                                 ← Kembali ke List Mapel
                             </button>
                         </div>
                         <Input
+                            id="ph-modal-custom-subject"
                             type="text"
                             value={selectedSubject}
                             onChange={(e) => onCustomSubjectChange(e.target.value)}
@@ -189,7 +193,7 @@ export const PhScheduleSubjectMateriSection: React.FC<PhScheduleSubjectMateriSec
                         <button
                             type="button"
                             onClick={() => onTopicChange('')}
-                            className="text-[11px] font-medium text-slate-400 hover:text-rose-500 transition-colors"
+                            className="inline-flex min-h-11 sm:min-h-0 items-center px-1 text-[11px] font-medium text-slate-400 hover:text-rose-500 transition-colors"
                         >
                             Reset topik
                         </button>
@@ -218,7 +222,7 @@ export const PhScheduleSubjectMateriSection: React.FC<PhScheduleSubjectMateriSec
                                         key={suggested}
                                         type="button"
                                         onClick={() => onTopicChange(isPicked ? '' : suggested)}
-                                        className={`rounded-lg border px-2.5 py-1 text-left text-xs font-medium transition-all active:scale-95 ${
+                                        className={`min-h-11 sm:min-h-0 rounded-lg border px-2.5 py-2 sm:py-1 text-left text-xs font-medium transition-all active:scale-95 ${
                                             isPicked
                                                 ? 'border-brand-600 bg-brand-600 text-white shadow-2xs'
                                                 : 'border-slate-200 bg-white text-slate-700 hover:border-brand-400 hover:bg-brand-50/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-brand-600'

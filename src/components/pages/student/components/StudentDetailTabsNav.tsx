@@ -121,10 +121,10 @@ export const StudentDetailTabsNav: React.FC<StudentDetailTabsNavProps> = ({
         const activitiesGroup = STUDENT_TABS.filter((t) => t.group === 'activities');
 
         return (
-            <div className="border-b border-gray-200 dark:border-white/10 sticky top-0 z-20 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm rounded-t-2xl px-2 py-2">
+            <div className="border-b border-gray-200 dark:border-white/10 sticky top-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm rounded-t-2xl px-2 py-2">
                 <TabsList
                     aria-label="Navigasi Detail Siswa"
-                    className="grid grid-cols-4 gap-1 w-full bg-slate-100/90 dark:bg-slate-900/60 p-1 rounded-xl border border-slate-200/50 dark:border-slate-700/50"
+                    className="flex items-stretch gap-1 w-full overflow-x-auto scrollbar-hide snap-x bg-slate-100/90 dark:bg-slate-900/60 p-1 rounded-xl border border-slate-200/50 dark:border-slate-700/50"
                 >
                     {primaryTabs.map((tab) => {
                         const Icon = tab.icon;
@@ -133,7 +133,7 @@ export const StudentDetailTabsNav: React.FC<StudentDetailTabsNavProps> = ({
                             <TabsTrigger
                                 key={tab.value}
                                 value={tab.value}
-                                className="min-h-[44px] h-auto px-1.5 py-1.5 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight cursor-pointer active:scale-95 transition-all select-none"
+                                className="flex-1 min-w-[76px] min-h-[44px] h-auto px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight cursor-pointer active:scale-95 transition-all select-none snap-start"
                             >
                                 <span className="relative inline-flex items-center justify-center">
                                     <Icon
@@ -141,12 +141,12 @@ export const StudentDetailTabsNav: React.FC<StudentDetailTabsNavProps> = ({
                                         aria-hidden="true"
                                     />
                                     {tab.value === 'violations' && totalViolationPoints > 0 && (
-                                        <span className="absolute -top-1.5 -right-3 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
+                                        <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
                                             {totalViolationPoints}
                                         </span>
                                     )}
                                 </span>
-                                <span className="truncate max-w-full">{tab.shortLabel}</span>
+                                <span className="whitespace-nowrap">{tab.shortLabel}</span>
                             </TabsTrigger>
                         );
                     })}
@@ -158,7 +158,7 @@ export const StudentDetailTabsNav: React.FC<StudentDetailTabsNavProps> = ({
                         aria-haspopup="dialog"
                         aria-expanded={isSheetOpen}
                         aria-label="Pilih bagian detail siswa lainnya"
-                        className={`min-h-[44px] px-1.5 py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-medium transition-all active:scale-95 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                        className={`flex-1 min-w-[76px] min-h-[44px] px-2 py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-medium transition-all active:scale-95 select-none snap-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                             activeSecondaryTab
                                 ? 'bg-emerald-700 text-white font-semibold shadow-md'
                                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/80'
@@ -176,7 +176,7 @@ export const StudentDetailTabsNav: React.FC<StudentDetailTabsNavProps> = ({
                                 </span>
                             )}
                         </span>
-                        <span className="truncate max-w-full">
+                        <span className="whitespace-nowrap">
                             {activeSecondaryTab ? activeSecondaryTab.shortLabel : 'Lainnya (6)'}
                         </span>
                     </button>
@@ -256,7 +256,7 @@ export const StudentDetailTabsNav: React.FC<StudentDetailTabsNavProps> = ({
     }
 
     return (
-        <div className="border-b border-gray-200 dark:border-white/10 sticky top-0 z-20 bg-white/95 dark:bg-slate-800/95 rounded-t-2xl">
+        <div className="border-b border-gray-200 dark:border-white/10 sticky top-0 z-30 bg-white/95 dark:bg-slate-800/95 rounded-t-2xl">
             <div className="relative">
                 <div
                     className={`absolute left-0 top-0 bottom-0 w-8 bg-gradient-to-r from-white dark:from-slate-800 to-transparent pointer-events-none z-10 transition-opacity duration-300 ${

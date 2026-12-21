@@ -40,6 +40,7 @@ interface BintangKeaktifanModalProps {
     onSuccess: () => void;
     /** Semester yang sedang aktif, diikat ke poin keaktifan baru agar semester lock tetap berlaku. */
     semesterId?: string | null;
+    isSemesterLocked?: boolean;
 }
 
 // ─── Component ─────────────────────────────────────────────────────────────
@@ -51,6 +52,7 @@ export const BintangKeaktifanModal: React.FC<BintangKeaktifanModalProps> = ({
     userId,
     onSuccess,
     semesterId,
+    isSemesterLocked = false,
 }) => {
     const toast = useToast();
     const { semesters, activeSemester } = useSemester();
@@ -98,6 +100,11 @@ export const BintangKeaktifanModal: React.FC<BintangKeaktifanModalProps> = ({
     // ── Submit ──────────────────────────────────────────────────────────────
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+
+        if (isSemesterLocked) {
+            toast.error('Semester ini sedang terkunci dan tidak dapat diubah.');
+            return;
+        }
 
         // Synchronous re-entrancy lock to prevent duplicate submissions on double-click
         if (isSubmittingRef.current || isSubmitting) return;
@@ -173,11 +180,15 @@ export const BintangKeaktifanModal: React.FC<BintangKeaktifanModalProps> = ({
         }
     };
 
+    const safeOnClose = () => {
+        if (!isSubmitting) onClose();
+    };
+
     // ── Render ──────────────────────────────────────────────────────────────
     return (
         <Modal
             isOpen={isOpen}
-            onClose={onClose}
+            onClose={safeOnClose}
             title="Input Poin Keaktifan"
             maxWidth="max-w-lg"
         >
@@ -383,14 +394,15 @@ export const BintangKeaktifanModal: React.FC<BintangKeaktifanModalProps> = ({
                     <Button
                         type="button"
                         variant="outline"
-                        onClick={onClose}
+                        onClick={safeOnClose}
+                        disabled={isSubmitting}
                         className="min-h-[44px] px-4 rounded-xl cursor-pointer active:scale-95 duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                     >
                         Batal
                     </Button>
                     <Button
                         type="submit"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || isSemesterLocked}
                         className="min-h-[44px] px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl cursor-pointer active:scale-95 duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                     >
                         {isSubmitting ? 'Menyimpan...' : 'Simpan Poin Keaktifan'}

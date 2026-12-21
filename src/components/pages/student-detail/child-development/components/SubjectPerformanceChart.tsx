@@ -71,14 +71,22 @@ export const SubjectPerformanceChart: React.FC<SubjectPerformanceChartProps> = (
 
       {/* ── Bar chart area (relative for KKM line) ─────────────────────── */}
       <div className="relative">
-        {/* KKM vertical reference line */}
+        {/* KKM vertical reference line aligned to bar track column */}
         <div
-          className="absolute top-0 bottom-0 border-l-2 border-dashed border-rose-300 dark:border-rose-600 z-10 pointer-events-none"
-          style={{ left: `calc(${kkmLine}% + 0px)` }}
+          className="pointer-events-none absolute inset-0 flex gap-3 z-10"
+          aria-hidden="true"
         >
-          <span className="absolute -top-5 -translate-x-1/2 text-xxs font-medium text-rose-400 dark:text-rose-500 whitespace-nowrap">
-            KKM
-          </span>
+          <div className="w-28 md:w-36 flex-shrink-0" />
+          <div className="relative flex-1">
+            <div
+              className="absolute top-0 bottom-0 border-l-2 border-dashed border-rose-300 dark:border-rose-600"
+              style={{ left: `${Math.min(Math.max(kkmLine, 0), 100)}%` }}
+            >
+              <span className="absolute -top-5 -translate-x-1/2 text-xxs font-medium text-rose-400 dark:text-rose-500 whitespace-nowrap">
+                KKM
+              </span>
+            </div>
+          </div>
         </div>
 
         {/* ── Bar rows ───────────────────────────────────────────────── */}

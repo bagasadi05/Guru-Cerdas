@@ -1,4 +1,4 @@
-import { Dispatch, FormEvent, SetStateAction } from 'react';
+import { Dispatch, FormEvent, SetStateAction, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { triggerSuccessConfetti } from '../../utils/confetti';
 import { exportToCSV } from '../../utils/exportUtils';
@@ -15,6 +15,34 @@ import { softDelete, softDeleteBulk } from '../../services/SoftDeleteService';
 import { normalizeStudentName } from '../../utils/textSanitizer';
 import { fetchAllPages } from '../../utils/fetchAllPages';
 import { buildStudentExportRows, studentExportColumns } from './studentExportData';
+
+const BULK_CHUNK_SIZE = 100;
+const BULK_UPDATE_CONCURRENCY = 5;
+
+const chunkArray = <T,>(items: T[], size: number): T[][] => {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+};
+
+const mapWithConcurrency = async <T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> => {
+  const results: R[] = new Array(items.length);
+  let nextIndex = 0;
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const current = nextIndex++;
+      results[current] = await worker(items[current]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, runWorker));
+  return results;
+};
 
 const pickLiveColumns = <T extends Record<string, unknown>>(data: T, columns: readonly string[]) => (
   Object.fromEntries(Object.entries(data).filter(([key]) => columns.includes(key)))
@@ -100,6 +128,7 @@ export const useStudentsPageActions = ({
   setConfirmModalState,
 }: StudentsPageActionsParams) => {
   const queryClient = useQueryClient();
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
   const invalidateStudentQueries = () => {
     queryClient.invalidateQueries({ queryKey: ['students'] });
@@ -213,31 +242,60 @@ export const useStudentsPageActions = ({
 
   const { mutate: generateBulkCodes, isPending: isGeneratingBulkCodes } = useMutation({
     mutationFn: async ({ classId, studentIds }: { classId: string; studentIds?: string[] }) => {
-      const studentsInClass = await fetchAllPages<Pick<StudentRow, 'id' | 'access_code'>>(async (from, to) => {
-        let query = supabase.from('students').select('id, access_code')
-          .eq('class_id', classId).is('deleted_at', null).order('id');
-        if (studentIds) query = query.in('id', studentIds);
-        return query.range(from, to);
-      });
+      const studentsInClass: Pick<StudentRow, 'id' | 'access_code'>[] = [];
+      if (studentIds && studentIds.length > 0) {
+        for (const chunk of chunkArray(studentIds, BULK_CHUNK_SIZE)) {
+          const rows = await fetchAllPages<Pick<StudentRow, 'id' | 'access_code'>>(async (from, to) =>
+            supabase
+              .from('students')
+              .select('id, access_code')
+              .eq('class_id', classId)
+              .eq('status', 'active')
+              .is('deleted_at', null)
+              .in('id', chunk)
+              .order('id')
+              .range(from, to),
+          );
+          studentsInClass.push(...rows);
+        }
+      } else {
+        const rows = await fetchAllPages<Pick<StudentRow, 'id' | 'access_code'>>(async (from, to) =>
+          supabase
+            .from('students')
+            .select('id, access_code')
+            .eq('class_id', classId)
+            .eq('status', 'active')
+            .is('deleted_at', null)
+            .order('id')
+            .range(from, to),
+        );
+        studentsInClass.push(...rows);
+      }
+
       if (studentsInClass.length === 0) return { message: 'Tidak ada siswa untuk dibuatkan kode akses.' };
       const studentsToUpdate = studentsInClass.filter((student) => !student.access_code);
       if (studentsToUpdate.length === 0) {
         return { message: 'Semua siswa di kelas ini sudah memiliki kode akses.' };
       }
 
-      const counts = await Promise.all(
-        studentsToUpdate.map(async (student) => {
+      const counts = await mapWithConcurrency(
+        studentsToUpdate,
+        BULK_UPDATE_CONCURRENCY,
+        async (student) => {
           let query = supabase
             .from('students')
             .update({ access_code: generateSimpleAccessCode() })
-            .eq('id', student.id).eq('class_id', classId).is('deleted_at', null);
+            .eq('id', student.id)
+            .eq('class_id', classId)
+            .eq('status', 'active')
+            .is('deleted_at', null);
           query = student.access_code === null
             ? query.is('access_code', null)
             : query.eq('access_code', student.access_code);
           const { data, error } = await query.select('id');
           if (error) throw error;
           return data?.length || 0;
-        }),
+        },
       );
 
       return { count: counts.reduce((total, count) => total + count, 0) };
@@ -259,9 +317,15 @@ export const useStudentsPageActions = ({
     mutationFn: async ({ studentIds, targetClassId }: { studentIds: string[]; targetClassId: string }) => {
       const visibleIds = studentsForActiveClass.filter((student) => studentIds.includes(student.id)).map((student) => student.id);
       if (!visibleIds.length || visibleIds.length !== studentIds.length) throw new Error('Pilihan siswa sudah berubah. Pilih kembali siswa yang akan dipindahkan.');
-      const { error } = await supabase.from('students').update({ class_id: targetClassId })
-        .in('id', visibleIds).eq('class_id', activeClassId).is('deleted_at', null);
-      if (error) throw error;
+      for (const chunk of chunkArray(visibleIds, BULK_CHUNK_SIZE)) {
+        const { error } = await supabase
+          .from('students')
+          .update({ class_id: targetClassId })
+          .in('id', chunk)
+          .eq('class_id', activeClassId)
+          .is('deleted_at', null);
+        if (error) throw error;
+      }
     },
     ...mutationOptions,
     onSuccess: () => {
@@ -397,15 +461,22 @@ export const useStudentsPageActions = ({
       title: 'Hapus Siswa Terpilih',
       message: `Pindahkan ${ids.length} siswa terpilih ke Sampah? Data dapat dipulihkan dari menu Sampah.`,
       onConfirm: async () => {
+        if (isBulkDeleting) return;
+        setIsBulkDeleting(true);
         try {
-          const res = await softDeleteBulk('students', ids);
-          if (!res.success) throw new Error(res.error || 'Gagal menghapus siswa');
+          for (const chunk of chunkArray(ids, BULK_CHUNK_SIZE)) {
+            const res = await softDeleteBulk('students', chunk);
+            if (!res.success) throw new Error(res.error || 'Gagal menghapus siswa');
+          }
           invalidateStudentQueries();
           clearSelection();
           setConfirmModalState((prev) => ({ ...prev, isOpen: false }));
           toast.success(`${ids.length} siswa berhasil dihapus. Lihat Sampah untuk memulihkan.`);
-        } catch {
-          toast.error('Gagal menghapus beberapa siswa.');
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Gagal menghapus beberapa siswa.';
+          toast.error(message);
+        } finally {
+          setIsBulkDeleting(false);
         }
       },
       confirmVariant: 'destructive',
@@ -563,7 +634,6 @@ export const useStudentsPageActions = ({
         address: '',
         class: classId ? classes.find((item) => item.id === classId)?.name || '' : '',
         contact: '',
-        date_of_birth: row.data.birth_date ? String(row.data.birth_date) : new Date().toISOString().split('T')[0],
         email: '',
         guardian_name: row.data.parent_name ? String(row.data.parent_name) : '',
         photo_url: avatarUrl,
@@ -572,10 +642,27 @@ export const useStudentsPageActions = ({
 
     const sanitizedStudents = studentsToInsert.map((student) => pickLiveColumns(student, LIVE_STUDENT_COLUMNS));
 
-    const { error } = await supabase.from('students').insert(sanitizedStudents as Database['public']['Tables']['students']['Insert'][]);
-    if (error) throw error;
+    for (const chunk of chunkArray(sanitizedStudents, BULK_CHUNK_SIZE)) {
+      const { error } = await supabase
+        .from('students')
+        .insert(chunk as Database['public']['Tables']['students']['Insert'][]);
+      if (error) {
+        const errorCode = (error as { code?: string }).code;
+        const rawMessage = error.message || '';
+        if (errorCode === '23505' || /duplicate|unique/i.test(rawMessage)) {
+          if (/nisn/i.test(rawMessage)) {
+            throw new Error('Gagal mengimpor: ditemukan NISN duplikat. Periksa kembali kolom NISN di file impor Anda.');
+          }
+          if (/nis/i.test(rawMessage)) {
+            throw new Error('Gagal mengimpor: ditemukan NIS duplikat. Periksa kembali kolom NIS di file impor Anda.');
+          }
+          throw new Error(`Gagal mengimpor karena data duplikat: ${rawMessage}`);
+        }
+        throw error;
+      }
+    }
 
-    queryClient.invalidateQueries({ queryKey: ['students'] });
+    invalidateStudentQueries();
     toast.success(`${studentsToInsert.length} siswa berhasil diimpor.`);
   };
 
@@ -596,6 +683,7 @@ export const useStudentsPageActions = ({
     isAddingStudent,
     isUpdatingStudent,
     isDeletingStudent,
+    isBulkDeleting,
     isAddingClass,
     isUpdatingClass,
     isDeletingClass,

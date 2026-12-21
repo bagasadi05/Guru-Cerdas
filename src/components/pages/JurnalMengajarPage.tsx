@@ -4,16 +4,20 @@ import { useQuery } from '@tanstack/react-query';
 import { BookOpen, Calendar, FileText, Plus, RefreshCw, Pencil, Trash2, Loader2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import { useSemester } from '../../contexts/SemesterContext';
 import { useTeachingJournals, useDeleteJournal } from '../../hooks/useTeachingJournals';
 import { isTeachingJournalsBackendMissing } from '../../utils/journalBackend';
+import { parseLocalDate } from '../../services/journalExport';
 import { supabase } from '../../services/supabase';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { CustomDropdown } from '../ui/CustomDropdown';
 import { Skeleton } from '../ui/Skeleton';
+import { SemesterLockedBanner } from '../ui/SemesterSelector';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/Tabs';
 import type { TeachingJournal, TeachingJournalFilters } from '../../types/teachingJournal';
 import { JournalForm } from './journal/JournalForm';
+import { isSafeHttpUrl } from './journal/schemas';
 import { ConfirmationDialog } from '../ui/ConfirmationDialog';
 import { MarkdownText } from '../ui/MarkdownText';
 
@@ -36,7 +40,9 @@ interface ClassOption {
 
 const formatIdDate = (dateStr: string): string => {
   try {
-    return new Date(dateStr).toLocaleDateString('id-ID', {
+    const d = parseLocalDate(dateStr);
+    if (Number.isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString('id-ID', {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -53,6 +59,8 @@ export interface JurnalMengajarPageProps {
 
 const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true }) => {
   const { userRole } = useAuth();
+  const { activeSemester } = useSemester();
+  const isSemesterLocked = Boolean(activeSemester?.is_locked);
   const [filters, setFilters] = useState<TeachingJournalFilters>({});
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -142,28 +150,39 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
     return m;
   }, [classes]);
 
-  // Check for search params to prefill and open modal
+  // Check for search params to prefill and open modal (including bare ?tab=jurnal&action=add)
   useEffect(() => {
     const classId = searchParams.get('classId');
     const subject = searchParams.get('subject');
     const date = searchParams.get('date');
     const scheduleId = searchParams.get('scheduleId');
+    const action = searchParams.get('action');
 
-    if (!classId && !subject && !date && !scheduleId) return;
+    if (!classId && !subject && !date && !scheduleId && action !== 'add') return;
+    if (isSemesterLocked) return;
+
     const timer = setTimeout(() => {
-      setPrefillValues({
-        class_id: classId || undefined,
-        subject: subject || undefined,
-        date: date || undefined,
-        schedule_id: scheduleId || undefined,
-      });
-      // Clear query params so reloading doesn't pop it open again
-      setSearchParams({}, { replace: true });
+      setPrefillValues(
+        classId || subject || date || scheduleId
+          ? {
+              class_id: classId || undefined,
+              subject: subject || undefined,
+              date: date || undefined,
+              schedule_id: scheduleId || undefined,
+            }
+          : undefined
+      );
+      // Clear only prefill query params so reloading doesn't pop it open again while preserving tab
+      const nextParams = new URLSearchParams(searchParams);
+      ['classId', 'subject', 'date', 'scheduleId', 'action'].forEach((key) =>
+        nextParams.delete(key)
+      );
+      setSearchParams(nextParams, { replace: true });
       setSelectedJournal(null);
       setIsFormOpen(true);
     }, 0);
     return () => clearTimeout(timer);
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, isSemesterLocked]);
 
   const handleResetFilters = () => {
     setFilters({});
@@ -176,23 +195,26 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
   };
 
   const handleOpenAdd = () => {
+    if (isSemesterLocked) return;
     setSelectedJournal(null);
     setPrefillValues(undefined);
     setIsFormOpen(true);
   };
 
   const handleOpenEdit = (journal: TeachingJournal) => {
+    if (isSemesterLocked) return;
     setPrefillValues(undefined);
     setSelectedJournal(journal);
     setIsFormOpen(true);
   };
 
   const handleDelete = (id: string) => {
+    if (isSemesterLocked) return;
     setConfirmDeleteId(id);
   };
 
   const confirmDelete = () => {
-    if (!confirmDeleteId) return;
+    if (!confirmDeleteId || isSemesterLocked) return;
     setDeletingId(confirmDeleteId);
     deleteJournal.mutate(confirmDeleteId, {
       onError: () => setDeletingId(null),
@@ -202,6 +224,8 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
 
   return (
     <div className={embedded ? "w-full flex flex-col space-y-4 sm:space-y-6 animate-fade-in" : "w-full min-h-full p-3 sm:p-4 md:p-6 lg:p-8 flex flex-col space-y-4 sm:space-y-6 max-w-7xl mx-auto pb-24 lg:pb-8"}>
+      <SemesterLockedBanner isLocked={isSemesterLocked} />
+
       {!embedded && (
         <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 relative z-10">
           <div className="relative">
@@ -216,6 +240,8 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
           {!backendMissing && (
             <Button
               onClick={handleOpenAdd}
+              disabled={isSemesterLocked}
+              title={isSemesterLocked ? 'Semester sedang terkunci' : undefined}
               className="rounded-xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"
             >
               <Plus className="w-4 h-4 mr-2" /> Tambah Jurnal
@@ -249,6 +275,8 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
             <Button
               onClick={handleOpenAdd}
               size="sm"
+              disabled={isSemesterLocked}
+              title={isSemesterLocked ? 'Semester sedang terkunci' : undefined}
               className="rounded-xl shadow-sm hover:shadow-md text-xs sm:text-sm font-semibold min-h-[42px] sm:min-h-[38px] px-3.5 sm:px-4 cursor-pointer active:scale-95 transition-all"
             >
               <Plus className="w-4 h-4 sm:mr-1.5 shrink-0" />
@@ -299,14 +327,19 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                 </div>
               </button>
 
-              <div className={`transition-all duration-500 ease-in-out ${isFilterExpanded ? 'max-h-[500px] opacity-100' : 'max-h-0 opacity-0'}`}>
+              <div
+                className={`transition-all duration-500 ease-in-out overflow-hidden ${isFilterExpanded ? 'max-h-[1000px] opacity-100' : 'max-h-0 opacity-0 hidden'}`}
+                aria-hidden={!isFilterExpanded}
+                {...(!isFilterExpanded ? ({ inert: '' } as Record<string, string>) : {})}
+              >
                 <div className="p-5 pt-0 border-t border-slate-100 dark:border-slate-800/50">
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-4 mt-4">
                     <div className="md:col-span-4">
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                      <label htmlFor="journal-filter-class" className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
                         Kelas
                       </label>
                   <CustomDropdown
+                    id="journal-filter-class"
                     value={filters.classId ?? ''}
                     onChange={(val) =>
                       setFilters((prev) => ({
@@ -322,10 +355,11 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                 </div>
 
                     <div className="md:col-span-4">
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                      <label htmlFor="journal-filter-subject" className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
                         Mata Pelajaran
                       </label>
                   <Input
+                    id="journal-filter-subject"
                     placeholder="Contoh: Matematika"
                     value={subjectInput}
                     onChange={(e) => setSubjectInput(e.target.value)}
@@ -334,10 +368,11 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                 </div>
 
                     <div className="md:col-span-4">
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                      <label htmlFor="journal-filter-date-mode" className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
                         Mode Tanggal
                       </label>
                   <CustomDropdown
+                    id="journal-filter-date-mode"
                     value={dateMode}
                     onChange={(val) => setDateMode(val as 'range' | 'single' | 'month')}
                     options={[
@@ -351,10 +386,11 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                     {dateMode === 'range' ? (
                       <>
                         <div className="md:col-span-3">
-                          <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                          <label htmlFor="journal-filter-start-date" className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
                             Dari
                           </label>
                       <Input
+                        id="journal-filter-start-date"
                         type="date"
                         value={startDate}
                         onChange={(e) => setStartDate(e.target.value)}
@@ -362,10 +398,11 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                       />
                     </div>
                         <div className="md:col-span-3">
-                          <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                          <label htmlFor="journal-filter-end-date" className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
                             Sampai
                           </label>
                       <Input
+                        id="journal-filter-end-date"
                         type="date"
                         value={endDate}
                         onChange={(e) => setEndDate(e.target.value)}
@@ -375,10 +412,11 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                       </>
                     ) : dateMode === 'single' ? (
                       <div className="md:col-span-6">
-                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                        <label htmlFor="journal-filter-single-date" className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
                           Tanggal
                         </label>
                     <Input
+                      id="journal-filter-single-date"
                       type="date"
                       value={singleDate}
                       onChange={(e) => setSingleDate(e.target.value)}
@@ -387,10 +425,11 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                       </div>
                     ) : (
                       <div className="md:col-span-6">
-                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                        <label htmlFor="journal-filter-month" className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
                           Bulan
                         </label>
                     <Input
+                      id="journal-filter-month"
                       type="month"
                       value={monthInput}
                       onChange={(e) => setMonthInput(e.target.value)}
@@ -448,7 +487,12 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                 <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-sm">
                   Belum ada catatan jurnal mengajar yang sesuai filter. Ubah filter atau klik tombol di bawah untuk membuat catatan baru.
                 </p>
-                <Button onClick={handleOpenAdd} className="rounded-xl shadow-sm hover:shadow-md">
+                <Button
+                  onClick={handleOpenAdd}
+                  disabled={isSemesterLocked}
+                  title={isSemesterLocked ? 'Semester sedang terkunci' : undefined}
+                  className="rounded-xl shadow-sm hover:shadow-md"
+                >
                   <Plus className="w-4 h-4 mr-2" /> Tambah Jurnal
                 </Button>
               </div>
@@ -460,6 +504,7 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                 {journals.map((j) => {
                   const className = j.class_id ? classMap.get(j.class_id) ?? 'Kelas tidak diketahui' : 'Tanpa kelas';
                   const activities = j.activities;
+                  const safeAttachmentUrl = isSafeHttpUrl(j.attachment_url) ? j.attachment_url! : null;
                   return (
                     <div key={j.id} className="relative z-10 flex flex-col md:flex-row gap-4 group">
                       {/* Timeline dot */}
@@ -500,11 +545,11 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                             )}
                           </div>
                           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-                            {j.attachment_url && (
+                            {safeAttachmentUrl && (
                               <a
-                                href={j.attachment_url}
+                                href={safeAttachmentUrl}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="inline-flex items-center justify-center w-10 h-10 sm:w-9 sm:h-9 min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl text-emerald-600 bg-emerald-50 hover:bg-emerald-100 dark:text-emerald-400 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 transition-colors cursor-pointer active:scale-95"
                                 aria-label="Buka lampiran"
                                 title="Buka lampiran"
@@ -518,6 +563,8 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                               size="icon"
                               className="h-10 w-10 sm:h-9 sm:w-9 min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer active:scale-95 transition-all"
                               onClick={() => handleOpenEdit(j)}
+                              disabled={isSemesterLocked}
+                              title={isSemesterLocked ? 'Semester sedang terkunci' : 'Edit Jurnal'}
                               aria-label="Edit Jurnal"
                             >
                               <Pencil className="w-4 h-4" />
@@ -528,7 +575,8 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                               size="icon"
                               className="h-10 w-10 sm:h-9 sm:w-9 min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-xl cursor-pointer active:scale-95 transition-all"
                               onClick={() => handleDelete(j.id)}
-                              disabled={deleteJournal.isPending && deletingId === j.id}
+                              disabled={isSemesterLocked || (deleteJournal.isPending && deletingId === j.id)}
+                              title={isSemesterLocked ? 'Semester sedang terkunci' : 'Hapus Jurnal'}
                               aria-label="Hapus Jurnal"
                             >
                               {deleteJournal.isPending && deletingId === j.id ? (
@@ -586,6 +634,7 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
         }}
         journal={selectedJournal}
         classes={classes}
+        isSemesterLocked={isSemesterLocked}
         prefillValues={prefillValues}
       />
 

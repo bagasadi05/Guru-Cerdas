@@ -45,6 +45,19 @@ interface UseStudentTabFiltersParams {
     subjectToApply: string;
 }
 
+/**
+ * Consistent semester matching across all student detail tabs:
+ * - When no semester is selected ("Semua Semester"), all rows match.
+ * - Legacy rows with null/empty semester_id remain visible when a semester is selected.
+ */
+const matchesSelectedSemester = (
+    recordSemesterId: string | null | undefined,
+    selectedSemesterId: string | null
+): boolean => {
+    if (!selectedSemesterId) return true;
+    return !recordSemesterId || recordSemesterId === selectedSemesterId;
+};
+
 export function useStudentTabFilters({
     studentDetails,
     selectedSemesterId,
@@ -57,8 +70,7 @@ export function useStudentTabFilters({
 }: UseStudentTabFiltersParams) {
     const filteredAttendance = useMemo(() => {
         if (!studentDetails?.attendanceRecords) return [];
-        if (!selectedSemesterId) return studentDetails.attendanceRecords;
-        return studentDetails.attendanceRecords.filter(r => r.semester_id === selectedSemesterId);
+        return studentDetails.attendanceRecords.filter(r => matchesSelectedSemester(r.semester_id, selectedSemesterId));
     }, [studentDetails?.attendanceRecords, selectedSemesterId]);
 
     const attendanceSummary = useMemo(() => {
@@ -75,23 +87,17 @@ export function useStudentTabFilters({
     const filteredViolations = useMemo(() => {
         const semesterScopedViolations = !studentDetails?.violations
             ? []
-            : !selectedSemesterId
-                ? studentDetails.violations
-                : studentDetails.violations.filter(r => !r.semester_id || r.semester_id === selectedSemesterId);
+            : studentDetails.violations.filter(r => matchesSelectedSemester(r.semester_id, selectedSemesterId));
         return dedupeViolations(semesterScopedViolations);
     }, [studentDetails, selectedSemesterId]);
 
     const filteredAcademicRecords = useMemo(() => {
-        const semesterScopedRecords = !selectedSemesterId
-            ? academicRecords
-            : academicRecords.filter(r => !r.semester_id || r.semester_id === selectedSemesterId);
+        const semesterScopedRecords = academicRecords.filter(r => matchesSelectedSemester(r.semester_id, selectedSemesterId));
         return dedupeAcademicRecords(semesterScopedRecords);
     }, [academicRecords, selectedSemesterId]);
 
     const filteredQuizPoints = useMemo(() => {
-        const semesterScopedQuizPoints = !selectedSemesterId
-            ? quizPoints
-            : quizPoints.filter(r => !r.semester_id || r.semester_id === selectedSemesterId);
+        const semesterScopedQuizPoints = quizPoints.filter(r => matchesSelectedSemester(r.semester_id, selectedSemesterId));
         return dedupeQuizPoints(semesterScopedQuizPoints);
     }, [quizPoints, selectedSemesterId]);
 
@@ -102,20 +108,17 @@ export function useStudentTabFilters({
 
     const filteredExtracurriculars = useMemo(() => {
         if (!studentDetails?.studentExtracurriculars) return [];
-        if (!selectedSemesterId) return studentDetails.studentExtracurriculars;
-        return studentDetails.studentExtracurriculars.filter(r => !r.semester_id || r.semester_id === selectedSemesterId);
+        return studentDetails.studentExtracurriculars.filter(r => matchesSelectedSemester(r.semester_id, selectedSemesterId));
     }, [studentDetails, selectedSemesterId]);
 
     const filteredExAttendance = useMemo(() => {
         if (!studentDetails?.extracurricularAttendance) return [];
-        if (!selectedSemesterId) return studentDetails.extracurricularAttendance;
-        return studentDetails.extracurricularAttendance.filter(r => !r.semester_id || r.semester_id === selectedSemesterId);
+        return studentDetails.extracurricularAttendance.filter(r => matchesSelectedSemester(r.semester_id, selectedSemesterId));
     }, [studentDetails, selectedSemesterId]);
 
     const filteredExGrades = useMemo(() => {
         if (!studentDetails?.extracurricularGrades) return [];
-        if (!selectedSemesterId) return studentDetails.extracurricularGrades;
-        return studentDetails.extracurricularGrades.filter(r => !r.semester_id || r.semester_id === selectedSemesterId);
+        return studentDetails.extracurricularGrades.filter(r => matchesSelectedSemester(r.semester_id, selectedSemesterId));
     }, [studentDetails, selectedSemesterId]);
 
     const totalViolationPoints = useMemo(

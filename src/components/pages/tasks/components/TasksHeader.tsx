@@ -54,7 +54,7 @@ export const TasksHeader: React.FC<TasksHeaderProps> = ({
                         onClick={onClearCompletedClick}
                         aria-label="Bersihkan tugas selesai"
                         title="Bersihkan tugas selesai"
-                        className="min-h-[44px] min-w-[44px] text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-xl border border-red-200 dark:border-red-900/50 transition-all font-medium cursor-pointer active:scale-95 duration-150"
+                        className="min-h-[44px] min-w-[44px] text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-xl border border-red-200 dark:border-red-900/50 transition-all font-medium cursor-pointer active:scale-95 duration-150"
                     >
                         <TrashIcon className="w-4 h-4 sm:mr-2" aria-hidden="true" />
                         <span className="hidden sm:inline">Bersihkan Selesai</span>

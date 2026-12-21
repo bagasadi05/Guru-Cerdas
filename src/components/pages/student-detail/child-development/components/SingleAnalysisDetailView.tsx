@@ -55,7 +55,7 @@ interface SingleAnalysisDetailViewProps {
 }
 
 const getStatusColor = (colorClass: string) => {
-  if (colorClass.includes('emerald')) return 'text-emerald-650 dark:text-emerald-400';
+  if (colorClass.includes('emerald')) return 'text-emerald-600 dark:text-emerald-400';
   if (colorClass.includes('blue')) return 'text-blue-600 dark:text-blue-400';
   if (colorClass.includes('rose')) return 'text-rose-600 dark:text-rose-400';
   return 'text-amber-600 dark:text-amber-400';
@@ -165,6 +165,7 @@ export const SingleAnalysisDetailView: React.FC<SingleAnalysisDetailViewProps> =
       <div className="flex justify-center mt-2">
         <Button
           onClick={onToggleDetails}
+          aria-expanded={isDetailsExpanded}
           variant="outline"
           className="rounded-full shadow-sm bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 font-bold px-6 py-5 flex items-center gap-2 hover:bg-slate-50 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700"
         >
@@ -203,8 +204,8 @@ export const SingleAnalysisDetailView: React.FC<SingleAnalysisDetailViewProps> =
               <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm transition-all p-4 border border-slate-200 dark:border-slate-700">
                 <p className="text-xs text-slate-500 mb-1 font-medium">Kehadiran Kelas</p>
                 <div className="flex items-center gap-2">
-                  <span className="text-2xl font-bold text-green-605 dark:text-green-400">
-                    {studentData.attendanceRecords.filter((a) => a.status === 'Hadir').length}
+                  <span className="text-2xl font-bold text-green-600 dark:text-green-400">
+                    {studentData.attendanceRecords.filter((a) => (a.status ?? '').toLowerCase() === 'hadir').length}
                   </span>
                   <span className="text-sm text-slate-400 font-medium">
                     / {studentData.attendanceRecords.length} hari

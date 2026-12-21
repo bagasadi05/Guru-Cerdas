@@ -14,8 +14,15 @@ export const PerangkatAjarTabsNav: React.FC<PerangkatAjarTabsNavProps> = ({
   isProtaBalanced,
 }) => {
   return (
-    <div className="flex border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar scroll-smooth space-x-1 sm:space-x-2 -mx-1 px-1">
+    <div
+      role="tablist"
+      aria-label="Tahapan Perangkat Ajar"
+      className="flex border-b border-slate-200 dark:border-slate-800 overflow-x-auto scroll-smooth space-x-1 sm:space-x-2 -mx-1 px-1"
+    >
       <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'kaldik'}
         onClick={() => onChangeTab('kaldik')}
         className={`flex items-center gap-2 py-3 px-3.5 sm:px-4 text-xs font-bold border-b-2 whitespace-nowrap min-h-[44px] transition-all shrink-0 ${
           activeTab === 'kaldik'
@@ -29,6 +36,9 @@ export const PerangkatAjarTabsNav: React.FC<PerangkatAjarTabsNavProps> = ({
       </button>
 
       <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'prota'}
         onClick={() => onChangeTab('prota')}
         className={`flex items-center gap-2 py-3 px-3.5 sm:px-4 text-xs font-bold border-b-2 whitespace-nowrap min-h-[44px] transition-all shrink-0 ${
           activeTab === 'prota'
@@ -45,6 +55,9 @@ export const PerangkatAjarTabsNav: React.FC<PerangkatAjarTabsNavProps> = ({
       </button>
 
       <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'promes'}
         onClick={() => onChangeTab('promes')}
         className={`flex items-center gap-2 py-3 px-3.5 sm:px-4 text-xs font-bold border-b-2 whitespace-nowrap min-h-[44px] transition-all shrink-0 ${
           activeTab === 'promes'
@@ -58,6 +71,9 @@ export const PerangkatAjarTabsNav: React.FC<PerangkatAjarTabsNavProps> = ({
       </button>
 
       <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'preview'}
         onClick={() => onChangeTab('preview')}
         className={`flex items-center gap-2 py-3 px-3.5 sm:px-4 text-xs font-bold border-b-2 whitespace-nowrap min-h-[44px] transition-all shrink-0 ${
           activeTab === 'preview'

@@ -62,7 +62,7 @@ export const PromesTab: React.FC<PromesTabProps> = ({
     weekNumber: number;
   } | null>(null);
 
-  // Close picker on outside click
+  // Close picker on outside click or Escape key
   useEffect(() => {
     if (!activeCellPicker) return;
     const handleOutside = (e: MouseEvent | TouchEvent) => {
@@ -71,11 +71,18 @@ export const PromesTab: React.FC<PromesTabProps> = ({
         setActiveCellPicker(null);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveCellPicker(null);
+      }
+    };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [activeCellPicker]);
 
@@ -300,8 +307,8 @@ export const PromesTab: React.FC<PromesTabProps> = ({
       </div>
 
       {/* 3. Month Focus Filter & Switcher Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 sm:p-3.5 bg-slate-50/90 dark:bg-slate-850/80 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 sm:p-3.5 bg-slate-50/90 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
+        <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 mr-1 shrink-0 flex items-center gap-1">
             <SlidersHorizontal className="w-3.5 h-3.5 text-brand-500" />
             <span>Fokus Bulan:</span>
@@ -309,10 +316,10 @@ export const PromesTab: React.FC<PromesTabProps> = ({
           <button
             type="button"
             onClick={() => setSelectedMonthFilter('ALL')}
-            className={`px-3 py-1.5 min-h-[36px] text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 min-h-[40px] text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
               selectedMonthFilter === 'ALL'
                 ? 'bg-brand-600 text-white shadow-xs'
-                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750 border border-slate-200 dark:border-slate-700'
+                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
             }`}
           >
             Semua Bulan (30 Pekan)
@@ -322,10 +329,10 @@ export const PromesTab: React.FC<PromesTabProps> = ({
               key={mIdx}
               type="button"
               onClick={() => setSelectedMonthFilter(mIdx)}
-              className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1.5 min-h-[40px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
                 selectedMonthFilter === mIdx
                   ? 'bg-teal-600 text-white font-bold shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750 border border-slate-200 dark:border-slate-700'
+                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
               }`}
             >
               {mName}
@@ -343,7 +350,7 @@ export const PromesTab: React.FC<PromesTabProps> = ({
                 type="button"
                 disabled={selectedMonthFilter <= 0}
                 onClick={handlePrevMonth}
-                className="p-1.5 min-h-[36px] min-w-[36px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer flex items-center justify-center shadow-xs"
+                className="p-1.5 min-h-[40px] min-w-[40px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer flex items-center justify-center shadow-xs"
                 title="Bulan Sebelumnya"
                 aria-label="Bulan Sebelumnya"
               >
@@ -353,7 +360,7 @@ export const PromesTab: React.FC<PromesTabProps> = ({
                 type="button"
                 disabled={selectedMonthFilter >= 5}
                 onClick={handleNextMonth}
-                className="p-1.5 min-h-[36px] min-w-[36px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer flex items-center justify-center shadow-xs"
+                className="p-1.5 min-h-[40px] min-w-[40px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer flex items-center justify-center shadow-xs"
                 title="Bulan Berikutnya"
                 aria-label="Bulan Berikutnya"
               >
@@ -419,7 +426,7 @@ export const PromesTab: React.FC<PromesTabProps> = ({
               </tr>
 
               {/* Tier 2 Header: Weeks 1-5 for displayed months */}
-              <tr className="sticky top-[33px] z-30 bg-slate-50 dark:bg-slate-800/90 text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-700 backdrop-blur-xs">
+              <tr className="bg-slate-50 dark:bg-slate-800/95 text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-700">
                 {displayedMonthIndices.map((mIdx) =>
                   [1, 2, 3, 4, 5].map((w) => {
                     const matchedWeek = semesterWeeks.find(
@@ -573,7 +580,7 @@ export const PromesTab: React.FC<PromesTabProps> = ({
                                 {/* Touch-Friendly Quick Picker Popover */}
                                 {isPickerActive && (
                                   <div
-                                    className="promes-cell-picker-container absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2 p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl flex flex-col gap-2 animate-in fade-in zoom-in-95 duration-100 whitespace-nowrap min-w-[130px]"
+                                    className="promes-cell-picker-container absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2 p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl flex flex-col gap-2 whitespace-nowrap min-w-[148px]"
                                     onClick={(e) => e.stopPropagation()}
                                   >
                                     <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 pb-1 border-b border-slate-100 dark:border-slate-700">
@@ -597,7 +604,7 @@ export const PromesTab: React.FC<PromesTabProps> = ({
                                             Math.max(0, (cell.allocatedJp || 0) - 1)
                                           )
                                         }
-                                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 font-extrabold text-sm flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 cursor-pointer"
+                                        className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 font-extrabold text-sm flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 cursor-pointer"
                                         title="Kurangi 1 JP"
                                         aria-label="Kurangi 1 JP"
                                       >
@@ -616,7 +623,7 @@ export const PromesTab: React.FC<PromesTabProps> = ({
                                             Math.min(weeklyJpLimit, (cell.allocatedJp || 0) + 1)
                                           )
                                         }
-                                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 font-extrabold text-sm flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 cursor-pointer"
+                                        className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 font-extrabold text-sm flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 cursor-pointer"
                                         title="Tambah 1 JP"
                                         aria-label="Tambah 1 JP"
                                       >
@@ -647,7 +654,7 @@ export const PromesTab: React.FC<PromesTabProps> = ({
                                             onUpdateCell(item.id, mIdx, w, presetVal);
                                             setActiveCellPicker(null);
                                           }}
-                                          className={`py-1 text-[11px] font-bold rounded-lg border transition-all active:scale-95 cursor-pointer ${
+                                          className={`min-h-[36px] py-1 text-[11px] font-bold rounded-lg border transition-all active:scale-95 cursor-pointer ${
                                             cell.allocatedJp === presetVal
                                               ? 'bg-emerald-600 text-white border-emerald-600'
                                               : 'bg-slate-50 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-600 hover:bg-slate-100'

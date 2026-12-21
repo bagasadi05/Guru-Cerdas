@@ -204,12 +204,16 @@ export const StudentTable: React.FC<StudentTableProps> = ({
                       </code>
                       <button
                         type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(student.access_code || '');
-                          toast.success('Kode berhasil disalin');
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(student.access_code || '');
+                            toast.success('Kode berhasil disalin');
+                          } catch {
+                            toast.error('Gagal menyalin kode akses');
+                          }
                         }}
                         aria-label={`Salin kode akses ${student.name}`}
-                        className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
                         title="Salin Kode Akses"
                       >
                         <ClipboardIcon className="w-3.5 h-3.5" />
@@ -228,7 +232,7 @@ export const StudentTable: React.FC<StudentTableProps> = ({
                       to={`/siswa/${student.id}`}
                       aria-label={`Lihat detail siswa ${student.name}`}
                       title="Lihat Detail Siswa"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
+                      className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
                     >
                       <EyeIcon className="w-4 h-4" aria-hidden="true" />
                     </Link>
@@ -240,7 +244,7 @@ export const StudentTable: React.FC<StudentTableProps> = ({
                           onClick={() => onAction(student, 'edit')}
                           aria-label={`Edit siswa ${student.name}`}
                           title="Edit Siswa"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors cursor-pointer"
+                          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors cursor-pointer"
                         >
                           <PencilIcon className="w-4 h-4" aria-hidden="true" />
                         </button>
@@ -249,7 +253,7 @@ export const StudentTable: React.FC<StudentTableProps> = ({
                           onClick={() => onAction(student, 'delete')}
                           aria-label={`Hapus siswa ${student.name}`}
                           title="Hapus Siswa"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                         >
                           <TrashIcon className="w-4 h-4" aria-hidden="true" />
                         </button>

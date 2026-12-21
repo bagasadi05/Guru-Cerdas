@@ -37,6 +37,7 @@ export interface StudentItemProps {
     registerInputRef: (index: number, el: HTMLInputElement | null) => void;
     /** Receives the row's globalIndex so the parent can pass one stable handler to every row. */
     onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>, index: number) => void;
+    isLocked?: boolean;
 }
 
 export const Step2_StudentTableRow: React.FC<StudentItemProps> = React.memo(({
@@ -67,6 +68,7 @@ export const Step2_StudentTableRow: React.FC<StudentItemProps> = React.memo(({
     onScoreFocus,
     registerInputRef,
     onKeyDown,
+    isLocked = false,
 }) => {
     const hasGrade = !!gradeRecord;
     const scoreNormalized = rawScore.trim().replace(',', '.');
@@ -193,11 +195,12 @@ export const Step2_StudentTableRow: React.FC<StudentItemProps> = React.memo(({
                                 ref={(el) => registerInputRef(globalIndex, el)}
                                 onKeyDown={onKeyDown ? (e) => onKeyDown(e, globalIndex) : undefined}
                                 type="number"
-                                inputMode="numeric"
+                                inputMode="decimal"
                                 min="0"
                                 max="100"
                                 step="any"
                                 value={rawScore}
+                                disabled={isLocked}
                                 onChange={e => onScoreChange(s.id, e.target.value)}
                                 placeholder=""
                                 aria-label={`Nilai untuk ${s.name}`}
@@ -205,7 +208,7 @@ export const Step2_StudentTableRow: React.FC<StudentItemProps> = React.memo(({
                                 aria-describedby={validationError ? `grade-error-${s.id}` : undefined}
                                 onFocus={() => onScoreFocus?.(s.id)}
                                 onBlur={() => onScoreFocus?.(null)}
-                                className={`w-24 text-center font-bold text-lg h-10 rounded-xl transition-colors tabular-nums ${
+                                className={`w-24 text-center font-bold text-lg h-10 rounded-xl transition-colors tabular-nums disabled:opacity-60 disabled:cursor-not-allowed ${
                                     validationError
                                         ? 'border-rose-500 focus:ring-rose-500 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300'
                                         : isPassing
@@ -339,6 +342,7 @@ export const Step2_StudentMobileCard: React.FC<StudentItemProps> = React.memo(({
     onScoreFocus,
     registerInputRef,
     onKeyDown,
+    isLocked = false,
 }) => {
     const hasGrade = !!gradeRecord;
     const scoreNormalized = rawScore.trim().replace(',', '.');
@@ -458,19 +462,21 @@ export const Step2_StudentMobileCard: React.FC<StudentItemProps> = React.memo(({
             {mode === 'subject_grade' ? (
                 <div className="mt-3 pt-3 border-t border-slate-200 dark:border-white/10">
                     <div className="flex items-center gap-3 w-full">
-                        <label className="text-xs font-bold text-brand-600 dark:text-brand-300 uppercase tracking-wider whitespace-nowrap flex-shrink-0">
+                        <label htmlFor={`score-mobile-${s.id}`} className="text-xs font-bold text-brand-600 dark:text-brand-300 uppercase tracking-wider whitespace-nowrap flex-shrink-0">
                             Nilai
                         </label>
                         <div className="flex-1 min-w-0 flex items-center gap-2">
                             <Input
+                                id={`score-mobile-${s.id}`}
                                 ref={(el) => registerInputRef(globalIndex, el)}
                                 onKeyDown={onKeyDown ? (e) => onKeyDown(e, globalIndex) : undefined}
                                 type="number"
-                                inputMode="numeric"
+                                inputMode="decimal"
                                 min="0"
                                 max="100"
                                 step="any"
                                 value={rawScore}
+                                disabled={isLocked}
                                 onChange={e => onScoreChange(s.id, e.target.value)}
                                 placeholder=""
                                 aria-label={`Nilai untuk ${s.name}`}
@@ -478,7 +484,7 @@ export const Step2_StudentMobileCard: React.FC<StudentItemProps> = React.memo(({
                                 aria-describedby={validationError ? `grade-error-mobile-${s.id}` : undefined}
                                 onFocus={() => onScoreFocus?.(s.id)}
                                 onBlur={() => onScoreFocus?.(null)}
-                                className={`w-full min-w-0 flex-1 text-xl font-bold text-center h-12 rounded-xl transition-colors tabular-nums ${validationError ? 'border-rose-500 focus:ring-rose-500 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'bg-slate-50 dark:bg-white/10 border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:ring-brand-500'}`}
+                                className={`w-full min-w-0 flex-1 text-xl font-bold text-center h-12 rounded-xl transition-colors tabular-nums disabled:opacity-60 disabled:cursor-not-allowed ${validationError ? 'border-rose-500 focus:ring-rose-500 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'bg-slate-50 dark:bg-white/10 border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:ring-brand-500'}`}
                             />
                             {hasValidScore && !validationError && (
                                 <span className={`inline-flex items-center gap-1 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm whitespace-nowrap flex-shrink-0 ${isPassing ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'}`}>

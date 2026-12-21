@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
-import { useDashboardData } from '../../hooks/useDashboardData';
+import { useDashboardData, formatLocalDate } from '../../hooks/useDashboardData';
 import { useClock } from '../../hooks/useClock';
 import { useDashboardActivities } from '../../hooks/useDashboardActivities';
 import { useTodayJournalStatus } from '../../hooks/useTodayJournalStatus';
@@ -17,7 +17,7 @@ import {
   BarChart3Icon,
   UsersIcon,
 } from '../Icons';
-import { ShieldAlert, Star, WifiOff } from 'lucide-react';
+import { AlertTriangle, ShieldAlert, Star, WifiOff } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { WelcomeEmptyState } from '../EmptyStates';
 import { AIInsightWidget } from '../dashboard/AIInsightWidget';
@@ -31,11 +31,13 @@ import FloatingActionButton from '../ui/FloatingActionButton';
 
 import TodayActionPanel from '../dashboard/TodayActionPanel';
 import TodayAgendaCard from '../dashboard/TodayAgendaCard';
+import TodayCbtWidget from '../dashboard/TodayCbtWidget';
 import TodayJournalWidget from '../dashboard/TodayJournalWidget';
 import SetupProgressCard from '../dashboard/SetupProgressCard';
 import { DashboardSummaryCards } from '../dashboard';
 import { DashboardAlertStack } from '../dashboard/DashboardAlertStack';
 import { DashboardSection } from '../dashboard/DashboardSection';
+import WidgetErrorBoundary from '../dashboard/WidgetErrorBoundary';
 import {
   LazyAttendanceStatsWidget,
   LazyLeaderboardCard,
@@ -72,21 +74,45 @@ const DashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
   const isLeadershipOnly = userRole === 'waka_kesiswaan' || userRole === 'waka_kurikulum' || userRole === 'kepala_madrasah';
   const isGlobalRole = isLeadershipOnly || userRole === 'admin';
-  const todayStr = new Date().toLocaleDateString('sv-SE');
-  const { data: journalStatus } = useTodayJournalStatus(todayStr);
   const navigate = useNavigate();
   // Minute resolution is enough for schedule/overdue checks; the seconds
   // display lives in DashboardGreeting so the whole page doesn't re-render every second.
   const currentTime = useClock(60_000);
+  const todayStr = useMemo(() => formatLocalDate(currentTime), [currentTime]);
+  const { data: journalStatus } = useTodayJournalStatus(todayStr);
   const [isFabOpen, setIsFabOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [completedTaskIds, setCompletedTaskIds] = useState<Set<string>>(() => new Set());
   const [completingTaskIds, setCompletingTaskIds] = useState<Set<string>>(() => new Set());
-  const [isCompactMobile] = useState(() =>
+  const [isCompactMobile, setIsCompactMobile] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(max-width: 767px)').matches
       : false,
   );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mediaQuery = window.matchMedia('(max-width: 767px)');
+    const handleChange = (e?: MediaQueryListEvent) => {
+      setIsCompactMobile(e ? e.matches : mediaQuery.matches);
+    };
+    handleChange();
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleChange);
+    } else if (typeof mediaQuery.addListener === 'function') {
+      mediaQuery.addListener(handleChange);
+    }
+    const handleResize = () => handleChange();
+    window.addEventListener('resize', handleResize);
+    return () => {
+      if (typeof mediaQuery.removeEventListener === 'function') {
+        mediaQuery.removeEventListener('change', handleChange);
+      } else if (typeof mediaQuery.removeListener === 'function') {
+        mediaQuery.removeListener(handleChange);
+      }
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -108,23 +134,14 @@ const DashboardPage: React.FC = () => {
     return () => document.removeEventListener('keydown', handleEscape);
   }, [isFabOpen]);
 
-  const randomQuote = useMemo(() => {
-    const quotes = [
-      'Pendidikan adalah senjata paling mematikan di dunia, karena dengan itu Anda bisa mengubah dunia. - Nelson Mandela',
-      'Tugas utama seorang pendidik bukan sekadar mengajar, melainkan menginspirasi sanubari.',
-      'Setiap siswa memiliki bakat unik yang menunggu untuk Anda kembangkan dengan penuh kasih sayang.',
-      'Pendidik yang baik bagaikan lilin: ia menghabiskan dirinya sendiri untuk menerangi jalan orang lain.',
-      'Terima kasih atas dedikasi luar biasa Anda hari ini dalam mencerdaskan anak bangsa!',
-    ];
-    const dateNum = new Date().getDate();
-    return quotes[dateNum % quotes.length];
-  }, []);
-
   const {
     data: rawData,
     isLoading,
     isError,
     error,
+    hasPartialError,
+    isAttendanceLoaded,
+    attendanceRecords,
     refetch,
     isRefetching: isFetching,
     isUsingOfflineCache,
@@ -167,38 +184,76 @@ const DashboardPage: React.FC = () => {
   const dashboardErrorMessage =
     error instanceof Error ? error.message : 'Gagal memuat data dashboard. Silakan coba lagi.';
 
+  const students = data?.students ?? [];
+  const schedule = data?.schedule ?? [];
+  const classes = data?.classes ?? [];
+  const weeklyAttendance = data?.weeklyAttendance ?? [];
 
-  const { activeReminders, activities: recentActivities, dismissReminder: handleDismissReminder } = useDashboardActivities(
-    data ? {
+  const activitiesInput = useMemo(() => {
+    if (!data) return null;
+    return {
       students: data.students ?? [],
       tasks: data.tasks ?? [],
       recentTasks: data.recentTasks ?? [],
       academicRecords: data.academicRecords ?? [],
       dailyAttendanceSummary: data.dailyAttendanceSummary ?? { present: 0, total: 0 },
       todayAttendanceRecords: data.todayAttendanceRecords ?? [],
-    } : null
+      isAttendanceLoaded,
+    };
+  }, [data, isAttendanceLoaded]);
+
+  const { activeReminders, activities: recentActivities, dismissReminder: handleDismissReminder } =
+    useDashboardActivities(activitiesInput);
+
+  const classNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of classes) {
+      map.set(c.id, c.name);
+    }
+    return map;
+  }, [classes]);
+
+  const todaySchedule = useMemo(
+    () =>
+      schedule.map((item) => ({
+        ...item,
+        className: resolveClassName(classNameMap.get(item.class_id ?? ''), item.class_id),
+      })),
+    [schedule, classNameMap],
   );
+
+  const todayAttendance = useMemo(
+    () =>
+      attendanceRecords
+        .filter((row) => row.date === todayStr)
+        .map(({ student_id, status }) => ({ student_id, status })),
+    [attendanceRecords, todayStr],
+  );
+
+  const studentsData = useMemo(() => {
+    if (!data || data.students.length === 0) return [];
+    return data.students.map((s) => {
+      const className = (s.class_id && classNameMap.get(s.class_id)) || 'N/A';
+      return transformToGameData(
+        s,
+        className,
+        data.academicRecords,
+        attendanceRecords,
+        [],
+        data.violations,
+      );
+    });
+  }, [data, classNameMap, attendanceRecords]);
 
   if (isLoading) return <DashboardPageSkeleton />;
 
   if (isError && !data) {
     return (
-      <div className="w-full min-h-full p-4 md:p-6 lg:p-8 flex flex-col space-y-6 bg-transparent max-w-7xl mx-auto pb-24 lg:pb-8">
+      <div className="w-full min-h-full p-4 md:p-6 lg:p-8 flex flex-col space-y-6 bg-transparent max-w-7xl mx-auto pb-40 lg:pb-8">
         <ErrorState message={dashboardErrorMessage} onRetry={() => refetch()} fullWidth />
       </div>
     );
   }
-
-  const {
-    students = [],
-    schedule = [],
-    classes = [],
-    weeklyAttendance = [],
-  } = data || {};
-  const todaySchedule = schedule.map((item) => ({
-    ...item,
-    className: resolveClassName(classes.find((c) => c.id === item.class_id)?.name, item.class_id),
-  }));
 
   // Show welcome state for new users with no data (exempt leadership/admin roles who manage the whole madrasah)
   if (!isLoading && data && !isGlobalRole && students.length === 0 && classes.length === 0) {
@@ -216,7 +271,7 @@ const DashboardPage: React.FC = () => {
   const cachedAtLabel = formatOfflineSnapshotTime(cachedAt);
 
   return (
-    <div className="w-full min-h-full py-2 sm:p-4 md:p-5 lg:p-6 flex flex-col space-y-3 sm:space-y-4 bg-transparent max-w-7xl mx-auto pb-24 lg:pb-8">
+    <div className="w-full min-h-full py-2 sm:p-4 md:p-5 lg:p-6 flex flex-col space-y-3 sm:space-y-4 bg-transparent max-w-7xl mx-auto pb-40 lg:pb-8">
       {/* Offline Read-Only Snapshot Banner */}
       {isUsingOfflineCache && (
         <div
@@ -257,6 +312,30 @@ const DashboardPage: React.FC = () => {
         </div>
       )}
 
+      {/* Partial Domain Error Banner */}
+      {hasPartialError && !(isUsingOfflineCache && !isOnline) && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200/80 dark:border-amber-700/50 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 shadow-xs flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-center gap-2.5 text-sm text-amber-900 dark:text-amber-200">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+            <span>
+              Sebagian bagian dashboard gagal dimuat. Data yang tersedia tetap ditampilkan.
+            </span>
+          </div>
+          <Button
+            onClick={() => refetch()}
+            disabled={isFetching}
+            variant="outline"
+            size="sm"
+            className="rounded-xl border-amber-300 dark:border-amber-700 bg-white dark:bg-amber-900/40 text-amber-900 dark:text-amber-100 cursor-pointer active:scale-95 duration-150 shrink-0"
+          >
+            {isFetching ? 'Memuat...' : 'Muat Ulang'}
+          </Button>
+        </div>
+      )}
+
       {/* Semester Transition */}
       <SemesterTransitionBanner />
 
@@ -270,7 +349,6 @@ const DashboardPage: React.FC = () => {
       <DashboardGreeting
         userName={user?.name}
         isOnline={isOnline}
-        randomQuote={randomQuote}
       />
 
       {/* ============================================ */}
@@ -279,12 +357,19 @@ const DashboardPage: React.FC = () => {
       <DashboardSection title="Hari Ini" dataTutorial="dashboard-stats">
         {/* KPI Cards */}
         {isGlobalRole ? (
-          <Suspense fallback={<CardSkeleton />}>
-            <LazySchoolStatsGrid />
-          </Suspense>
+          <WidgetErrorBoundary title="Statistik Sekolah">
+            <Suspense fallback={<CardSkeleton />}>
+              <LazySchoolStatsGrid />
+            </Suspense>
+          </WidgetErrorBoundary>
         ) : (
           data && <StatsGrid data={data} currentTime={currentTime} />
         )}
+
+        {/* Active / Today CBT Exams (renders null on non-exam days) */}
+        <WidgetErrorBoundary title="CBT Hari Ini">
+          <TodayCbtWidget currentTime={currentTime} />
+        </WidgetErrorBoundary>
 
         {/* Unified 2-Column Command Center: Agenda & Jurnal (Left 5/12) + Prioritas & Tugas (Right 7/12) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4 items-stretch">
@@ -315,9 +400,11 @@ const DashboardPage: React.FC = () => {
         {/* Full-Width Smart Insights Bento Grid for Management / Admin Roles */}
         {isGlobalRole && (
           <div className="mt-4">
-            <Suspense fallback={<CardSkeleton />}>
-              <LazySmartInsightsPanel />
-            </Suspense>
+            <WidgetErrorBoundary title="Smart Insights">
+              <Suspense fallback={<CardSkeleton />}>
+                <LazySmartInsightsPanel />
+              </Suspense>
+            </WidgetErrorBoundary>
           </div>
         )}
       </DashboardSection>
@@ -371,20 +458,30 @@ const DashboardPage: React.FC = () => {
       >
         <div className={`grid grid-cols-1 ${data && data.classes.length > 0 ? 'lg:grid-cols-2' : 'lg:grid-cols-1'} gap-4 items-stretch`}>
           {/* Attendance Chart */}
-          <Suspense fallback={<CardSkeleton />}>
-            <LazyAttendanceStatsWidget weeklyData={weeklyAttendance} />
-          </Suspense>
+          <WidgetErrorBoundary title="Statistik Kehadiran">
+            <Suspense fallback={<CardSkeleton />}>
+              <LazyAttendanceStatsWidget
+                selectedDate={todayStr}
+                weeklyData={weeklyAttendance}
+                classes={classes}
+                students={students}
+                todayAttendance={todayAttendance}
+              />
+            </Suspense>
+          </WidgetErrorBoundary>
 
           {/* Class Analytics */}
           {data && data.classes.length > 0 && (
-            <Suspense fallback={<CardSkeleton />}>
-              <LazyClassAnalyticsSection
-                classes={data.classes}
-                students={data.students}
-                academicRecords={data.academicRecords}
-                defaultOpen={true}
-              />
-            </Suspense>
+            <WidgetErrorBoundary title="Analitik Kelas">
+              <Suspense fallback={<CardSkeleton />}>
+                <LazyClassAnalyticsSection
+                  classes={data.classes}
+                  students={data.students}
+                  academicRecords={data.academicRecords}
+                  defaultOpen={true}
+                />
+              </Suspense>
+            </WidgetErrorBoundary>
           )}
         </div>
 
@@ -392,15 +489,14 @@ const DashboardPage: React.FC = () => {
         {data && data.students.length > 0 && (
           <div className={`grid grid-cols-1 ${isLeadershipOnly ? 'lg:grid-cols-1' : 'lg:grid-cols-2'} gap-4 mt-4 items-stretch`}>
             <div className="h-full w-full">
-              <Suspense fallback={<CardSkeleton />}>
-                <LazyLeaderboardCard
-                studentsData={data.students.map((s) => {
-                  const className = data.classes.find((c) => c.id === s.class_id)?.name || 'N/A';
-                  return transformToGameData(s, className, data.academicRecords, [], [], data.violations);
-                })}
-                classes={data.classes}
-              />
-              </Suspense>
+              <WidgetErrorBoundary title="Peringkat Siswa">
+                <Suspense fallback={<CardSkeleton />}>
+                  <LazyLeaderboardCard
+                    studentsData={studentsData}
+                    classes={data.classes}
+                  />
+                </Suspense>
+              </WidgetErrorBoundary>
             </div>
 
             {!isLeadershipOnly && <DashboardSummaryCards data={data} />}
@@ -419,24 +515,30 @@ const DashboardPage: React.FC = () => {
       >
         <div className={`grid grid-cols-1 md:grid-cols-2 ${isLeadershipOnly ? 'lg:grid-cols-2' : 'lg:grid-cols-3'} gap-4 items-stretch`}>
           {/* Wall of Fame */}
-          <Suspense fallback={<CardSkeleton />}>
-            <LazyWallOfFameWidget data={data} />
-          </Suspense>
+          <WidgetErrorBoundary title="Wall of Fame">
+            <Suspense fallback={<CardSkeleton />}>
+              <LazyWallOfFameWidget data={data} />
+            </Suspense>
+          </WidgetErrorBoundary>
 
           {/* Parent Messages */}
-          <Suspense fallback={<CardSkeleton />}>
-            <LazyParentMessagesWidget />
-          </Suspense>
+          <WidgetErrorBoundary title="Pesan Orang Tua">
+            <Suspense fallback={<CardSkeleton />}>
+              <LazyParentMessagesWidget />
+            </Suspense>
+          </WidgetErrorBoundary>
 
           {/* Activity Feed (teacher & admin) */}
           {!isLeadershipOnly && (
-            <Suspense fallback={<CardSkeleton />}>
-              <LazyActivityFeedWidget
-                reminders={activeReminders}
-                activities={recentActivities}
-                onDismissReminder={handleDismissReminder}
-              />
-            </Suspense>
+            <WidgetErrorBoundary title="Aktivitas Terbaru">
+              <Suspense fallback={<CardSkeleton />}>
+                <LazyActivityFeedWidget
+                  reminders={activeReminders}
+                  activities={recentActivities}
+                  onDismissReminder={handleDismissReminder}
+                />
+              </Suspense>
+            </WidgetErrorBoundary>
           )}
         </div>
       </DashboardSection>

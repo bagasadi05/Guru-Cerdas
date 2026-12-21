@@ -53,7 +53,7 @@ export const BrankasClassCard: React.FC<BrankasClassCardProps> = ({
         <h3 className="text-lg font-semibold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors flex flex-wrap items-center gap-2 mb-2">
           {cls.name.toLowerCase().startsWith('kelas') ? cls.name : `Kelas ${cls.name}`}
           {cls.grade_level && (
-            <span className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-semibold rounded border border-slate-200 dark:border-slate-700">
+            <span className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xxs font-semibold rounded border border-slate-200 dark:border-slate-700">
               Tingkat {cls.grade_level}
             </span>
           )}

@@ -56,6 +56,7 @@ const PortalLoginPage: React.FC = () => {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (loading || lockedOut) return;
         setLoading(true);
         setError(null);
         const code = accessCode.trim().toUpperCase();
@@ -98,7 +99,7 @@ const PortalLoginPage: React.FC = () => {
 
         if (rpcError) {
             logger.error("Supabase portal login RPC error", rpcError as Error);
-            setError("Gagal memverifikasi kode. Ini mungkin disebabkan oleh konfigurasi database (RLS/Functions). Pastikan fungsi di Supabase sudah benar.");
+            setError("Gagal memverifikasi kode akses saat ini. Silakan coba beberapa saat lagi atau hubungi guru/administrator.");
             setLoading(false);
             return;
         }
@@ -230,7 +231,7 @@ const PortalLoginPage: React.FC = () => {
                                     placeholder="KODE AKSES"
                                     required
                                     value={accessCode}
-                                    onChange={e => setAccessCode(e.target.value.toUpperCase())}
+                                    onChange={e => setAccessCode(e.target.value.replace(/\s+/g, '').toUpperCase().slice(0, 6))}
                                     onFocus={handleFocus}
                                     onBlur={handleBlur}
                                     aria-label="Kode Akses"

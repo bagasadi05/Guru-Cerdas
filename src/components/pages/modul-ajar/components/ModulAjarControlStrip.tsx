@@ -37,8 +37,9 @@ export const ModulAjarControlStrip: React.FC<ModulAjarControlStripProps> = ({
         <div className="flex bg-slate-200/70 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700/60">
           <button
             type="button"
+            aria-pressed={previewMode === 'guru'}
             onClick={() => onPreviewModeChange('guru')}
-            className={`px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer active:scale-95 duration-150 whitespace-nowrap flex items-center gap-1.5 ${
+            className={`px-3 py-1 min-h-[34px] rounded-md text-xs font-semibold transition-all cursor-pointer active:scale-95 duration-150 whitespace-nowrap flex items-center gap-1.5 ${
               previewMode === 'guru'
                 ? 'bg-brand-600 text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-700/50'
@@ -49,8 +50,9 @@ export const ModulAjarControlStrip: React.FC<ModulAjarControlStripProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={previewMode === 'siswa'}
             onClick={() => onPreviewModeChange('siswa')}
-            className={`px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer active:scale-95 duration-150 whitespace-nowrap flex items-center gap-1.5 ${
+            className={`px-3 py-1 min-h-[34px] rounded-md text-xs font-semibold transition-all cursor-pointer active:scale-95 duration-150 whitespace-nowrap flex items-center gap-1.5 ${
               previewMode === 'siswa'
                 ? 'bg-brand-600 text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-700/50'
@@ -68,11 +70,12 @@ export const ModulAjarControlStrip: React.FC<ModulAjarControlStripProps> = ({
         <div className="flex items-center bg-slate-200/70 dark:bg-slate-800 rounded-lg p-0.5 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/60">
           <button
             type="button"
+            aria-pressed={(paperSize || 'A4') === 'A4'}
             onClick={() => onPaperSizeChange('A4')}
-            className={`px-2.5 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer active:scale-95 duration-150 ${
+            className={`px-2.5 py-0.5 min-h-[30px] rounded text-[11px] font-bold transition-all cursor-pointer active:scale-95 duration-150 ${
               (paperSize || 'A4') === 'A4'
                 ? 'bg-white dark:bg-slate-700 text-brand-600 dark:text-white shadow-xs'
-                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
             title="Format Kertas A4 (210 × 297 mm)"
           >
@@ -80,11 +83,12 @@ export const ModulAjarControlStrip: React.FC<ModulAjarControlStripProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={paperSize === 'F4'}
             onClick={() => onPaperSizeChange('F4')}
-            className={`px-2.5 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer active:scale-95 duration-150 ${
+            className={`px-2.5 py-0.5 min-h-[30px] rounded text-[11px] font-bold transition-all cursor-pointer active:scale-95 duration-150 ${
               paperSize === 'F4'
                 ? 'bg-white dark:bg-slate-700 text-brand-600 dark:text-white shadow-xs'
-                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
             title="Format Kertas F4 / Folio (215 × 330 mm)"
           >
@@ -97,7 +101,7 @@ export const ModulAjarControlStrip: React.FC<ModulAjarControlStripProps> = ({
           <button
             type="button"
             onClick={onZoomOut}
-            className="p-1 hover:bg-white dark:hover:bg-slate-700 rounded transition-all cursor-pointer active:scale-90"
+            className="p-1.5 hover:bg-white dark:hover:bg-slate-700 rounded transition-all cursor-pointer active:scale-90"
             title="Perkecil (Zoom Out)"
             aria-label="Perkecil Skala"
           >
@@ -106,7 +110,8 @@ export const ModulAjarControlStrip: React.FC<ModulAjarControlStripProps> = ({
           <button
             type="button"
             onClick={onZoomReset}
-            className="px-1.5 text-[10px] font-semibold hover:bg-white dark:hover:bg-slate-700 rounded transition-all cursor-pointer active:scale-95 min-w-[36px] text-center"
+            aria-label={`Reset skala ke 100%, saat ini ${zoomLevel}%`}
+            className="px-1.5 min-h-[30px] text-[10px] font-semibold hover:bg-white dark:hover:bg-slate-700 rounded transition-all cursor-pointer active:scale-95 min-w-[36px] text-center"
             title="Reset Skala 100%"
           >
             {zoomLevel}%
@@ -114,7 +119,7 @@ export const ModulAjarControlStrip: React.FC<ModulAjarControlStripProps> = ({
           <button
             type="button"
             onClick={onZoomIn}
-            className="p-1 hover:bg-white dark:hover:bg-slate-700 rounded transition-all cursor-pointer active:scale-90"
+            className="p-1.5 hover:bg-white dark:hover:bg-slate-700 rounded transition-all cursor-pointer active:scale-90"
             title="Perbesar (Zoom In)"
             aria-label="Perbesar Skala"
           >

@@ -70,19 +70,12 @@ const ModeActionCard: React.FC<{
     const style = ACCENT_STYLES[card.accent] || ACCENT_STYLES.emerald;
 
     return (
-        <div
-            role="button"
-            tabIndex={0}
+        <button
+            type="button"
             aria-label={card.title}
             onClick={() => onSelect(card.mode)}
-            onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelect(card.mode);
-                }
-            }}
             style={{ animationDelay: `${index * 50}ms` }}
-            className={`group relative flex flex-col justify-between overflow-hidden bg-white dark:bg-slate-900 rounded-2xl p-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer border border-slate-200/80 dark:border-slate-800 shadow-sm hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950 ${style.cardHover}`}
+            className={`group relative flex flex-col justify-between text-left w-full overflow-hidden bg-white dark:bg-slate-900 rounded-2xl p-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer border border-slate-200/80 dark:border-slate-800 shadow-sm hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950 ${style.cardHover}`}
         >
             {/* Top accent indicator line on hover */}
             <div className={`absolute inset-x-0 top-0 h-1 ${style.topBar} opacity-0 group-hover:opacity-100 transition-opacity duration-200`} />
@@ -116,7 +109,7 @@ const ModeActionCard: React.FC<{
                     </p>
                 </div>
             </div>
-        </div>
+        </button>
     );
 };
 

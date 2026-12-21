@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { ScheduleRow } from '../../types';
-import { formatTimeRange, getColorForSubject, resolveClassName } from '../../utils/scheduleUtils';
+import { formatTime, formatTimeRange, getColorForSubject, resolveClassName } from '../../utils/scheduleUtils';
 import { ClockIcon, UsersIcon, BookOpenIcon, EditIcon, CopyIcon, TrashIcon, MoreVerticalIcon, ClipboardPenIcon } from '../Icons';
 import { Button } from '../ui/Button';
 import { DropdownMenu, DropdownTrigger, DropdownContent, DropdownItem } from '../ui/DropdownMenu';
@@ -37,8 +37,8 @@ export const ScheduleCard: React.FC<ScheduleCardProps> = ({ item, classNameLabel
                 <div className="flex justify-between items-start">
                     <div className="flex flex-wrap items-center gap-1.5">
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
-                            <ClockIcon className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                            <span className="text-xs font-semibold font-mono text-slate-600 dark:text-slate-300">
+                            <ClockIcon className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                            <span className="text-xs font-semibold font-mono text-slate-700 dark:text-slate-200">
                                 {formatTimeRange(item.start_time, item.end_time)}
                             </span>
                         </div>
@@ -52,8 +52,8 @@ export const ScheduleCard: React.FC<ScheduleCardProps> = ({ item, classNameLabel
 
                     <DropdownMenu>
                         <DropdownTrigger
-                            className="!w-11 !h-11 !min-w-11 !p-0 flex items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/50 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer"
-                            aria-label="Menu opsi jadwal"
+                            className="!w-11 !h-11 !min-w-11 !p-0 flex items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/50 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-white transition-colors cursor-pointer"
+                            aria-label={`Menu opsi jadwal ${item.subject} pukul ${formatTime(item.start_time)}`}
                         >
                             <MoreVerticalIcon className="w-4 h-4" />
                         </DropdownTrigger>
@@ -67,10 +67,10 @@ export const ScheduleCard: React.FC<ScheduleCardProps> = ({ item, classNameLabel
 
                 {/* Subject & Class */}
                 <div className="mb-auto space-y-1 min-h-0">
-                    <h3 className="text-base sm:text-lg font-bold text-slate-800 dark:text-white group-hover:text-green-600 dark:group-hover:text-green-400 transition-colors line-clamp-2">
+                    <h3 className="text-base sm:text-lg font-bold text-slate-800 dark:text-white group-hover:text-green-700 dark:group-hover:text-green-400 transition-colors line-clamp-2">
                         {item.subject}
                     </h3>
-                    <div className="flex items-center gap-2 text-slate-400 dark:text-slate-500">
+                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
                         <UsersIcon className="w-3.5 h-3.5" />
                         <span className="text-xs font-medium">{resolveClassName(classNameLabel, item.class_id)}</span>
                     </div>
@@ -79,12 +79,12 @@ export const ScheduleCard: React.FC<ScheduleCardProps> = ({ item, classNameLabel
                 {/* Status Bar */}
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800/50 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                        <div className={`w-2 h-2 rounded-full ${isOngoing ? 'bg-green-500' : isPast ? 'bg-slate-400 dark:bg-slate-600' : 'bg-emerald-500'}`}></div>
-                        <span className={`text-sm font-medium ${isOngoing ? 'text-green-700 dark:text-green-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                        <div className={`w-2 h-2 rounded-full ${isOngoing ? 'bg-green-600' : isPast ? 'bg-slate-500 dark:bg-slate-400' : 'bg-emerald-600'}`}></div>
+                        <span className={`text-sm font-medium ${isOngoing ? 'text-green-700 dark:text-green-400' : 'text-slate-600 dark:text-slate-300'}`}>
                             {isOngoing ? 'Berlangsung' : isPast ? 'Selesai' : 'Nanti'}
                         </span>
                     </div>
-                    <span className="text-sm text-slate-500 dark:text-slate-400">
+                    <span className="text-sm text-slate-600 dark:text-slate-300">
                         {getDuration(item.start_time, item.end_time)} menit
                     </span>
                 </div>

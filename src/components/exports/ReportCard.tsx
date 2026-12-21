@@ -7,10 +7,12 @@ interface ReportCardProps {
 
 export const ReportCard = React.forwardRef<HTMLDivElement, ReportCardProps>(({ data }, ref) => {
     // Get school info from data if available
-    const schoolName = (data as any).schoolInfo?.school_name || 'SMK Portal Guru';
-    const schoolAddress = (data as any).schoolInfo?.school_address || 'Jl. Pendidikan No. 1, Jakarta';
-    const semester = (data as any).schoolInfo?.semester || 'Ganjil';
-    const academicYear = (data as any).schoolInfo?.academic_year || '2024/2025';
+    const schoolName = data.schoolInfo?.school_name || 'Sekolah';
+    const schoolAddress = data.schoolInfo?.school_address || '';
+    const semester = data.schoolInfo?.semester || '-';
+    const academicYear = data.schoolInfo?.academic_year || '-';
+    const studentWithIds = data.student as typeof data.student & { nis?: string | null; nisn?: string | null };
+    const nisDisplay = [studentWithIds.nis, studentWithIds.nisn].filter(Boolean).join(' / ') || '-';
 
     return (
         <div ref={ref} className="p-12 font-serif text-slate-900 bg-white" style={{ width: '210mm', minHeight: '297mm' }}>
@@ -27,7 +29,7 @@ export const ReportCard = React.forwardRef<HTMLDivElement, ReportCardProps>(({ d
                     <div>
                         <h1 className="text-2xl font-bold uppercase tracking-wider mb-1">Laporan Hasil Belajar Peserta Didik</h1>
                         <h2 className="text-xl font-bold">{schoolName}</h2>
-                        <p className="text-sm">{schoolAddress}</p>
+                        {schoolAddress && <p className="text-sm">{schoolAddress}</p>}
                     </div>
                 </div>
             </div>
@@ -37,7 +39,7 @@ export const ReportCard = React.forwardRef<HTMLDivElement, ReportCardProps>(({ d
                 <div>
                     <p className="mb-1"><span className="font-bold w-32 inline-block">Nama Peserta Didik</span>: {data.student.name}</p>
                     <p className="mb-1"><span className="font-bold w-32 inline-block">Kelas</span>: {data.student.classes.name}</p>
-                    <p className="mb-1"><span className="font-bold w-32 inline-block">NIS/NISN</span>: {data.student.id.slice(0, 10).toUpperCase()}</p>
+                    <p className="mb-1"><span className="font-bold w-32 inline-block">NIS/NISN</span>: {nisDisplay}</p>
                 </div>
                 <div>
                     <p className="mb-1"><span className="font-bold w-32 inline-block">Semester</span>: {semester}</p>
@@ -111,7 +113,7 @@ export const ReportCard = React.forwardRef<HTMLDivElement, ReportCardProps>(({ d
                 </div>
                 <div></div>
                 <div>
-                    <p className="mb-2">Jakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                    <p className="mb-2">{new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
                     <p className="mb-20">Wali Kelas</p>
                     <p className="font-bold border-b border-slate-800 inline-block min-w-[150px] pb-1">{data.teacher?.full_name || '...................'}</p>
                 </div>

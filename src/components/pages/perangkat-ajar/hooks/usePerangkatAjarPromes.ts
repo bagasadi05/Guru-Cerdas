@@ -42,9 +42,11 @@ export function usePerangkatAjarPromes({
 }: UsePerangkatAjarPromesOptions) {
   const toast = useToast();
   const [promesSemester, setPromesSemester] = useState<1 | 2>(1);
+  const [dirtySemesters, setDirtySemesters] = useState<{ 1: boolean; 2: boolean }>({ 1: false, 2: false });
 
   const promesSaveTimersRef = useRef<Partial<Record<1 | 2, ReturnType<typeof setTimeout>>>>({});
   const pendingPromesSavesRef = useRef<Partial<Record<1 | 2, () => void>>>({});
+  const saveSeqRef = useRef<{ 1: number; 2: number }>({ 1: 0, 2: 0 });
 
   const lockedPromesCellsSem1 = useMemo(
     () => applyKaldikLocks(promesCellsSem1, weeks, 1),
@@ -59,15 +61,35 @@ export function usePerangkatAjarPromes({
   const schedulePromesSave = useCallback(
     (semesterNumber: 1 | 2, cells: MatrixCell[]) => {
       const header = buildPromesHeader(semesterNumber);
+      const seq = ++saveSeqRef.current[semesterNumber];
+      setDirtySemesters((prev) => (prev[semesterNumber] ? prev : { ...prev, [semesterNumber]: true }));
       const run = () => {
         delete pendingPromesSavesRef.current[semesterNumber];
-        void savePromes(header, cells).then(() => setLastSaved(new Date()));
+        savePromes(header, cells)
+          .then(() => {
+            if (saveSeqRef.current[semesterNumber] === seq) {
+              setLastSaved(new Date());
+              setDirtySemesters((prev) => (!prev[semesterNumber] ? prev : { ...prev, [semesterNumber]: false }));
+            }
+          })
+          .catch((err) => {
+            console.warn('[PerangkatAjarPage] Failed to save Promes:', err);
+            if (saveSeqRef.current[semesterNumber] === seq) {
+              pendingPromesSavesRef.current[semesterNumber] = run;
+              setDirtySemesters((prev) => (prev[semesterNumber] ? prev : { ...prev, [semesterNumber]: true }));
+            }
+            toast.error(
+              err instanceof Error
+                ? `Gagal menyimpan Promes Semester ${semesterNumber}: ${err.message}`
+                : `Gagal menyimpan Promes Semester ${semesterNumber}. Tekan Simpan Semua.`
+            );
+          });
       };
       clearTimeout(promesSaveTimersRef.current[semesterNumber]);
       pendingPromesSavesRef.current[semesterNumber] = run;
       promesSaveTimersRef.current[semesterNumber] = setTimeout(run, PROMES_SAVE_DELAY_MS);
     },
-    [buildPromesHeader, setLastSaved]
+    [buildPromesHeader, setLastSaved, toast]
   );
 
   const flushPendingPromesSaves = useCallback(() => {
@@ -75,6 +97,15 @@ export function usePerangkatAjarPromes({
       clearTimeout(promesSaveTimersRef.current[sem]);
       pendingPromesSavesRef.current[sem]?.();
     }
+  }, []);
+
+  const clearPendingPromesSaves = useCallback(() => {
+    for (const sem of [1, 2] as const) {
+      clearTimeout(promesSaveTimersRef.current[sem]);
+      delete pendingPromesSavesRef.current[sem];
+      saveSeqRef.current[sem] += 1;
+    }
+    setDirtySemesters({ 1: false, 2: false });
   }, []);
 
   useEffect(() => {
@@ -191,8 +222,10 @@ export function usePerangkatAjarPromes({
     setPromesSemester,
     lockedPromesCellsSem1,
     lockedPromesCellsSem2,
+    isPromesDirty: dirtySemesters[1] || dirtySemesters[2],
     schedulePromesSave,
     flushPendingPromesSaves,
+    clearPendingPromesSaves,
     handleUpdatePromesCell,
     handleReleasePromesCell,
     handleAutoDistributePromes,

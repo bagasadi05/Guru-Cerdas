@@ -16,10 +16,85 @@ import type {
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
-function toSafeDate(value: string | null | undefined): Date | null {
-    if (!value) return null;
-    const date = new Date(value);
+export type NormalizedAttendanceStatus = 'Hadir' | 'Sakit' | 'Izin' | 'Alpha' | 'Lainnya';
+
+export function normalizeAttendanceStatus(status?: string | null): NormalizedAttendanceStatus {
+    const normalized = (status ?? '').trim().toLowerCase();
+    if (normalized === 'hadir') return 'Hadir';
+    if (normalized === 'sakit') return 'Sakit';
+    if (normalized === 'izin') return 'Izin';
+    if (normalized === 'alpha' || normalized === 'alpa') return 'Alpha';
+    return 'Lainnya';
+}
+
+export function parsePortalDate(input?: string | null): Date | null {
+    if (!input || typeof input !== 'string') return null;
+    const trimmed = input.trim();
+    if (!trimmed) return null;
+
+    let date: Date;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        const [, monthStr, dayStr] = trimmed.split('-');
+        const month = Number(monthStr);
+        const day = Number(dayStr);
+        if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+        date = new Date(`${trimmed}T12:00:00+07:00`);
+    } else if (/^\d{4}-\d{2}$/.test(trimmed)) {
+        const [, monthStr] = trimmed.split('-');
+        const month = Number(monthStr);
+        if (month < 1 || month > 12) return null;
+        date = new Date(`${trimmed}-01T12:00:00+07:00`);
+    } else {
+        date = new Date(trimmed);
+    }
+
     return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatPortalDate(
+    input?: string | null,
+    options?: Intl.DateTimeFormatOptions
+): string {
+    const date = parsePortalDate(input);
+    if (!date) return '-';
+    return new Intl.DateTimeFormat('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        ...options,
+        timeZone: 'Asia/Jakarta',
+    }).format(date);
+}
+
+export function formatPortalDateTime(input?: string | null): string {
+    const date = parsePortalDate(input);
+    if (!date) return '-';
+    return new Intl.DateTimeFormat('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Asia/Jakarta',
+    }).format(date);
+}
+
+export function formatPortalMonth(input?: string | null): string {
+    const date = parsePortalDate(input);
+    if (!date) return '-';
+    return new Intl.DateTimeFormat('id-ID', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'Asia/Jakarta',
+    }).format(date);
+}
+
+const toFiniteNumber = (value: unknown): number => (
+    typeof value === 'number' && Number.isFinite(value) ? value : 0
+);
+
+function toSafeDate(value: string | null | undefined): Date | null {
+    return parsePortalDate(value);
 }
 
 function sortByDateDesc<T>(items: T[], getDate: (item: T) => string | null | undefined): T[] {
@@ -52,12 +127,22 @@ export function getFilteredAttendance(
 }
 
 export function getAttendanceSummary(records: PortalAttendance[]): AttendanceSummary {
-    return {
-        present: records.filter((record) => record.status === 'Hadir').length,
-        sick: records.filter((record) => record.status === 'Sakit').length,
-        permission: records.filter((record) => record.status === 'Izin').length,
-        absent: records.filter((record) => ['alpha', 'alpa'].includes(record.status.toLowerCase())).length,
+    const summary: AttendanceSummary = {
+        present: 0,
+        sick: 0,
+        permission: 0,
+        absent: 0,
     };
+
+    for (const record of records) {
+        const status = normalizeAttendanceStatus(record.status);
+        if (status === 'Hadir') summary.present += 1;
+        else if (status === 'Sakit') summary.sick += 1;
+        else if (status === 'Izin') summary.permission += 1;
+        else if (status === 'Alpha') summary.absent += 1;
+    }
+
+    return summary;
 }
 
 export function getFilteredViolations(
@@ -69,13 +154,16 @@ export function getFilteredViolations(
 }
 
 export function getTotalViolationPoints(records: PortalViolation[]): number {
-    return records.reduce((sum, record) => sum + record.points, 0);
+    return records.reduce((sum, record) => sum + toFiniteNumber(record.points), 0);
 }
 
 export function getAverageScore(records: PortalAcademicRecord[]): number | null {
-    if (records.length === 0) return null;
-    const total = records.reduce((sum, record) => sum + record.score, 0);
-    return Math.round(total / records.length);
+    const finiteScores = records
+        .map((record) => record.score)
+        .filter((score): score is number => typeof score === 'number' && Number.isFinite(score));
+    if (finiteScores.length === 0) return null;
+    const total = finiteScores.reduce((sum, score) => sum + score, 0);
+    return Math.round(total / finiteScores.length);
 }
 
 export function getUnreadMessagesCount(communications: PortalCommunication[]): number {
@@ -141,7 +229,7 @@ export function getRecentActivities(input: {
         ...attendance.map((record) => ({
             id: `attendance-${record.id}`,
             type: 'attendance' as const,
-            title: `Absensi: ${record.status}`,
+            title: `Absensi: ${normalizeAttendanceStatus(record.status)}`,
             description: record.notes || 'Status kehadiran diperbarui.',
             createdAt: record.date,
             href: 'kehadiran',
@@ -220,11 +308,12 @@ export function getAttentionItems(input: {
         });
     }
 
-    if (latestAttendance && latestAttendance.status !== 'Hadir') {
+    if (latestAttendance && normalizeAttendanceStatus(latestAttendance.status) !== 'Hadir') {
+        const latestStatus = normalizeAttendanceStatus(latestAttendance.status);
         items.push({
             id: 'attention-latest-attendance',
             type: 'attendance',
-            title: `Status kehadiran terakhir: ${latestAttendance.status}`,
+            title: `Status kehadiran terakhir: ${latestStatus}`,
             description: latestAttendance.notes || 'Periksa detail kehadiran terbaru siswa.',
             severity: 'info',
             href: 'kehadiran',
@@ -267,7 +356,7 @@ export function getQuickSummary(input: {
 
     return {
         averageScore: getAverageScore(academicRecords),
-        presentCount: attendance.filter((record) => record.status === 'Hadir').length,
+        presentCount: attendance.filter((record) => normalizeAttendanceStatus(record.status) === 'Hadir').length,
         activeTasksCount: tasks.filter((task) => task.status !== 'done').length,
         unreadMessagesCount: getUnreadMessagesCount(communications),
         violationPoints: getTotalViolationPoints(violations),
@@ -286,13 +375,13 @@ export function getGuardianSummary(input: {
     const averageScore = getAverageScore(academicRecords);
     const totalAttendance = attendance.length;
     const presentRate = totalAttendance > 0
-        ? Math.round((attendance.filter((record) => record.status === 'Hadir').length / totalAttendance) * 100)
+        ? Math.round((attendance.filter((record) => normalizeAttendanceStatus(record.status) === 'Hadir').length / totalAttendance) * 100)
         : null;
     const activeTasks = tasks.filter((task) => task.status !== 'done').length;
     const overdueTasks = getOverdueTasks(tasks).length;
     const unreadMessages = getUnreadMessagesCount(communications);
     const violationPoints = getTotalViolationPoints(violations);
-    const activePoints = quizPoints.reduce((sum, point) => sum + point.points, 0);
+    const activePoints = quizPoints.reduce((sum, point) => sum + toFiniteNumber(point.points), 0);
 
     const riskScore = [
         averageScore !== null && averageScore < 72 ? 2 : averageScore !== null && averageScore < 80 ? 1 : 0,
@@ -429,7 +518,7 @@ export function getWeeklyGuardianSummary(input: {
     };
 
     const weeklyAttendance = attendance.filter((record) => isThisWeek(record.date));
-    const weeklyPresent = weeklyAttendance.filter((record) => record.status === 'Hadir').length;
+    const weeklyPresent = weeklyAttendance.filter((record) => normalizeAttendanceStatus(record.status) === 'Hadir').length;
     const weeklyAbsence = weeklyAttendance.length - weeklyPresent;
     const weeklyGrades = academicRecords.filter((record) => isThisWeek(record.created_at));
     const weeklyAverage = getAverageScore(weeklyGrades);
@@ -437,12 +526,14 @@ export function getWeeklyGuardianSummary(input: {
     const dueThisWeek = activeTasks.filter((task) => isDueSoon(task.due_date, 7, referenceDate) || isOverdue(task.due_date, referenceDate));
     const unreadMessages = getUnreadMessagesCount(communications);
     const weeklyViolations = violations.filter((record) => isThisWeek(record.date));
-    const weeklyPoints = quizPoints.filter((point) => isThisWeek(point.quiz_date || point.created_at)).reduce((sum, point) => sum + point.points, 0);
+    const weeklyPoints = quizPoints
+        .filter((point) => isThisWeek(point.quiz_date || point.created_at))
+        .reduce((sum, point) => sum + toFiniteNumber(point.points), 0);
 
-    const latestGrades = [...academicRecords]
-        .filter((record) => record.created_at)
-        .sort((a, b) => new Date(b.created_at || '').getTime() - new Date(a.created_at || '').getTime())
-        .slice(0, 2);
+    const latestGrades = sortByDateDesc(
+        academicRecords.filter((record) => record.created_at && Number.isFinite(record.score)),
+        (record) => record.created_at
+    ).slice(0, 2);
     const gradeTrend = latestGrades.length >= 2
         ? latestGrades[0].score - latestGrades[1].score
         : 0;

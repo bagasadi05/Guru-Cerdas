@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../../hooks/useAuth';
 import {
@@ -24,6 +24,10 @@ import {
     Calendar,
     Settings,
     BookMarked,
+    UserCheck,
+    HeartHandshake,
+    CalendarClock,
+    Sparkles,
 } from 'lucide-react';
 
 // Entity configuration
@@ -39,7 +43,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Siswa',
         labelPlural: 'Siswa',
         icon: <Users className="w-4 h-4" />,
-        color: 'text-blue-500',
+        color: 'text-blue-700 dark:text-blue-400',
         bgColor: 'bg-blue-500/10',
         borderColor: 'border-blue-500/20',
     },
@@ -47,7 +51,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Kelas',
         labelPlural: 'Kelas',
         icon: <BookOpen className="w-4 h-4" />,
-        color: 'text-purple-500',
+        color: 'text-purple-700 dark:text-purple-400',
         bgColor: 'bg-purple-500/10',
         borderColor: 'border-purple-500/20',
     },
@@ -55,7 +59,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Absensi',
         labelPlural: 'Absensi',
         icon: <ClipboardCheck className="w-4 h-4" />,
-        color: 'text-green-500',
+        color: 'text-green-700 dark:text-green-400',
         bgColor: 'bg-green-500/10',
         borderColor: 'border-green-500/20',
     },
@@ -63,7 +67,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Tugas',
         labelPlural: 'Tugas',
         icon: <FileText className="w-4 h-4" />,
-        color: 'text-amber-500',
+        color: 'text-amber-700 dark:text-amber-400',
         bgColor: 'bg-amber-500/10',
         borderColor: 'border-amber-500/20',
     },
@@ -71,7 +75,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Pelanggaran',
         labelPlural: 'Pelanggaran',
         icon: <ShieldAlert className="w-4 h-4" />,
-        color: 'text-red-500',
+        color: 'text-red-700 dark:text-red-400',
         bgColor: 'bg-red-500/10',
         borderColor: 'border-red-500/20',
     },
@@ -79,7 +83,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Poin',
         labelPlural: 'Poin',
         icon: <Star className="w-4 h-4" />,
-        color: 'text-amber-500',
+        color: 'text-amber-700 dark:text-amber-400',
         bgColor: 'bg-amber-500/10',
         borderColor: 'border-amber-500/20',
     },
@@ -87,7 +91,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Nilai',
         labelPlural: 'Nilai',
         icon: <BarChart3 className="w-4 h-4" />,
-        color: 'text-indigo-500',
+        color: 'text-indigo-700 dark:text-indigo-400',
         bgColor: 'bg-indigo-500/10',
         borderColor: 'border-indigo-500/20',
     },
@@ -95,7 +99,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Laporan',
         labelPlural: 'Laporan',
         icon: <FileText className="w-4 h-4" />,
-        color: 'text-cyan-500',
+        color: 'text-cyan-700 dark:text-cyan-400',
         bgColor: 'bg-cyan-500/10',
         borderColor: 'border-cyan-500/20',
     },
@@ -103,7 +107,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Jadwal',
         labelPlural: 'Jadwal',
         icon: <CalendarDays className="w-4 h-4" />,
-        color: 'text-orange-500',
+        color: 'text-orange-700 dark:text-orange-400',
         bgColor: 'bg-orange-500/10',
         borderColor: 'border-orange-500/20',
     },
@@ -111,7 +115,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Komunikasi',
         labelPlural: 'Komunikasi',
         icon: <MessageSquare className="w-4 h-4" />,
-        color: 'text-teal-500',
+        color: 'text-teal-700 dark:text-teal-400',
         bgColor: 'bg-teal-500/10',
         borderColor: 'border-teal-500/20',
     },
@@ -119,7 +123,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'PR',
         labelPlural: 'PR',
         icon: <BookMarked className="w-4 h-4" />,
-        color: 'text-violet-500',
+        color: 'text-violet-700 dark:text-violet-400',
         bgColor: 'bg-violet-500/10',
         borderColor: 'border-violet-500/20',
     },
@@ -127,23 +131,71 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Ekskul',
         labelPlural: 'Ekskul',
         icon: <GraduationCap className="w-4 h-4" />,
-        color: 'text-pink-500',
+        color: 'text-pink-700 dark:text-pink-400',
         bgColor: 'bg-pink-500/10',
         borderColor: 'border-pink-500/20',
+    },
+    student_extracurriculars: {
+        label: 'Anggota Ekskul',
+        labelPlural: 'Anggota Ekskul',
+        icon: <UserCheck className="w-4 h-4" />,
+        color: 'text-pink-700 dark:text-pink-400',
+        bgColor: 'bg-pink-500/10',
+        borderColor: 'border-pink-500/20',
+    },
+    extracurricular_attendance: {
+        label: 'Absensi Ekskul',
+        labelPlural: 'Absensi Ekskul',
+        icon: <ClipboardCheck className="w-4 h-4" />,
+        color: 'text-emerald-700 dark:text-emerald-400',
+        bgColor: 'bg-emerald-500/10',
+        borderColor: 'border-emerald-500/20',
+    },
+    extracurricular_grades: {
+        label: 'Nilai Ekskul',
+        labelPlural: 'Nilai Ekskul',
+        icon: <BarChart3 className="w-4 h-4" />,
+        color: 'text-fuchsia-700 dark:text-fuchsia-400',
+        bgColor: 'bg-fuchsia-500/10',
+        borderColor: 'border-fuchsia-500/20',
+    },
+    extracurricular_students: {
+        label: 'Siswa Ekskul',
+        labelPlural: 'Siswa Ekskul',
+        icon: <Users className="w-4 h-4" />,
+        color: 'text-rose-700 dark:text-rose-400',
+        bgColor: 'bg-rose-500/10',
+        borderColor: 'border-rose-500/20',
     },
     student_achievements: {
         label: 'Prestasi',
         labelPlural: 'Prestasi',
         icon: <Trophy className="w-4 h-4" />,
-        color: 'text-yellow-500',
+        color: 'text-yellow-700 dark:text-yellow-400',
         bgColor: 'bg-yellow-500/10',
         borderColor: 'border-yellow-500/20',
+    },
+    student_development_analyses: {
+        label: 'Analisis Siswa',
+        labelPlural: 'Analisis Siswa',
+        icon: <Sparkles className="w-4 h-4" />,
+        color: 'text-cyan-700 dark:text-cyan-400',
+        bgColor: 'bg-cyan-500/10',
+        borderColor: 'border-cyan-500/20',
+    },
+    attitude_records: {
+        label: 'Catatan Sikap',
+        labelPlural: 'Catatan Sikap',
+        icon: <HeartHandshake className="w-4 h-4" />,
+        color: 'text-teal-700 dark:text-teal-400',
+        bgColor: 'bg-teal-500/10',
+        borderColor: 'border-teal-500/20',
     },
     school_info: {
         label: 'Info Sekolah',
         labelPlural: 'Info Sekolah',
         icon: <School className="w-4 h-4" />,
-        color: 'text-sky-500',
+        color: 'text-sky-700 dark:text-sky-400',
         bgColor: 'bg-sky-500/10',
         borderColor: 'border-sky-500/20',
     },
@@ -151,7 +203,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Pengumuman',
         labelPlural: 'Pengumuman',
         icon: <Megaphone className="w-4 h-4" />,
-        color: 'text-rose-500',
+        color: 'text-rose-700 dark:text-rose-400',
         bgColor: 'bg-rose-500/10',
         borderColor: 'border-rose-500/20',
     },
@@ -159,7 +211,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Tahun Ajaran',
         labelPlural: 'Tahun Ajaran',
         icon: <Calendar className="w-4 h-4" />,
-        color: 'text-lime-500',
+        color: 'text-lime-700 dark:text-lime-400',
         bgColor: 'bg-lime-500/10',
         borderColor: 'border-lime-500/20',
     },
@@ -167,7 +219,7 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Semester',
         labelPlural: 'Semester',
         icon: <FolderKanban className="w-4 h-4" />,
-        color: 'text-emerald-500',
+        color: 'text-emerald-700 dark:text-emerald-400',
         bgColor: 'bg-emerald-500/10',
         borderColor: 'border-emerald-500/20',
     },
@@ -175,9 +227,17 @@ export const entityConfig: Partial<Record<SoftDeleteEntity, {
         label: 'Pengaturan',
         labelPlural: 'Pengaturan',
         icon: <Settings className="w-4 h-4" />,
-        color: 'text-slate-500',
+        color: 'text-slate-700 dark:text-slate-300',
         bgColor: 'bg-slate-500/10',
         borderColor: 'border-slate-500/20',
+    },
+    ph_schedules: {
+        label: 'Jadwal PH',
+        labelPlural: 'Jadwal PH',
+        icon: <CalendarClock className="w-4 h-4" />,
+        color: 'text-orange-700 dark:text-orange-400',
+        bgColor: 'bg-orange-500/10',
+        borderColor: 'border-orange-500/20',
     },
 };
 
@@ -244,6 +304,8 @@ export function getItemDisplayName(item: DeletedItem): string {
             return field(data, 'title', 'judul') || 'Prestasi';
         case 'student_development_analyses':
             return 'Analisis Perkembangan';
+        case 'attitude_records':
+            return field(data, 'aspect', 'category', 'notes', 'description') || 'Catatan Sikap';
         case 'school_info':
             return field(data, 'school_name') || 'Info Sekolah';
         case 'announcements':
@@ -254,6 +316,8 @@ export function getItemDisplayName(item: DeletedItem): string {
             return field(data, 'name') || 'Semester';
         case 'user_settings':
             return 'Pengaturan User';
+        case 'ph_schedules':
+            return field(data, 'title', 'subject', 'topic') || 'Jadwal PH';
         default:
             return 'Item';
     }
@@ -287,6 +351,8 @@ export function getItemSubtitle(item: DeletedItem): string {
             return field(data, 'subject');
         case 'extracurriculars':
             return field(data, 'category');
+        case 'attitude_records':
+            return field(data, 'date', 'predicate', 'rating');
         case 'student_achievements':
             return `${field(data, 'category')} - ${field(data, 'level')}`;
         case 'school_info':
@@ -297,6 +363,8 @@ export function getItemSubtitle(item: DeletedItem): string {
             return `${field(data, 'start_date')} - ${field(data, 'end_date')}`;
         case 'semesters':
             return field(data, 'semester_number');
+        case 'ph_schedules':
+            return field(data, 'date', 'ph_date', 'subject');
         default:
             return '';
     }
@@ -328,13 +396,14 @@ export const useTrashData = () => {
 
     // UI and selection states
     const [searchQuery, setSearchQuery] = useState('');
-    const [filterEntity, setFilterEntity] = useState<SoftDeleteEntity | 'all'>('all');
-    const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
+    const [filterEntity, setFilterEntityState] = useState<SoftDeleteEntity | 'all'>('all');
+    const [rawSelectedItems, setSelectedItems] = useState<Set<string>>(new Set());
     const [sortBy, setSortBy] = useState<SortOption>('newest');
     const [showExpiringOnly, setShowExpiringOnly] = useState(false);
 
     // Modal triggers states
-    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+    const [confirmDeleteId, setConfirmDeleteIdState] = useState<string | null>(null);
+    const [cachedDeleteItem, setCachedDeleteItem] = useState<DeletedItem | null>(null);
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
     const [viewDetailItem, setViewDetailItem] = useState<DeletedItem | null>(null);
     const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
@@ -343,12 +412,26 @@ export const useTrashData = () => {
     const [showInfo, setShowInfo] = useState(false);
 
     // Query data
-    const { data: allDeletedItems = [], isLoading } = useQuery({
+    const { data: allDeletedItems = [], isLoading, isError, error, refetch } = useQuery({
         queryKey: ['deleted-items', user?.id],
         queryFn: () => getAllDeletedItems(user!.id),
         enabled: !!user,
         staleTime: 30_000,
     });
+
+    // Reset selection synchronously when changing filter entity
+    const setFilterEntity = useCallback((entity: SoftDeleteEntity | 'all') => {
+        setFilterEntityState(entity);
+        setSelectedItems(new Set());
+    }, []);
+
+    // Filter out ghost selections synchronously when items are deleted or restored
+    const selectedItems = useMemo(() => {
+        if (rawSelectedItems.size === 0) return rawSelectedItems;
+        const validIds = new Set(allDeletedItems.map(i => i.id));
+        const next = new Set([...rawSelectedItems].filter(id => validIds.has(id)));
+        return next.size === rawSelectedItems.size ? rawSelectedItems : next;
+    }, [rawSelectedItems, allDeletedItems]);
 
     // Client-side filtering based on entity configuration
     const visibleItems = useMemo(() => {
@@ -460,47 +543,26 @@ export const useTrashData = () => {
 
     const hasActiveFilters = Boolean(searchQuery || filterEntity !== 'all' || showExpiringOnly);
 
-    // Cache itemToDelete when modal opens
-    const [cachedDeleteItem, setCachedDeleteItem] = useState<DeletedItem | null>(null);
+    // Cache itemToDelete synchronously when opening the delete confirmation modal
+    const setConfirmDeleteId = useCallback((id: string | null) => {
+        setConfirmDeleteIdState(id);
+        if (id) {
+            const found = visibleItems.find(i => i.id === id) || allDeletedItems.find(i => i.id === id) || null;
+            setCachedDeleteItem(found);
+        } else {
+            setCachedDeleteItem(null);
+        }
+    }, [visibleItems, allDeletedItems]);
 
-    const itemToDelete = cachedDeleteItem || (confirmDeleteId
-        ? visibleItems.find(i => i.id === confirmDeleteId) || allDeletedItems.find(i => i.id === confirmDeleteId) || null
-        : null);
-
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            if (confirmDeleteId) {
-                const found = visibleItems.find(i => i.id === confirmDeleteId) || allDeletedItems.find(i => i.id === confirmDeleteId);
-                if (found) setCachedDeleteItem(found);
-            } else {
-                setCachedDeleteItem(null);
-            }
-        }, 0);
-        return () => clearTimeout(timer);
-    }, [confirmDeleteId, visibleItems, allDeletedItems]);
-
-    // Cleanup ghost selections when items are permanently deleted or restored
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            const validIds = new Set(allDeletedItems.map(i => i.id));
-            setSelectedItems(prev => {
-                const next = new Set([...prev].filter(id => validIds.has(id)));
-                return next.size === prev.size ? prev : next;
-            });
-        }, 0);
-        return () => clearTimeout(timer);
-    }, [allDeletedItems]);
-
-    // Reset selection when changing filters
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            setSelectedItems(new Set());
-        }, 0);
-        return () => clearTimeout(timer);
-    }, [filterEntity]);
+    const itemToDelete = confirmDeleteId
+        ? visibleItems.find(i => i.id === confirmDeleteId) || allDeletedItems.find(i => i.id === confirmDeleteId) || cachedDeleteItem
+        : null;
 
     return {
         isLoading,
+        isError,
+        error,
+        refetch,
         allDeletedItems,
         visibleItems,
         filteredItems,

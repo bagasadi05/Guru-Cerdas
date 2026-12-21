@@ -15,6 +15,7 @@ import {
     Class,
     Gender,
 } from './types';
+import { fetchAllPages } from '../../../utils/fetchAllPages';
 import { compareEnrollmentsByClassAndName, compareClassNames } from './extracurricularUtils';
 
 export interface UseExtracurricularDataOptions {
@@ -36,14 +37,16 @@ export function useExtracurricularData(options: UseExtracurricularDataOptions) {
     const { data: extracurriculars = [], isLoading: loadingExtracurriculars } = useQuery({
         queryKey: ['extracurriculars', user?.id],
         queryFn: async () => {
-            const { data, error } = await supabase
-                .from('extracurriculars')
-                .select('*')
-                .eq('user_id', user!.id)
-                .is('deleted_at', null)
-                .order('name');
-            if (error) throw error;
-            return (data || []) as Extracurricular[];
+            return await fetchAllPages<Extracurricular>((from, to) =>
+                supabase
+                    .from('extracurriculars')
+                    .select('*')
+                    .eq('user_id', user!.id)
+                    .is('deleted_at', null)
+                    .order('name')
+                    .order('id')
+                    .range(from, to)
+            );
         },
         enabled: !!user,
     });
@@ -93,14 +96,16 @@ export function useExtracurricularData(options: UseExtracurricularDataOptions) {
     const { data: allExtracurricularStudents = [], isLoading: loadingAllExtraStudents } = useQuery({
         queryKey: ['all_extracurricular_students', user?.id],
         queryFn: async () => {
-            const { data, error } = await supabase
-                .from('extracurricular_students')
-                .select('*')
-                .eq('user_id', user!.id)
-                .is('deleted_at', null)
-                .order('name');
-            if (error) throw error;
-            return (data || []) as ExtracurricularStudent[];
+            return await fetchAllPages<ExtracurricularStudent>((from, to) =>
+                supabase
+                    .from('extracurricular_students')
+                    .select('*')
+                    .eq('user_id', user!.id)
+                    .is('deleted_at', null)
+                    .order('name')
+                    .order('id')
+                    .range(from, to)
+            );
         },
         enabled: !!user,
     });
@@ -116,13 +121,16 @@ export function useExtracurricularData(options: UseExtracurricularDataOptions) {
     const { data: allSemesterEnrollmentRows = [] } = useQuery({
         queryKey: ['student_extracurriculars_counts', user?.id, activeSemester?.id],
         queryFn: async () => {
-            const { data, error } = await supabase
-                .from('student_extracurriculars')
-                .select('id, extracurricular_id')
-                .eq('semester_id', activeSemester!.id)
-                .is('deleted_at', null);
-            if (error) throw error;
-            return (data || []) as Array<{ id: string; extracurricular_id: string | null }>;
+            return await fetchAllPages<{ id: string; extracurricular_id: string | null }>((from, to) =>
+                supabase
+                    .from('student_extracurriculars')
+                    .select('id, extracurricular_id')
+                    .eq('user_id', user!.id)
+                    .eq('semester_id', activeSemester!.id)
+                    .is('deleted_at', null)
+                    .order('id')
+                    .range(from, to)
+            );
         },
         enabled: !!user && !!activeSemester?.id,
     });
@@ -141,26 +149,6 @@ export function useExtracurricularData(options: UseExtracurricularDataOptions) {
     const { data: enrollments = [], isLoading: loadingEnrollments } = useQuery({
         queryKey: ['student_extracurriculars', selectedExtracurricular, activeSemester?.id],
         queryFn: async () => {
-            const [studentRes, extraRes] = await Promise.all([
-                supabase
-                    .from('student_extracurriculars')
-                    .select('id, student_id, extracurricular_id, semester_id, students(id, name, gender, class_id, classes(name))')
-                    .eq('extracurricular_id', selectedExtracurricular)
-                    .eq('semester_id', activeSemester!.id)
-                    .is('deleted_at', null)
-                    .not('student_id', 'is', null),
-                supabase
-                    .from('student_extracurriculars')
-                    .select('id, extracurricular_student_id, extracurricular_id, semester_id, extracurricular_students(id, name, gender, class_name)')
-                    .eq('extracurricular_id', selectedExtracurricular)
-                    .eq('semester_id', activeSemester!.id)
-                    .is('deleted_at', null)
-                    .not('extracurricular_student_id', 'is', null),
-            ]);
-
-            if (studentRes.error) throw studentRes.error;
-            if (extraRes.error) throw extraRes.error;
-
             type RawStudentRow = {
                 id: string;
                 student_id: string;
@@ -181,7 +169,32 @@ export function useExtracurricularData(options: UseExtracurricularDataOptions) {
                 } | null;
             };
 
-            const studentEnrollments = ((studentRes.data as unknown as RawStudentRow[]) || []).map((row): EnrollmentView => ({
+            const [studentRows, extraRows] = await Promise.all([
+                fetchAllPages<RawStudentRow>((from, to) =>
+                    supabase
+                        .from('student_extracurriculars')
+                        .select('id, student_id, extracurricular_id, semester_id, students(id, name, gender, class_id, classes(name))')
+                        .eq('extracurricular_id', selectedExtracurricular)
+                        .eq('semester_id', activeSemester!.id)
+                        .is('deleted_at', null)
+                        .not('student_id', 'is', null)
+                        .order('id')
+                        .range(from, to)
+                ),
+                fetchAllPages<RawExtraRow>((from, to) =>
+                    supabase
+                        .from('student_extracurriculars')
+                        .select('id, extracurricular_student_id, extracurricular_id, semester_id, extracurricular_students(id, name, gender, class_name)')
+                        .eq('extracurricular_id', selectedExtracurricular)
+                        .eq('semester_id', activeSemester!.id)
+                        .is('deleted_at', null)
+                        .not('extracurricular_student_id', 'is', null)
+                        .order('id')
+                        .range(from, to)
+                ),
+            ]);
+
+            const studentEnrollments = studentRows.map((row): EnrollmentView => ({
                 id: row.id,
                 participantId: row.student_id,
                 participantType: 'student',
@@ -190,7 +203,7 @@ export function useExtracurricularData(options: UseExtracurricularDataOptions) {
                 gender: row.students?.gender || null,
             }));
 
-            const extraEnrollments = ((extraRes.data as unknown as RawExtraRow[]) || []).map((row): EnrollmentView => ({
+            const extraEnrollments = extraRows.map((row): EnrollmentView => ({
                 id: row.id,
                 participantId: row.extracurricular_student_id,
                 participantType: 'extracurricular_student',
@@ -208,14 +221,16 @@ export function useExtracurricularData(options: UseExtracurricularDataOptions) {
     const { data: attendanceRecords = [], isLoading: loadingAttendance } = useQuery({
         queryKey: ['extracurricular_attendance', selectedExtracurricular, selectedDate],
         queryFn: async () => {
-            const { data, error } = await supabase
-                .from('extracurricular_attendance')
-                .select('*')
-                .eq('extracurricular_id', selectedExtracurricular)
-                .eq('date', selectedDate)
-                .is('deleted_at', null);
-            if (error) throw error;
-            return (data || []) as ExtracurricularAttendance[];
+            return await fetchAllPages<ExtracurricularAttendance>((from, to) =>
+                supabase
+                    .from('extracurricular_attendance')
+                    .select('*')
+                    .eq('extracurricular_id', selectedExtracurricular)
+                    .eq('date', selectedDate)
+                    .is('deleted_at', null)
+                    .order('id')
+                    .range(from, to)
+            );
         },
         enabled: !!selectedExtracurricular && !!selectedDate,
     });
@@ -224,14 +239,16 @@ export function useExtracurricularData(options: UseExtracurricularDataOptions) {
     const { data: grades = [], isLoading: loadingGrades } = useQuery({
         queryKey: ['extracurricular_grades', selectedExtracurricular, activeSemester?.id],
         queryFn: async () => {
-            const { data, error } = await supabase
-                .from('extracurricular_grades')
-                .select('*')
-                .eq('extracurricular_id', selectedExtracurricular)
-                .eq('semester_id', activeSemester!.id)
-                .is('deleted_at', null);
-            if (error) throw error;
-            return (data || []) as ExtracurricularGrade[];
+            return await fetchAllPages<ExtracurricularGrade>((from, to) =>
+                supabase
+                    .from('extracurricular_grades')
+                    .select('*')
+                    .eq('extracurricular_id', selectedExtracurricular)
+                    .eq('semester_id', activeSemester!.id)
+                    .is('deleted_at', null)
+                    .order('id')
+                    .range(from, to)
+            );
         },
         enabled: !!selectedExtracurricular && !!activeSemester,
     });

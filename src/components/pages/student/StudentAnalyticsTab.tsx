@@ -119,7 +119,12 @@ export const StudentAnalyticsTab: React.FC<StudentAnalyticsTabProps> = ({
                 <div className="bg-white dark:bg-slate-900 rounded-xl transition-all border border-slate-200 dark:border-slate-700 p-5 shadow-sm">
                     <h4 className="font-semibold text-slate-800 dark:text-slate-200 mb-4">Spider Chart: Performa per Mapel</h4>
                     <div className="flex justify-center">
-                        <svg width={chartSize} height={chartSize} className="overflow-visible">
+                        <svg
+                            viewBox={`0 0 ${chartSize} ${chartSize}`}
+                            role="img"
+                            aria-label={`Diagram radar performa per mata pelajaran dengan rata-rata ${overallAverage}`}
+                            className="w-full max-w-[280px] h-auto overflow-visible"
+                        >
                             {/* Grid circles */}
                             {gridLevels.map(level => (
                                 <polygon

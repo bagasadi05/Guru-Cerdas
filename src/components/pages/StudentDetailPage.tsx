@@ -99,6 +99,7 @@ const StudentDetailPage: React.FC = () => {
         reports,
         communications,
         unreadMessagesCount,
+        isSelectedSemesterLocked = false,
     } = useStudentDetailPage();
 
     // Realtime notification for violations from other teachers
@@ -175,7 +176,8 @@ const StudentDetailPage: React.FC = () => {
     );
     const isLeadership =
         userRole === 'kepala_madrasah' || userRole === 'waka_kesiswaan' || userRole === 'waka_kurikulum';
-    const canAdd = isHomeroomTeacher || (!isAssistant && !isLeadership);
+    const isSemesterLocked = Boolean(isSelectedSemesterLocked);
+    const canAdd = (isHomeroomTeacher || (!isAssistant && !isLeadership)) && !isSemesterLocked;
 
     return (
         <div className="pb-8 lg:pb-6">
@@ -208,6 +210,7 @@ const StudentDetailPage: React.FC = () => {
                     onSelectSemesterId={setSelectedSemesterId}
                     attendanceSummary={attendanceSummary}
                     totalViolationPoints={totalViolationPoints}
+                    isSemesterLocked={isSemesterLocked}
                 />
 
                 {/* Tabs & Tab Content Panels */}

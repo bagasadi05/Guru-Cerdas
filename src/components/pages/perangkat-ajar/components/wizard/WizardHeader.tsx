@@ -22,7 +22,10 @@ export const WizardHeader: React.FC<WizardHeaderProps> = ({
             <Wand2 className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <h3
+              id="wizard-modal-title"
+              className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-1.5"
+            >
               <span>Panduan Cepat Prota & Promes</span>
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -35,6 +38,7 @@ export const WizardHeader: React.FC<WizardHeaderProps> = ({
           onClick={onClose}
           className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           title="Tutup Panduan"
+          aria-label="Tutup Panduan"
         >
           <X className="w-5 h-5" />
         </button>

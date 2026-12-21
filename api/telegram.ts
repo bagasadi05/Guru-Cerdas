@@ -26,6 +26,7 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
 const RATE_LIMIT_BURST = 5;
 const MAX_BODY_BYTES = 10_000;
+const MAX_MESSAGE_LENGTH = 4096;
 
 const checkRateLimit = createRateLimiter({
   prefix: 'rl:telegram',
@@ -43,7 +44,7 @@ function isBodyValid(body: any): body is { chatId: string; message: string } {
   if (typeof body.chatId !== 'string' || body.chatId.length < 1) return false;
   // chatId harus angka, boleh diawali minus (grup Telegram)
   if (!/^-?\d{1,20}$/.test(body.chatId)) return false;
-  if (typeof body.message !== 'string' || body.message.length === 0) return false;
+  if (typeof body.message !== 'string' || body.message.length === 0 || body.message.length > MAX_MESSAGE_LENGTH) return false;
   try {
     if (JSON.stringify(body).length > MAX_BODY_BYTES) return false;
   } catch {

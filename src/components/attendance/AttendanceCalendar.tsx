@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { AttendanceStatus } from '../../types';
@@ -13,6 +13,8 @@ interface AttendanceCalendarProps {
     selectedDate?: string;
     onDateClick?: (date: string) => void;
     onMonthChange?: (date: Date) => void;
+    semesterStartDate?: string;
+    semesterEndDate?: string;
     className?: string;
 }
 
@@ -43,11 +45,18 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
     selectedDate,
     onDateClick,
     onMonthChange,
+    semesterStartDate,
+    semesterEndDate,
     className = '',
 }) => {
     const [currentDate, setCurrentDate] = useState(() => (
         selectedDate ? new Date(`${selectedDate}T00:00:00`) : new Date()
     ));
+
+    const onMonthChangeRef = useRef(onMonthChange);
+    useEffect(() => {
+        onMonthChangeRef.current = onMonthChange;
+    }, [onMonthChange]);
 
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
@@ -81,21 +90,22 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
         return days;
     }, [year, month]);
 
+    const changeMonth = (nextDate: Date) => {
+        setCurrentDate(nextDate);
+        onMonthChangeRef.current?.(nextDate);
+    };
+
     const goToPreviousMonth = () => {
-        setCurrentDate(new Date(year, month - 1, 1));
+        changeMonth(new Date(year, month - 1, 1));
     };
 
     const goToNextMonth = () => {
-        setCurrentDate(new Date(year, month + 1, 1));
+        changeMonth(new Date(year, month + 1, 1));
     };
 
     const goToToday = () => {
-        setCurrentDate(new Date());
+        changeMonth(new Date());
     };
-
-    useEffect(() => {
-        onMonthChange?.(currentDate);
-    }, [currentDate, onMonthChange]);
 
     useEffect(() => {
         if (!selectedDate) return;
@@ -103,6 +113,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
         if (nextDate.getFullYear() !== year || nextDate.getMonth() !== month) {
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setCurrentDate(nextDate);
+            onMonthChangeRef.current?.(nextDate);
         }
     }, [month, selectedDate, year]);
 
@@ -113,6 +124,12 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
     const isToday = (day: number): boolean => {
         const today = new Date();
         return today.getFullYear() === year && today.getMonth() === month && today.getDate() === day;
+    };
+
+    const isOutOfSemester = (dateStr: string): boolean => {
+        if (semesterStartDate && dateStr < semesterStartDate) return true;
+        if (semesterEndDate && dateStr > semesterEndDate) return true;
+        return false;
     };
 
     // Calculate monthly stats
@@ -128,8 +145,8 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
         return stats;
     }, [calendarDays, recordMap, year, month]);
 
-        return (
-            <div className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden ${className}`}>
+    return (
+        <div className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden ${className}`}>
             {/* Header */}
             <div className="p-4 bg-gradient-to-r from-brand-600 to-brand-700">
                 <div className="flex items-center justify-between mb-4">
@@ -182,10 +199,14 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
             <div className="p-2.5 sm:p-4">
                 {/* Day Headers */}
                 <div className="grid grid-cols-7 gap-1 mb-2">
-                    {DAYS_OF_WEEK.map(day => (
+                    {DAYS_OF_WEEK.map((day, idx) => (
                         <div
                             key={day}
-                            className="text-center text-xs font-medium text-slate-500 dark:text-slate-400 py-2"
+                            className={`text-center text-xs font-medium py-2 ${
+                                idx === 0 || idx === 6
+                                    ? 'text-rose-500/80 dark:text-rose-400/80'
+                                    : 'text-slate-500 dark:text-slate-400'
+                            }`}
                         >
                             {day}
                         </div>
@@ -203,22 +224,32 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
                         const status = recordMap.get(dateStr);
                         const today = isToday(day);
                         const isSelected = selectedDate === dateStr;
+                        const dayOfWeek = index % 7;
+                        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+                        const disabledBySemester = isOutOfSemester(dateStr);
 
                         return (
                             <button type="button"
                                 key={day}
-                                onClick={() => onDateClick?.(dateStr)}
+                                disabled={disabledBySemester}
+                                onClick={() => {
+                                    if (disabledBySemester) return;
+                                    onDateClick?.(dateStr);
+                                }}
                                 className={`
                                     w-full aspect-square min-h-[40px] sm:min-h-[44px] rounded-lg flex items-center justify-center text-xs sm:text-sm font-medium
-                                    transition-all hover:scale-105 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2
+                                    transition-all focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2
+                                    ${disabledBySemester ? 'opacity-40 cursor-not-allowed' : 'hover:scale-105'}
                                     ${isSelected ? 'ring-2 ring-brand-500 ring-offset-2 dark:ring-offset-slate-900' : ''}
                                     ${!isSelected && today ? 'ring-2 ring-emerald-400 ring-offset-2 dark:ring-offset-slate-900' : ''}
                                     ${status
                                         ? `${STATUS_COLORS[status]} text-white shadow-md`
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                        : isWeekend
+                                            ? 'bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/50'
+                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                                     }
                                 `}
-                                aria-label={`${day} ${MONTHS[month]} ${year}${status ? ` - ${STATUS_LABELS[status]}` : ''}`}
+                                aria-label={`${day} ${MONTHS[month]} ${year}${isWeekend ? ' (Akhir pekan)' : ''}${disabledBySemester ? ' - di luar semester aktif' : ''}${status ? ` - ${STATUS_LABELS[status]}` : ''}`}
                                 aria-current={isSelected ? 'date' : undefined}
                             >
                                 {day}

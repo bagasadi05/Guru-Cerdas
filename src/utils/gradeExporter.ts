@@ -5,11 +5,11 @@ import { sanitizeFilename } from '../services/securityEnhanced';
 /**
  * Prevent spreadsheet formula/CSV injection when exporting user-supplied text.
  */
-const sanitizeSpreadsheetCell = (val: string | number | null | undefined): string | number => {
+export const sanitizeSpreadsheetCell = (val: string | number | null | undefined): string | number => {
     if (val === null || val === undefined) return '';
     if (typeof val === 'number') return Number.isFinite(val) ? val : '';
     const str = String(val);
-    if (/^[=+\-@\t\r]/.test(str)) {
+    if (/^[=+\-@\t\r]/.test(str) || /^[=+\-@\t\r]/.test(str.trimStart())) {
         return "'" + str;
     }
     return str;

@@ -48,12 +48,27 @@ export function useMassInputExport({
     const [isExporting, setIsExporting] = useState(false);
     const [exportProgress, setExportProgress] = useState('0%');
 
+    const STUDENT_ID_CHUNK_SIZE = 100;
+
+    const fetchChunked = async <T,>(
+        studentIds: string[],
+        fetchChunk: (chunk: string[], from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>,
+    ): Promise<T[]> => {
+        const results: T[] = [];
+        for (let i = 0; i < studentIds.length; i += STUDENT_ID_CHUNK_SIZE) {
+            const chunk = studentIds.slice(i, i + STUDENT_ID_CHUNK_SIZE);
+            const rows = await fetchAllPages<T>((from, to) => fetchChunk(chunk, from, to));
+            results.push(...rows);
+        }
+        return results;
+    };
+
     const fetchBulkReportData = async (studentIds: string[], semesterId: string): Promise<ReportDataType[]> => {
         if (studentIds.length === 0) return [];
         // A class's attendance for one semester already passes the 1000-row
-        // response cap, so every table is paged (ordered by id so pages neither
-        // overlap nor skip). A failed page fails the export instead of printing
-        // reports from partial data.
+        // response cap, so every table is chunked by 100 students and paged
+        // (ordered by id so pages neither overlap nor skip). A failed page fails
+        // the export instead of printing reports from partial data.
         type StudentScoped = { student_id: string };
         const [
             studentsList,
@@ -64,13 +79,27 @@ export function useMassInputExport({
             quizPointRows,
             achievementRows,
         ] = await Promise.all([
-            fetchAllPages<{ id: string; name: string }>((from, to) => supabase.from('students').select('*, classes(id, name)').in('id', studentIds).is('deleted_at', null).order('id').range(from, to)),
-            fetchAllPages<StudentScoped>((from, to) => supabase.from('reports').select('*').in('student_id', studentIds).is('deleted_at', null).order('id').range(from, to)),
-            fetchAllPages<StudentScoped>((from, to) => supabase.from('attendance').select('*').in('student_id', studentIds).eq('semester_id', semesterId).is('deleted_at', null).order('id').range(from, to)),
-            fetchAllPages<StudentScoped>((from, to) => supabase.from('academic_records').select('*').in('student_id', studentIds).eq('semester_id', semesterId).is('deleted_at', null).order('id').range(from, to)),
-            fetchAllPages<StudentScoped>((from, to) => supabase.from('violations').select('*').in('student_id', studentIds).eq('semester_id', semesterId).is('deleted_at', null).order('id').range(from, to)),
-            fetchAllPages<StudentScoped>((from, to) => supabase.from('quiz_points').select('*').in('student_id', studentIds).eq('semester_id', semesterId).is('deleted_at', null).order('id').range(from, to)),
-            fetchAllPages<StudentScoped>((from, to) => supabase.from('student_achievements').select('*').in('student_id', studentIds).is('deleted_at', null).order('id').range(from, to)),
+            fetchChunked<{ id: string; name: string }>(studentIds, (chunk, from, to) =>
+                supabase.from('students').select('*, classes(id, name)').in('id', chunk).is('deleted_at', null).order('id').range(from, to),
+            ),
+            fetchChunked<StudentScoped>(studentIds, (chunk, from, to) =>
+                supabase.from('reports').select('*').in('student_id', chunk).is('deleted_at', null).order('id').range(from, to),
+            ),
+            fetchChunked<StudentScoped>(studentIds, (chunk, from, to) =>
+                supabase.from('attendance').select('*').in('student_id', chunk).eq('semester_id', semesterId).is('deleted_at', null).order('id').range(from, to),
+            ),
+            fetchChunked<StudentScoped>(studentIds, (chunk, from, to) =>
+                supabase.from('academic_records').select('*').in('student_id', chunk).eq('semester_id', semesterId).is('deleted_at', null).order('id').range(from, to),
+            ),
+            fetchChunked<StudentScoped>(studentIds, (chunk, from, to) =>
+                supabase.from('violations').select('*').in('student_id', chunk).eq('semester_id', semesterId).is('deleted_at', null).order('id').range(from, to),
+            ),
+            fetchChunked<StudentScoped>(studentIds, (chunk, from, to) =>
+                supabase.from('quiz_points').select('*').in('student_id', chunk).eq('semester_id', semesterId).is('deleted_at', null).order('id').range(from, to),
+            ),
+            fetchChunked<StudentScoped>(studentIds, (chunk, from, to) =>
+                supabase.from('student_achievements').select('*').in('student_id', chunk).eq('semester_id', semesterId).is('deleted_at', null).order('id').range(from, to),
+            ),
         ]).catch((err: unknown) => {
             const message = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
             throw new Error(`Data rapor gagal diambil lengkap: ${message}`);
@@ -201,20 +230,23 @@ Format JSON yang diharapkan:
             doc.text(`Tanggal Cetak: ${new Date().toLocaleDateString('id-ID')}`, pageWidth - 14, y, { align: 'right' });
             const tableStartY = y + 8;
 
-            const rawAllSubjectGrades = await fetchAllPages((from, to) => {
-                let query = supabase
-                    .from('academic_records')
-                    .select('id, student_id, subject, assessment_name, score, semester_id, created_at')
-                    .eq('subject', subjectGradeInfo.subject)
-                    .in('student_id', Array.from(selectedStudentIds))
-                    .is('deleted_at', null);
-                query = targetSemesterId
-                    ? query.eq('semester_id', targetSemesterId)
-                    : query.is('semester_id', null);
-                return query.order('id').range(from, to);
-            });
+            const rawAllSubjectGrades = await fetchChunked<{ student_id: string; subject: string; created_at: string; assessment_name?: string; score: number }>(
+                Array.from(selectedStudentIds),
+                (chunk, from, to) => {
+                    let query = supabase
+                        .from('academic_records')
+                        .select('id, student_id, subject, assessment_name, score, semester_id, created_at')
+                        .eq('subject', subjectGradeInfo.subject)
+                        .in('student_id', chunk)
+                        .is('deleted_at', null);
+                    query = targetSemesterId
+                        ? query.eq('semester_id', targetSemesterId)
+                        : query.is('semester_id', null);
+                    return query.order('id').range(from, to);
+                },
+            );
 
-            const deduped = dedupeAcademicRecords(rawAllSubjectGrades as { student_id: string; subject: string; created_at: string; assessment_name?: string; score: number }[]);
+            const deduped = dedupeAcademicRecords(rawAllSubjectGrades);
             const filteredGrades = deduped.filter(r => {
                 const name = r.assessment_name || 'Lainnya';
                 const matchesCategory = academicPrintCategory === 'sas' ? isSasAssessmentName(name) : !isSasAssessmentName(name);

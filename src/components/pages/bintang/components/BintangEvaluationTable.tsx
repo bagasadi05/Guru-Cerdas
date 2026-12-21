@@ -34,6 +34,8 @@ interface BintangEvaluationTableProps {
   selectedPrintDate?: string;
   /** Students whose draft was generated before their latest violation/keaktifan entry. */
   staleStudentIds?: Set<string>;
+  /** Disables mutating row actions when the selected month falls in a locked semester. */
+  isSemesterLocked?: boolean;
 }
 
 export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
@@ -49,6 +51,7 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
   onOpenBulkExport,
   selectedPrintDate,
   staleStudentIds,
+  isSemesterLocked = false,
 }) => {
   const toast = useToast();
   const [searchQuery, setSearchQuery] = useState('');
@@ -238,6 +241,15 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
 
       {/* ─── 3. Main Student Table ────────────────────────────────────── */}
       <Card className="p-0 overflow-hidden border border-slate-200/80 dark:border-slate-700/80 rounded-2xl shadow-xs">
+        {isSemesterLocked && isWalas && (
+          <div
+            id="bintang-table-locked-note"
+            role="status"
+            className="px-4 py-2 text-xs text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200/70 dark:border-amber-800/50"
+          >
+            Semester sedang terkunci — tombol Edit/Isi dan Tarik ke Draft dinonaktifkan.
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[480px]" aria-label="Tabel Evaluasi Karakter Siswa">
             <thead>
@@ -256,9 +268,9 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
                     />
                   </th>
                 )}
-                <th className="py-3 px-3 font-bold text-xs text-slate-600 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap">
+                <th className="sticky left-0 z-10 bg-slate-50 dark:bg-slate-800 py-3 px-3 font-bold text-xs text-slate-600 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap shadow-[1px_0_0_0_rgba(226,232,240,0.8)] dark:shadow-[1px_0_0_0_rgba(51,65,85,0.8)] md:static md:shadow-none md:bg-transparent">
                   <div className="flex items-center gap-1.5">
-                    <Users size={14} className="text-brand-500" /> Nama Siswa
+                    <Users size={14} className="text-brand-500" aria-hidden="true" /> Nama Siswa
                   </div>
                 </th>
                 <th className="py-3 px-2 font-bold text-xs text-slate-600 dark:text-slate-300 uppercase tracking-wider text-center whitespace-nowrap">Poin</th>
@@ -287,12 +299,35 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
                   const totalPoints = (aspect.ADAB.points + aspect.KEDISIPLINAN.points + aspect.KERAPIAN.points);
                   const activePts = studentQuizMap.get(student.id);
                   const hasKeaktifan = activePts && activePts.totalPoints > 0;
+                  const isStale = isCompleted && !isPublished && staleStudentIds?.has(student.id);
+                  const isSelected = bulkSelection.isSelected(student.id);
+
+                  const statusBadge = isPublished ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 md:px-2.5 md:py-1 rounded-lg text-[10px] md:text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300">
+                      <CheckCircle size={11} aria-hidden="true" /> Terbit
+                    </span>
+                  ) : isStale ? (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 md:px-2.5 md:py-1 rounded-lg text-[10px] md:text-[11px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300"
+                      title="Ada pelanggaran atau poin keaktifan baru setelah rapor ini dibuat. Klik Generate untuk memperbarui."
+                    >
+                      Perlu diperbarui
+                    </span>
+                  ) : isCompleted ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 md:px-2.5 md:py-1 rounded-lg text-[10px] md:text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                      Draf
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 md:px-2.5 md:py-1 rounded-lg text-[10px] md:text-[11px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                      Otomatis
+                    </span>
+                  );
 
                   return (
                     <tr
                       key={student.id}
                       className={`border-b border-slate-100 dark:border-slate-800/80 transition-colors ${
-                        bulkSelection.isSelected(student.id)
+                        isSelected
                           ? 'bg-brand-50/60 dark:bg-brand-900/20'
                           : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
                       }`}
@@ -301,16 +336,23 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
                         <td className="py-2.5 px-3 text-center">
                           <input
                             type="checkbox"
-                            checked={bulkSelection.isSelected(student.id)}
+                            checked={isSelected}
                             onChange={() => bulkSelection.toggleItem(student.id)}
                             className="rounded border-slate-300 dark:border-slate-600 text-brand-600 focus:ring-brand-500 h-4 w-4 cursor-pointer"
                             aria-label={`Pilih ${student.name}`}
                           />
                         </td>
                       )}
-                      <td className="py-2.5 px-2.5 sm:py-3 sm:px-4 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white max-w-[130px] sm:max-w-none truncate" title={student.name}>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="truncate">{student.name}</span>
+                      <td
+                        className={`sticky left-0 z-10 md:static py-2.5 px-2.5 sm:py-3 sm:px-4 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white max-w-[150px] sm:max-w-none shadow-[1px_0_0_0_rgba(241,245,249,1)] dark:shadow-[1px_0_0_0_rgba(30,41,59,0.8)] md:shadow-none ${
+                          isSelected
+                            ? 'bg-brand-50 dark:bg-brand-900/40 md:bg-transparent'
+                            : 'bg-white dark:bg-slate-900 md:bg-transparent'
+                        }`}
+                        title={student.name}
+                      >
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="truncate max-w-[125px] sm:max-w-none">{student.name}</span>
                           {hasKeaktifan && (
                             <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 font-bold" title={`+${activePts.totalPoints} poin keaktifan`}>
                               +{activePts.totalPoints}
@@ -324,6 +366,9 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
                               Sikap: {studentAttitudeMap[student.id]?.spiritual || '-'}/{studentAttitudeMap[student.id]?.social || '-'}
                             </span>
                           )}
+                        </div>
+                        <div className="md:hidden mt-1">
+                          {statusBadge}
                         </div>
                       </td>
                       <td className="py-2.5 px-1 sm:py-3 sm:px-4 text-xs sm:text-sm text-center">
@@ -358,26 +403,7 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
                         );
                       })}
                       <td className="hidden md:table-cell py-2.5 px-2 sm:py-3 sm:px-4 text-xs sm:text-sm text-center">
-                        {isPublished ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300">
-                            <CheckCircle size={12} /> Terbit
-                          </span>
-                        ) : isCompleted && staleStudentIds?.has(student.id) ? (
-                          <span
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300"
-                            title="Ada pelanggaran atau poin keaktifan baru setelah rapor ini dibuat. Klik Generate untuk memperbarui."
-                          >
-                            Perlu diperbarui
-                          </span>
-                        ) : isCompleted ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
-                            Draf
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                            Otomatis
-                          </span>
-                        )}
+                        {statusBadge}
                       </td>
                       <td className="py-2.5 px-2 sm:py-3 sm:px-4 text-right">
                         <div className="flex justify-end gap-1 sm:gap-1.5 items-center">
@@ -386,11 +412,12 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="px-1.5 py-1 sm:px-2 sm:py-1.5 h-auto min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30 rounded-xl cursor-pointer active:scale-90 transition-all"
+                              className="px-1.5 py-1 sm:px-2 sm:py-1.5 h-auto min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30 rounded-xl cursor-pointer active:scale-90 transition-all"
                               onClick={() => handleSendWhatsAppEvaluation(student, ev, aspect)}
+                              aria-label={`Kirim rapor WhatsApp untuk ${student.name}`}
                               title={student.parent_phone ? `Kirim Rapor WA (${student.parent_phone})` : 'Nomor WA orang tua belum diisi'}
                             >
-                              <MessageCircle size={14} className="sm:mr-1 text-emerald-600 dark:text-emerald-400" />
+                              <MessageCircle size={14} className="sm:mr-1 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                               <span className="hidden xl:inline">WA</span>
                             </Button>
                           )}
@@ -398,23 +425,34 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
                           <Button
                             variant="outline"
                             size="sm"
-                            className="px-1.5 py-1 sm:px-3 sm:py-1.5 h-auto min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-xl cursor-pointer active:scale-90 transition-all"
+                            className="px-1.5 py-1 sm:px-3 sm:py-1.5 h-auto min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 rounded-xl cursor-pointer active:scale-90 transition-all"
                             onClick={() => onOpenDetail(student.id)}
+                            aria-label={`Lihat detail dan riwayat ${student.name}`}
                             title="Detail & Riwayat"
                           >
-                            <Eye size={14} className="sm:mr-1 text-slate-500 dark:text-slate-400" />
+                            <Eye size={14} className="sm:mr-1 text-slate-500 dark:text-slate-400" aria-hidden="true" />
                             <span className="hidden lg:inline text-slate-600 dark:text-slate-300">Detail</span>
                           </Button>
                           {isWalas && (
                             <Button
                               variant="outline"
                               size="sm"
-                              className="px-1.5 py-1 sm:px-3 sm:py-1.5 h-auto min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-xl cursor-pointer active:scale-90 transition-all"
+                              className="px-1.5 py-1 sm:px-3 sm:py-1.5 h-auto min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 rounded-xl cursor-pointer active:scale-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                               onClick={() => evalHook.handleOpenEditModal(student, getAspectSummary)}
-                              disabled={isPublished}
-                              title={isPublished ? 'Rapor sudah terbit. Tarik ke Draft untuk mengedit kembali.' : isCompleted ? 'Edit' : 'Isi Rapor'}
+                              disabled={isPublished || isSemesterLocked}
+                              aria-label={`${isCompleted ? 'Edit' : 'Isi'} rapor ${student.name}`}
+                              aria-describedby={isSemesterLocked ? 'bintang-table-locked-note' : undefined}
+                              title={
+                                isSemesterLocked
+                                  ? 'Semester sedang terkunci'
+                                  : isPublished
+                                  ? 'Rapor sudah terbit. Tarik ke Draft untuk mengedit kembali.'
+                                  : isCompleted
+                                  ? 'Edit'
+                                  : 'Isi Rapor'
+                              }
                             >
-                              <FileText size={14} className="sm:mr-1" />
+                              <FileText size={14} className="sm:mr-1" aria-hidden="true" />
                               <span className="hidden lg:inline">{isCompleted ? 'Edit' : 'Isi'}</span>
                             </Button>
                           )}
@@ -422,12 +460,18 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
                             <Button
                               variant="outline"
                               size="sm"
-                              className="px-1.5 py-1 sm:px-2.5 sm:py-1.5 h-auto min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-amber-600 hover:text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 hover:bg-amber-100 rounded-xl cursor-pointer active:scale-90 transition-all"
+                              className="px-1.5 py-1 sm:px-2.5 sm:py-1.5 h-auto min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 text-amber-600 hover:text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 hover:bg-amber-100 rounded-xl cursor-pointer active:scale-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                               onClick={() => evalHook.handleUnpublishSingle(student.id, student.name)}
-                              disabled={evalHook.unpublishingStudentId === student.id}
-                              title="Tarik rapor siswa ini kembali ke Draft agar bisa diedit kembali"
+                              disabled={isSemesterLocked || evalHook.unpublishingStudentId === student.id}
+                              aria-label={`Tarik rapor ${student.name} ke Draft`}
+                              aria-describedby={isSemesterLocked ? 'bintang-table-locked-note' : undefined}
+                              title={
+                                isSemesterLocked
+                                  ? 'Semester sedang terkunci'
+                                  : 'Tarik rapor siswa ini kembali ke Draft agar bisa diedit kembali'
+                              }
                             >
-                              <RotateCcw size={14} className="sm:mr-1" />
+                              <RotateCcw size={14} className="sm:mr-1" aria-hidden="true" />
                               <span className="hidden lg:inline">{evalHook.unpublishingStudentId === student.id ? '...' : 'Tarik'}</span>
                             </Button>
                           )}
@@ -435,21 +479,22 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
                             <Button
                               variant="outline"
                               size="sm"
-                              className="px-1.5 py-1 sm:px-3 sm:py-1.5 h-auto min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-xl cursor-pointer active:scale-90 transition-all"
+                              className="px-1.5 py-1 sm:px-3 sm:py-1.5 h-auto min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 rounded-xl cursor-pointer active:scale-90 transition-all"
                               onClick={() => evalHook.handleDownloadSinglePdf(student.id, selectedPrintDate)}
                               disabled={evalHook.downloadingStudentId === student.id}
+                              aria-label={`Cetak rapor PDF ${student.name}`}
                               title="Cetak Rapor"
                             >
                               {evalHook.downloadingStudentId === student.id ? (
                                 <span className="animate-spin inline-block w-3 h-3 sm:w-4 sm:h-4 border-[2px] border-current border-t-transparent rounded-full sm:mr-1" />
                               ) : (
-                                <Printer size={14} className="sm:mr-1" />
+                                <Printer size={14} className="sm:mr-1" aria-hidden="true" />
                               )}
                               <span className="hidden lg:inline">Cetak</span>
                             </Button>
                           )}
                           {!isWalas && (
-                            <span className="text-[10px] text-slate-400 italic">(lihat saja)</span>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 italic">(lihat saja)</span>
                           )}
                         </div>
                       </td>
@@ -470,7 +515,7 @@ export const BintangEvaluationTable: React.FC<BintangEvaluationTableProps> = ({
             <span className={`inline-flex px-2 py-0.5 rounded-md text-xs font-extrabold ring-1 ${gradeColors[t.grade]}`}>{t.grade}</span>
             <span>
               {t.grade === 'A' ? '0 poin' : t.grade === 'B' ? '1-10 poin' : t.grade === 'C' ? '11-20 poin' : '>20 poin'}{' '}
-              <span className="text-slate-400 dark:text-slate-500">({t.label})</span>
+              <span className="text-slate-500 dark:text-slate-400">({t.label})</span>
             </span>
           </span>
         ))}

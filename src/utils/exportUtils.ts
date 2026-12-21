@@ -89,6 +89,29 @@ export interface ExportAcademicRecord {
  * 
  * @since 1.0.0
  */
+export const sanitizeExportFileName = (fileName: string): string => {
+    const cleaned = (fileName || 'export').replace(/[/\\:*?"<>|]/g, '').trim();
+    return cleaned || 'export';
+};
+
+export const sanitizeSpreadsheetCell = (value: string): string => {
+    if (!value || value.trim() === '-') return value;
+    const trimmedStart = value.trimStart();
+    if (/^[=+\-@\t\r]/.test(value) || /^[=+\-@\t\r]/.test(trimmedStart)) {
+        return `'${value}`;
+    }
+    return value;
+};
+
+const sanitizeExportRows = (data: ExportRow[]): ExportRow[] =>
+    data.map((row) => {
+        const sanitizedRow: ExportRow = {};
+        for (const [key, value] of Object.entries(row)) {
+            sanitizedRow[key] = typeof value === 'string' ? sanitizeSpreadsheetCell(value) : value;
+        }
+        return sanitizedRow;
+    });
+
 export const exportToExcel = async (data: ExportRow[], fileName: string, sheetName: string = 'Sheet1') => {
     if (!data || data.length === 0) {
         console.warn("No data to export");
@@ -97,18 +120,18 @@ export const exportToExcel = async (data: ExportRow[], fileName: string, sheetNa
 
     const XLSX = await getXLSX();
     const workbook = XLSX.utils.book_new();
-    const worksheet = XLSX.utils.json_to_sheet(data);
+    const worksheet = XLSX.utils.json_to_sheet(sanitizeExportRows(data));
     XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
-    await XLSX.writeFile(workbook, `${fileName}.xlsx`);
+    await XLSX.writeFile(workbook, `${sanitizeExportFileName(fileName)}.xlsx`);
 };
 
 export const exportToCSV = async (data: ExportRow[], fileName: string, sheetName: string = 'Sheet1') => {
     if (!data.length) return;
     const XLSX = await getXLSX();
     const workbook = XLSX.utils.book_new();
-    const worksheet = XLSX.utils.json_to_sheet(data);
+    const worksheet = XLSX.utils.json_to_sheet(sanitizeExportRows(data));
     XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
-    await XLSX.writeFile(workbook, `${fileName}.csv`);
+    await XLSX.writeFile(workbook, `${sanitizeExportFileName(fileName)}.csv`);
 };
 
 /**
@@ -186,11 +209,12 @@ export const exportAttendanceToExcel = async (
     monthIndex: number,
     daysInMonth: number,
     fileName: string,
-    schoolName: string = 'MI AL IRSYAD KOTA MADIUN'
+    schoolName: string = 'MI AL IRSYAD KOTA MADIUN',
+    signatureCity?: string
 ) => {
     const ExcelJS = await getExcelJS();
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = schoolName;
+    workbook.creator = sanitizeSpreadsheetCell(schoolName);
 
     const attendanceByStudentDate = new Map<string, Map<string, string>>();
     for (const att of attendanceData) {
@@ -220,7 +244,7 @@ export const exportAttendanceToExcel = async (
         // Title Rows
         ws.mergeCells(1, 1, 1, totalColumns);
         const titleRow1 = ws.getCell(1, 1);
-        titleRow1.value = schoolName.toUpperCase();
+        titleRow1.value = sanitizeSpreadsheetCell(schoolName.toUpperCase());
         titleRow1.font = fontHeader;
         titleRow1.alignment = { horizontal: 'center', vertical: 'middle' };
         titleRow1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
@@ -228,7 +252,7 @@ export const exportAttendanceToExcel = async (
         const cleanClassName = classData.name.trim().replace(/^kelas\s+/i, '');
         ws.mergeCells(2, 1, 2, totalColumns);
         const titleRow2 = ws.getCell(2, 1);
-        titleRow2.value = `DAFTAR HADIR KELAS ${cleanClassName.toUpperCase()}`;
+        titleRow2.value = sanitizeSpreadsheetCell(`DAFTAR HADIR KELAS ${cleanClassName.toUpperCase()}`);
         titleRow2.font = fontTitle;
         titleRow2.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -237,7 +261,7 @@ export const exportAttendanceToExcel = async (
 
         ws.mergeCells(3, 1, 3, totalColumns);
         const titleRow3 = ws.getCell(3, 1);
-        titleRow3.value = `BULAN: ${monthName.toUpperCase()} ${year} - TAHUN PELAJARAN ${academicYear}`;
+        titleRow3.value = sanitizeSpreadsheetCell(`BULAN: ${monthName.toUpperCase()} ${year} - TAHUN PELAJARAN ${academicYear}`);
         titleRow3.font = fontTitle;
         titleRow3.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -309,7 +333,7 @@ export const exportAttendanceToExcel = async (
             const row = ws.addRow([]);
             row.getCell(1).value = index + 1;
             row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(2).value = ` ${student.name}`;
+            row.getCell(2).value = ` ${sanitizeSpreadsheetCell(student.name)}`;
             row.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
             
             let s = 0, i = 0, a = 0, h = 0;
@@ -356,10 +380,11 @@ export const exportAttendanceToExcel = async (
         const teacherDisplay = classData.teacherName?.trim() ? classData.teacherName.trim() : '....................................';
 
         const sigStartCol = Math.max(1, totalColumns - 4);
+        const resolvedCity = (signatureCity || '').trim();
         
         ws.mergeCells(lastRow + 2, sigStartCol, lastRow + 2, totalColumns);
         const sigCell1 = ws.getCell(lastRow + 2, sigStartCol);
-        sigCell1.value = `Madiun, ${printDateStr}`;
+        sigCell1.value = resolvedCity ? sanitizeSpreadsheetCell(`${resolvedCity}, ${printDateStr}`) : printDateStr;
         sigCell1.alignment = { horizontal: 'center', vertical: 'middle' };
 
         ws.mergeCells(lastRow + 3, sigStartCol, lastRow + 3, totalColumns);
@@ -369,12 +394,12 @@ export const exportAttendanceToExcel = async (
 
         ws.mergeCells(lastRow + 4, sigStartCol, lastRow + 4, totalColumns);
         const sigCell3 = ws.getCell(lastRow + 4, sigStartCol);
-        sigCell3.value = `Wali Kelas ${cleanClassName}`;
+        sigCell3.value = sanitizeSpreadsheetCell(`Wali Kelas ${cleanClassName}`);
         sigCell3.alignment = { horizontal: 'center', vertical: 'middle' };
 
         ws.mergeCells(lastRow + 7, sigStartCol, lastRow + 7, totalColumns);
         const sigCell4 = ws.getCell(lastRow + 7, sigStartCol);
-        sigCell4.value = `( ${teacherDisplay} )`;
+        sigCell4.value = `( ${sanitizeSpreadsheetCell(teacherDisplay)} )`;
         sigCell4.font = { bold: true };
         sigCell4.alignment = { horizontal: 'center', vertical: 'middle' };
     }
@@ -384,7 +409,8 @@ export const exportAttendanceToExcel = async (
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`;
+    const safeFileName = sanitizeExportFileName(fileName);
+    a.download = safeFileName.endsWith('.xlsx') ? safeFileName : `${safeFileName}.xlsx`;
     a.click();
     window.URL.revokeObjectURL(url);
 };
@@ -785,11 +811,12 @@ export const exportSemesterAttendanceToExcel = async (
     semesterName: string,
     fileName: string,
     schoolName: string = 'MI AL IRSYAD KOTA MADIUN',
-    semesterMonths?: SemesterMonthInfo[]
+    semesterMonths?: SemesterMonthInfo[],
+    signatureCity?: string
 ) => {
     const ExcelJS = await getExcelJS();
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = schoolName;
+    workbook.creator = sanitizeSpreadsheetCell(schoolName);
 
     const resolvedMonths = (semesterMonths && semesterMonths.length > 0)
         ? semesterMonths
@@ -817,7 +844,7 @@ export const exportSemesterAttendanceToExcel = async (
 
         ws.mergeCells(1, 1, 1, totalColumns);
         const titleRow1 = ws.getCell(1, 1);
-        titleRow1.value = schoolName.toUpperCase();
+        titleRow1.value = sanitizeSpreadsheetCell(schoolName.toUpperCase());
         titleRow1.font = fontHeader;
         titleRow1.alignment = { horizontal: 'center', vertical: 'middle' };
         titleRow1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
@@ -825,13 +852,13 @@ export const exportSemesterAttendanceToExcel = async (
         const cleanClassName = classData.name.trim().replace(/^kelas\s+/i, '');
         ws.mergeCells(2, 1, 2, totalColumns);
         const titleRow2 = ws.getCell(2, 1);
-        titleRow2.value = `REKAPITULASI KEHADIRAN SISWA - KELAS ${cleanClassName.toUpperCase()}`;
+        titleRow2.value = sanitizeSpreadsheetCell(`REKAPITULASI KEHADIRAN SISWA - KELAS ${cleanClassName.toUpperCase()}`);
         titleRow2.font = fontTitle;
         titleRow2.alignment = { horizontal: 'center', vertical: 'middle' };
 
         ws.mergeCells(3, 1, 3, totalColumns);
         const titleRow3 = ws.getCell(3, 1);
-        titleRow3.value = `SEMESTER: ${semesterName.toUpperCase()}`;
+        titleRow3.value = sanitizeSpreadsheetCell(`SEMESTER: ${semesterName.toUpperCase()}`);
         titleRow3.font = fontTitle;
         titleRow3.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -928,7 +955,7 @@ export const exportSemesterAttendanceToExcel = async (
 
         classData.students.forEach((student, index) => {
             const studentAttendance = attendanceByStudent.get(student.id) || [];
-            const rowValues: (string | number)[] = [index + 1, ` ${student.name}`];
+            const rowValues: (string | number)[] = [index + 1, ` ${sanitizeSpreadsheetCell(student.name)}`];
 
             let totalH = 0, totalS = 0, totalI = 0, totalA = 0;
 
@@ -988,10 +1015,11 @@ export const exportSemesterAttendanceToExcel = async (
         const teacherDisplay = classData.teacherName?.trim() ? classData.teacherName.trim() : '....................................';
 
         const sigStartCol = Math.max(1, totalColumns - 4);
+        const resolvedCity = (signatureCity || '').trim();
 
         ws.mergeCells(lastRow + 2, sigStartCol, lastRow + 2, totalColumns);
         const sigCell1 = ws.getCell(lastRow + 2, sigStartCol);
-        sigCell1.value = `Madiun, ${printDateStr}`;
+        sigCell1.value = resolvedCity ? sanitizeSpreadsheetCell(`${resolvedCity}, ${printDateStr}`) : printDateStr;
         sigCell1.alignment = { horizontal: 'center', vertical: 'middle' };
 
         ws.mergeCells(lastRow + 3, sigStartCol, lastRow + 3, totalColumns);
@@ -1001,12 +1029,12 @@ export const exportSemesterAttendanceToExcel = async (
 
         ws.mergeCells(lastRow + 4, sigStartCol, lastRow + 4, totalColumns);
         const sigCell3 = ws.getCell(lastRow + 4, sigStartCol);
-        sigCell3.value = `Wali Kelas ${cleanClassName}`;
+        sigCell3.value = sanitizeSpreadsheetCell(`Wali Kelas ${cleanClassName}`);
         sigCell3.alignment = { horizontal: 'center', vertical: 'middle' };
 
         ws.mergeCells(lastRow + 7, sigStartCol, lastRow + 7, totalColumns);
         const sigCell4 = ws.getCell(lastRow + 7, sigStartCol);
-        sigCell4.value = `( ${teacherDisplay} )`;
+        sigCell4.value = `( ${sanitizeSpreadsheetCell(teacherDisplay)} )`;
         sigCell4.font = { bold: true };
         sigCell4.alignment = { horizontal: 'center', vertical: 'middle' };
     }
@@ -1016,7 +1044,8 @@ export const exportSemesterAttendanceToExcel = async (
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`;
+    const safeFileName = sanitizeExportFileName(fileName);
+    a.download = safeFileName.endsWith('.xlsx') ? safeFileName : `${safeFileName}.xlsx`;
     a.click();
     window.URL.revokeObjectURL(url);
 };

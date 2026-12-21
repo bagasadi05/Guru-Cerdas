@@ -54,7 +54,7 @@ export const AttendanceDateControlBar: React.FC<AttendanceDateControlBarProps> =
                                     {selectedDate === today && <span className="text-xs font-semibold text-white rounded-full bg-white/15 px-2 py-0.5">{copy.today}</span>}
                                 </div>
                                 <h2 className="text-sm sm:text-xl font-bold text-white leading-snug break-words">
-                                    {new Date(selectedDate).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                                    {new Date(`${selectedDate}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
                                 </h2>
                             </div>
                         </div>

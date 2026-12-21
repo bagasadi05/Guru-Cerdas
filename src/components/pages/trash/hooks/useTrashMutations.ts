@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../../../../hooks/useAuth';
 import { useToast } from '../../../../hooks/useToast';
 import {
     restore,
@@ -26,6 +27,11 @@ function invalidateAllEntityQueries(queryClient: ReturnType<typeof useQueryClien
     }
 }
 
+function invalidateAuditQueries(queryClient: ReturnType<typeof useQueryClient>) {
+    queryClient.invalidateQueries({ queryKey: ['deletion-audit-stats'] });
+    queryClient.invalidateQueries({ queryKey: ['deletion-audit-recent'] });
+}
+
 export const useTrashMutations = ({
     setSelectedItems,
     setConfirmDeleteId,
@@ -33,6 +39,7 @@ export const useTrashMutations = ({
     setConfirmEmptyTrash,
     setConfirmRestoreAll,
 }: UseTrashMutationsProps) => {
+    const { user } = useAuth();
     const toast = useToast();
     const queryClient = useQueryClient();
 
@@ -45,6 +52,7 @@ export const useTrashMutations = ({
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['deleted-items'] });
             invalidateAllEntityQueries(queryClient);
+            invalidateAuditQueries(queryClient);
             toast.success('Item berhasil dipulihkan');
         },
         onError: (error) => {
@@ -52,7 +60,7 @@ export const useTrashMutations = ({
         },
     });
 
-    // Restore bulk mutation
+    // Restore bulk mutation (tracks restored entities so partial failure still invalidates)
     const restoreBulkMutation = useMutation({
         mutationFn: async (items: DeletedItem[]) => {
             const grouped = items.reduce((acc, item) => {
@@ -61,20 +69,49 @@ export const useTrashMutations = ({
                 return acc;
             }, {} as Record<SoftDeleteEntity, string[]>);
 
-            for (const [entity, ids] of Object.entries(grouped)) {
-                const result = await restoreBulk(entity as SoftDeleteEntity, ids);
-                if (!result.success) throw new Error(result.error);
+            const restoredEntities: SoftDeleteEntity[] = [];
+            try {
+                for (const [entity, ids] of Object.entries(grouped)) {
+                    const result = await restoreBulk(entity as SoftDeleteEntity, ids);
+                    if (!result.success) {
+                        const err = new Error(result.error || `Gagal memulihkan ${entity}`) as Error & {
+                            restoredEntities?: SoftDeleteEntity[];
+                        };
+                        err.restoredEntities = restoredEntities;
+                        throw err;
+                    }
+                    restoredEntities.push(entity as SoftDeleteEntity);
+                }
+                return { restoredEntities, count: items.length };
+            } catch (error) {
+                const err = error instanceof Error
+                    ? (error as Error & { restoredEntities?: SoftDeleteEntity[] })
+                    : (new Error('Unknown error') as Error & { restoredEntities?: SoftDeleteEntity[] });
+                err.restoredEntities = err.restoredEntities ?? restoredEntities;
+                throw err;
             }
         },
         onSuccess: (_, variables) => {
-            queryClient.invalidateQueries({ queryKey: ['deleted-items'] });
-            invalidateAllEntityQueries(queryClient);
             setSelectedItems(new Set());
             setConfirmRestoreAll(false);
             toast.success(`${variables.length} item berhasil dipulihkan`);
         },
         onError: (error) => {
             toast.error(`Gagal memulihkan: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        },
+        onSettled: (data, error) => {
+            queryClient.invalidateQueries({ queryKey: ['deleted-items'] });
+            invalidateAuditQueries(queryClient);
+
+            const restoredEntities =
+                data?.restoredEntities ??
+                (error as (Error & { restoredEntities?: SoftDeleteEntity[] }) | null)?.restoredEntities ??
+                [];
+            if (restoredEntities.length > 0) {
+                for (const entity of restoredEntities) {
+                    queryClient.invalidateQueries({ queryKey: [entity] });
+                }
+            }
         },
     });
 
@@ -86,6 +123,7 @@ export const useTrashMutations = ({
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['deleted-items'] });
+            invalidateAuditQueries(queryClient);
             setConfirmDeleteId(null);
             toast.success('Item dihapus permanen');
         },
@@ -107,6 +145,7 @@ export const useTrashMutations = ({
         },
         onSuccess: ({ total, success, failed }) => {
             queryClient.invalidateQueries({ queryKey: ['deleted-items'] });
+            invalidateAuditQueries(queryClient);
             setSelectedItems(new Set());
             setConfirmBulkDelete(false);
             setConfirmEmptyTrash(false);
@@ -132,13 +171,20 @@ export const useTrashMutations = ({
 
         let cancelled = false;
         const performCleanup = async () => {
-            const result = await cleanupExpired();
-            if (cancelled) return;
-            localStorage.setItem(CLEANUP_KEY, String(now));
-            if (result.success && Object.values(result.deletedCounts).some(c => c > 0)) {
-                const total = Object.values(result.deletedCounts).reduce((a, b) => a + b, 0);
-                toast.info(`${total} item kadaluarsa (>30 hari) telah dibersihkan otomatis.`);
-                queryClient.invalidateQueries({ queryKey: ['deleted-items'] });
+            try {
+                const result = await cleanupExpired(user?.id);
+                if (cancelled) return;
+                if (result.success) {
+                    localStorage.setItem(CLEANUP_KEY, String(now));
+                    if (Object.values(result.deletedCounts).some(c => c > 0)) {
+                        const total = Object.values(result.deletedCounts).reduce((a, b) => a + b, 0);
+                        toast.info(`${total} item kadaluarsa (>30 hari) telah dibersihkan otomatis.`);
+                        queryClient.invalidateQueries({ queryKey: ['deleted-items'] });
+                        invalidateAuditQueries(queryClient);
+                    }
+                }
+            } catch {
+                // Do not persist CLEANUP_KEY on failure so it retries later
             }
         };
         performCleanup();
@@ -146,10 +192,17 @@ export const useTrashMutations = ({
         return () => { cancelled = true; };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+    const isAnyPending =
+        restoreMutation.isPending ||
+        restoreBulkMutation.isPending ||
+        permanentDeleteMutation.isPending ||
+        bulkPermanentDeleteMutation.isPending;
+
     return {
         restoreMutation,
         restoreBulkMutation,
         permanentDeleteMutation,
         bulkPermanentDeleteMutation,
+        isAnyPending,
     };
 };

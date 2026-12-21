@@ -55,13 +55,30 @@ export function formatLocalDate(date: Date = new Date()): string {
  */
 export function parseLocalDate(dateStr?: string | null): { year: number; month: number; day: number; dateObj: Date } {
     if (typeof dateStr === 'string' && dateStr.trim()) {
-        const parts = dateStr.trim().split('-').map(Number);
-        if (parts.length >= 2 && parts.every((n) => Number.isFinite(n))) {
-            const year = parts[0];
-            const monthNum = parts[1];
-            const day = parts.length >= 3 ? parts[2] : 1;
-            const month = monthNum - 1;
-            return { year, month, day, dateObj: new Date(year, month, day) };
+        const match = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/.exec(dateStr.trim());
+        if (match) {
+            const year = Number(match[1]);
+            const monthNum = Number(match[2]);
+            const day = match[3] !== undefined ? Number(match[3]) : 1;
+            if (
+                Number.isInteger(year) &&
+                Number.isInteger(monthNum) &&
+                Number.isInteger(day) &&
+                monthNum >= 1 &&
+                monthNum <= 12 &&
+                day >= 1 &&
+                day <= 31
+            ) {
+                const month = monthNum - 1;
+                const dateObj = new Date(year, month, day);
+                if (
+                    dateObj.getFullYear() === year &&
+                    dateObj.getMonth() === month &&
+                    dateObj.getDate() === day
+                ) {
+                    return { year, month, day, dateObj };
+                }
+            }
         }
     }
     const fallback = new Date();
@@ -363,23 +380,43 @@ export interface ResolvedAttendancePeriod {
     includeMonthlyDetails: boolean;
 }
 
+const ACADEMIC_YEAR_PATTERN = /^(\d{4})\/(\d{4})$/;
+const MAX_MONTH_RANGE_SPAN = 24;
+
+function normalizeAcademicYear(raw: string | undefined, fallbackStartYear: number): {
+    startYear: number;
+    academicYear: string;
+} {
+    if (typeof raw === 'string') {
+        const match = ACADEMIC_YEAR_PATTERN.exec(raw.trim());
+        if (match) {
+            const start = Number(match[1]);
+            const end = Number(match[2]);
+            if (Number.isInteger(start) && end === start + 1) {
+                return { startYear: start, academicYear: `${start}/${end}` };
+            }
+        }
+    }
+    return {
+        startYear: fallbackStartYear,
+        academicYear: `${fallbackStartYear}/${fallbackStartYear + 1}`,
+    };
+}
+
 export function resolveAttendancePeriod(
     config: AttendanceExportPeriodConfig = {}
 ): ResolvedAttendancePeriod {
     const periodType = config.periodType || 'single_month';
 
     if (periodType === 'semester') {
+        const now = new Date();
         const semesterType =
-            config.semesterType || (new Date().getMonth() >= 6 ? 'Ganjil' : 'Genap');
-        let baseYear: number;
-        if (config.academicYear && config.academicYear.includes('/')) {
-            baseYear =
-                parseInt(config.academicYear.split('/')[0], 10) || new Date().getFullYear();
-        } else {
-            const now = new Date();
-            baseYear = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
-        }
-        const academicYear = config.academicYear || `${baseYear}/${baseYear + 1}`;
+            config.semesterType || (now.getMonth() >= 6 ? 'Ganjil' : 'Genap');
+        const fallbackBaseYear = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
+        const { startYear: baseYear, academicYear } = normalizeAcademicYear(
+            config.academicYear,
+            fallbackBaseYear
+        );
 
         const isGanjil = semesterType === 'Ganjil';
         const startMonth = isGanjil ? 6 : 0;
@@ -416,9 +453,9 @@ export function resolveAttendancePeriod(
 
     if (periodType === 'month_range') {
         let sYear = config.startYear ?? new Date().getFullYear();
-        let sMonth = config.startMonth ?? 0;
+        let sMonth = Math.max(0, Math.min(11, config.startMonth ?? 0));
         let eYear = config.endYear ?? sYear;
-        let eMonth = config.endMonth ?? Math.min(11, sMonth + 2);
+        let eMonth = Math.max(0, Math.min(11, config.endMonth ?? Math.min(11, sMonth + 2)));
 
         // Normalize order if end is before start
         if (sYear > eYear || (sYear === eYear && sMonth > eMonth)) {
@@ -433,7 +470,7 @@ export function resolveAttendancePeriod(
         const months: MonthPeriodItem[] = [];
         let curY = sYear;
         let curM = sMonth;
-        while (curY < eYear || (curY === eYear && curM <= eMonth)) {
+        while ((curY < eYear || (curY === eYear && curM <= eMonth)) && months.length < MAX_MONTH_RANGE_SPAN) {
             const daysInMonth = new Date(curY, curM + 1, 0).getDate();
             const mStr = String(curM + 1).padStart(2, '0');
             months.push({
@@ -453,16 +490,20 @@ export function resolveAttendancePeriod(
         }
 
         const acadYearStart = sMonth >= 6 ? sYear : sYear - 1;
-        const academicYear = config.academicYear || `${acadYearStart}/${acadYearStart + 1}`;
+        const { academicYear } = normalizeAcademicYear(config.academicYear, acadYearStart);
         const firstM = months[0];
         const lastM = months[months.length - 1];
+        const filePeriodName =
+            firstM.year === lastM.year
+                ? `${firstM.shortMonthName}_sd_${lastM.shortMonthName}_${firstM.year}`
+                : `${firstM.shortMonthName}_${firstM.year}_sd_${lastM.shortMonthName}_${lastM.year}`;
 
         return {
             periodType: 'month_range',
             startDate: firstM.startDate,
             endDate: lastM.endDate,
             titlePeriodText: `PERIODE: ${firstM.monthName.toUpperCase()} ${firstM.year} - ${lastM.monthName.toUpperCase()} ${lastM.year} - TAHUN PELAJARAN ${academicYear}`,
-            filePeriodName: `${firstM.shortMonthName}_sd_${lastM.shortMonthName}_${firstM.year}`,
+            filePeriodName,
             academicYear,
             months,
             includeMonthlyDetails: config.includeMonthlyDetails ?? true,
@@ -475,7 +516,7 @@ export function resolveAttendancePeriod(
 
     if (config.month !== undefined && config.year !== undefined) {
         year = config.year;
-        month = config.month;
+        month = Math.max(0, Math.min(11, config.month));
     } else if (config.selectedDate) {
         const parsed = parseLocalDate(config.selectedDate);
         year = parsed.year;
@@ -491,7 +532,7 @@ export function resolveAttendancePeriod(
     const startDate = `${year}-${mStr}-01`;
     const endDate = `${year}-${mStr}-${String(daysInMonth).padStart(2, '0')}`;
     const acadYearStart = month >= 6 ? year : year - 1;
-    const academicYear = config.academicYear || `${acadYearStart}/${acadYearStart + 1}`;
+    const { academicYear } = normalizeAcademicYear(config.academicYear, acadYearStart);
 
     return {
         periodType: 'single_month',

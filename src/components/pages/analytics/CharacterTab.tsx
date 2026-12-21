@@ -224,7 +224,9 @@ const StudentRekapTable: React.FC<{
     }, [rows]);
 
     const thClass =
-        'px-4 py-3 text-left text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide cursor-pointer select-none hover:text-brand-600 dark:hover:text-brand-400 whitespace-nowrap';
+        'px-4 py-3 text-left text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wide whitespace-nowrap';
+    const sortBtnClass =
+        'inline-flex items-center gap-1 cursor-pointer select-none hover:text-brand-700 dark:hover:text-brand-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded';
 
     return (
         <Card className="bg-white dark:bg-slate-900 border-0 shadow-lg">
@@ -233,7 +235,7 @@ const StudentRekapTable: React.FC<{
                     <CardTitle className="flex items-center gap-2">
                         <Users className="w-5 h-5 text-brand-500" />
                         Rekap Semua Siswa
-                        <span className="text-xs font-normal text-slate-400 ml-1">
+                        <span className="text-xs font-normal text-slate-500 dark:text-slate-400 ml-1">
                             ({filtered.length} dari {rows.length} siswa)
                         </span>
                     </CardTitle>
@@ -246,16 +248,17 @@ const StudentRekapTable: React.FC<{
                                 return (
                                     <button
                                         key={key}
+                                        type="button"
                                         onClick={() =>
                                             setStatusFilter((f) =>
                                                 f === key ? 'all' : (key as StatusFilter)
                                             )
                                         }
-                                        className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-all ${
+                                        className={`flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1 rounded-full text-xs font-bold border transition-all ${
                                             statusFilter === key
                                                 ? cfg.className +
                                                   ' border-current shadow-sm scale-105'
-                                                : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-600'
+                                                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-600'
                                         }`}
                                     >
                                         <span
@@ -271,19 +274,20 @@ const StudentRekapTable: React.FC<{
 
                 {/* Search */}
                 <div className="mt-3 relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 dark:text-slate-400" />
                     <input
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Cari nama siswa atau kelas..."
-                        className="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
+                        aria-label="Cari nama siswa atau kelas"
+                        className="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
                     />
                 </div>
             </CardHeader>
 
             <CardContent className="p-0">
                 {filtered.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-16 text-slate-400">
+                    <div className="flex flex-col items-center justify-center py-16 text-slate-500 dark:text-slate-400">
                         <Users className="w-12 h-12 mb-3 opacity-30" />
                         <p className="font-medium">Tidak ada siswa ditemukan</p>
                         <p className="text-xs mt-1">Coba ubah filter atau kata kunci pencarian</p>
@@ -295,48 +299,58 @@ const StudentRekapTable: React.FC<{
                             <table className="w-full" aria-label="Tabel Evaluasi Karakter Siswa">
                                 <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800">
                                     <tr>
-                                        <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-8">
+                                        <th className="px-4 py-3 text-left text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wide w-8">
                                             No
                                         </th>
                                         <th
                                             className={thClass}
-                                            onClick={() => handleSort('name')}
+                                            aria-sort={sortField === 'name' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                                         >
-                                            Nama Siswa
-                                            <SortIcon field="name" sortField={sortField} sortDir={sortDir} />
+                                            <button type="button" className={sortBtnClass} onClick={() => handleSort('name')}>
+                                                Nama Siswa
+                                                <SortIcon field="name" sortField={sortField} sortDir={sortDir} />
+                                            </button>
                                         </th>
                                         {selectedClassId === 'all' && (
-                                            <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+                                            <th className="px-4 py-3 text-left text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wide">
                                                 Kelas
                                             </th>
                                         )}
                                         <th
                                             className={thClass}
-                                            onClick={() => handleSort('attendance')}
+                                            aria-sort={sortField === 'attendance' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                                         >
-                                            Kehadiran
-                                            <SortIcon field="attendance" sortField={sortField} sortDir={sortDir} />
+                                            <button type="button" className={sortBtnClass} onClick={() => handleSort('attendance')}>
+                                                Kehadiran
+                                                <SortIcon field="attendance" sortField={sortField} sortDir={sortDir} />
+                                            </button>
                                         </th>
                                         <th
                                             className={thClass}
-                                            onClick={() => handleSort('violations')}
+                                            aria-sort={sortField === 'violations' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                                         >
-                                            Pelanggaran
-                                            <SortIcon field="violations" sortField={sortField} sortDir={sortDir} />
+                                            <button type="button" className={sortBtnClass} onClick={() => handleSort('violations')}>
+                                                Pelanggaran
+                                                <SortIcon field="violations" sortField={sortField} sortDir={sortDir} />
+                                            </button>
                                         </th>
                                         <th
                                             className={thClass}
-                                            onClick={() => handleSort('activity')}
+                                            aria-sort={sortField === 'activity' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                                         >
-                                            Keaktifan
-                                            <SortIcon field="activity" sortField={sortField} sortDir={sortDir} />
+                                            <button type="button" className={sortBtnClass} onClick={() => handleSort('activity')}>
+                                                Keaktifan
+                                                <SortIcon field="activity" sortField={sortField} sortDir={sortDir} />
+                                            </button>
                                         </th>
                                         <th
                                             className={thClass}
-                                            onClick={() => handleSort('status')}
+                                            aria-sort={sortField === 'status' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                                         >
-                                            Status
-                                            <SortIcon field="status" sortField={sortField} sortDir={sortDir} />
+                                            <button type="button" className={sortBtnClass} onClick={() => handleSort('status')}>
+                                                Status
+                                                <SortIcon field="status" sortField={sortField} sortDir={sortDir} />
+                                            </button>
                                         </th>
                                         <th className="px-4 py-3 w-10" />
                                     </tr>
@@ -346,19 +360,19 @@ const StudentRekapTable: React.FC<{
                                         const statusCfg = STATUS_CONFIG[row.status];
                                         const attColor =
                                             row.totalAttendance === 0
-                                                ? 'text-slate-400'
+                                                ? 'text-slate-500 dark:text-slate-400'
                                                 : row.attendanceRate >= 85
-                                                ? 'text-emerald-600 dark:text-emerald-400'
+                                                ? 'text-emerald-700 dark:text-emerald-400'
                                                 : row.attendanceRate >= 75
-                                                ? 'text-amber-600 dark:text-amber-400'
-                                                : 'text-rose-600 dark:text-rose-400';
+                                                ? 'text-amber-700 dark:text-amber-400'
+                                                : 'text-rose-700 dark:text-rose-400';
 
                                         return (
                                             <tr
                                                 key={row.student.id}
                                                 className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors group"
                                             >
-                                                <td className="px-4 py-3 text-sm text-slate-400 font-medium">
+                                                <td className="px-4 py-3 text-sm text-slate-500 dark:text-slate-400 font-medium">
                                                     {idx + 1}
                                                 </td>
                                                 <td className="px-4 py-3">
@@ -378,7 +392,7 @@ const StudentRekapTable: React.FC<{
                                                     </div>
                                                 </td>
                                                 {selectedClassId === 'all' && (
-                                                    <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 font-medium">
+                                                    <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400 font-medium">
                                                         {row.className}
                                                     </td>
                                                 )}
@@ -388,36 +402,36 @@ const StudentRekapTable: React.FC<{
                                                             <span className={`font-bold text-sm ${attColor}`}>
                                                                 {row.attendanceRate.toFixed(0)}%
                                                             </span>
-                                                            <p className="text-xxs text-slate-400 mt-0.5">
+                                                            <p className="text-xxs text-slate-500 dark:text-slate-400 mt-0.5">
                                                                 {row.hadirCount}/{row.totalAttendance} hari
                                                             </p>
                                                         </div>
                                                     ) : (
-                                                        <span className="text-xs text-slate-400 italic">-</span>
+                                                        <span className="text-xs text-slate-500 dark:text-slate-400 italic">-</span>
                                                     )}
                                                 </td>
                                                 <td className="px-4 py-3">
                                                     {row.violationCount > 0 ? (
                                                         <div>
-                                                            <span className="font-bold text-sm text-rose-600 dark:text-rose-400">
+                                                            <span className="font-bold text-sm text-rose-700 dark:text-rose-400">
                                                                 {row.violationCount}x
                                                             </span>
-                                                            <p className="text-xxs text-slate-400 mt-0.5">
+                                                            <p className="text-xxs text-slate-500 dark:text-slate-400 mt-0.5">
                                                                 {row.violationPoints} poin
                                                             </p>
                                                         </div>
                                                     ) : (
-                                                        <span className="text-xs text-emerald-500 font-medium">Bersih ✓</span>
+                                                        <span className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">Bersih ✓</span>
                                                     )}
                                                 </td>
                                                 <td className="px-4 py-3">
                                                     {row.activityPoints > 0 ? (
-                                                        <span className="font-bold text-sm text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                                                        <span className="font-bold text-sm text-amber-700 dark:text-amber-400 flex items-center gap-1">
                                                             <TrendingUp className="w-3.5 h-3.5" />
                                                             {row.activityPoints} pt
                                                         </span>
                                                     ) : (
-                                                        <span className="text-xs text-slate-400 italic">-</span>
+                                                        <span className="text-xs text-slate-500 dark:text-slate-400 italic">-</span>
                                                     )}
                                                 </td>
                                                 <td className="px-4 py-3">

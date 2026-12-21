@@ -4,6 +4,7 @@ import { optimizeImage } from '../../../../utils/image';
 import { generateSimpleAccessCode } from '../../../../../utils/accessCode';
 import { logger } from '../../../../../services/logger';
 import { useToast } from '../../../../../hooks/useToast';
+import { validateFile, ALLOWED_IMAGE_TYPES, SIZE_LIMITS } from '../../../../../utils/fileValidation';
 import { StudentWithClass } from '../../types';
 
 interface UseStudentProfileActionsParams {
@@ -24,11 +25,16 @@ export function useStudentProfileActions({
     const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
     const photoInputRef = useRef<HTMLInputElement>(null);
 
-    const handleCopyAccessCode = () => {
+    const handleCopyAccessCode = async () => {
         if (!studentDetails?.student.access_code) return;
-        navigator.clipboard.writeText(studentDetails.student.access_code);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+        try {
+            await navigator.clipboard.writeText(studentDetails.student.access_code);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch (err) {
+            console.error('Failed to copy access code:', err);
+            toast.error('Gagal menyalin kode akses ke clipboard.');
+        }
     };
 
     const handleGenerateAccessCode = async () => {
@@ -38,29 +44,45 @@ export function useStudentProfileActions({
     };
 
     const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (!e.target.files || e.target.files.length === 0 || !studentId) return;
+        const inputEl = e.target;
+        if (!inputEl.files || inputEl.files.length === 0 || !studentId) return;
         setIsUploadingPhoto(true);
-        const file = e.target.files[0];
+        const file = inputEl.files[0];
+        const oldAvatarUrl = studentDetails?.student?.avatar_url;
         try {
+            const validation = await validateFile(file, {
+                allowedTypes: ALLOWED_IMAGE_TYPES,
+                maxSize: SIZE_LIMITS.avatar,
+                checkSignature: true,
+            });
+            if (!validation.valid) {
+                throw new Error(validation.errors[0] || 'File foto tidak valid. Gunakan JPG/PNG/WebP maksimal 2MB.');
+            }
+
             const optimizedBlob = await optimizeImage(file, { maxWidth: 300, quality: 0.8 });
             const fileToUpload = new File([optimizedBlob], file.name || 'avatar.jpg', { type: 'image/jpeg' });
             const result = await r2StorageService.uploadFile(fileToUpload, 'student_avatars');
 
-            // Delete old avatar if it exists
-            const oldAvatarUrl = studentDetails?.student?.avatar_url;
-            if (oldAvatarUrl) {
+            // Persist new URL in DB BEFORE deleting old file so a failed DB update never leaves a broken avatar
+            if (typeof studentMutation.mutateAsync === 'function') {
+                await studentMutation.mutateAsync({ avatar_url: result.publicUrl });
+            } else {
+                studentMutation.mutate({ avatar_url: result.publicUrl });
+            }
+
+            // Delete old avatar only after DB persistence succeeds
+            if (oldAvatarUrl && oldAvatarUrl !== result.publicUrl) {
                 try {
                     await r2StorageService.deleteFile({ publicUrl: oldAvatarUrl });
                 } catch (delErr) {
                     console.error('Failed to delete old student avatar:', delErr);
                 }
             }
-
-            studentMutation.mutate({ avatar_url: result.publicUrl });
         } catch (error: unknown) {
             toast.error(`Gagal unggah foto: ${error instanceof Error ? error.message : String(error)}`);
         } finally {
             setIsUploadingPhoto(false);
+            inputEl.value = '';
         }
     };
 

@@ -51,7 +51,7 @@ const ConfirmActionModal: React.FC<{
   onConfirm,
   title,
   message,
-  confirmText = 'Confirm',
+  confirmText = 'Ya, Hapus',
   confirmVariant = 'destructive',
   isLoading = false,
 }) => (

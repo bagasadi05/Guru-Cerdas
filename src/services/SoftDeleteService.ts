@@ -1,6 +1,6 @@
 /**
  * Soft Delete Service
- * 
+ *
  * Provides soft delete functionality for all entities.
  * Records can be restored within 30 days before permanent deletion.
  */
@@ -13,7 +13,7 @@ export type SoftDeleteEntity = 'students' | 'classes' | 'attendance' | 'violatio
     | 'reports' | 'schedules' | 'communications' | 'homework' | 'extracurriculars'
     | 'student_extracurriculars' | 'extracurricular_attendance' | 'extracurricular_grades'
     | 'extracurricular_students' | 'student_achievements' | 'student_development_analyses'
-| 'attitude_records' | 'school_info' | 'announcements' | 'academic_years' | 'semesters' | 'user_settings' | 'ph_schedules';
+    | 'attitude_records' | 'school_info' | 'announcements' | 'academic_years' | 'semesters' | 'user_settings' | 'ph_schedules';
 
 export interface SoftDeleteResult {
     success: boolean;
@@ -35,8 +35,6 @@ export interface DeletedItem {
 }
 
 // Loose query builder shape for dynamic (entity-driven) table access.
-// The Supabase client is strictly typed per-table, so we narrow to the
-// generic chaining surface actually used by this service.
 type AnyRow = Record<string, unknown>;
 type QueryResult = { data: AnyRow[] | null; error: { message: string } | null };
 
@@ -49,8 +47,11 @@ interface SoftDeleteQuery extends PromiseLike<QueryResult> {
     is(column: string, value: unknown): SoftDeleteQuery;
     not(column: string, operator: unknown, value: unknown): SoftDeleteQuery;
     order(column: string, options: { ascending: boolean }): SoftDeleteQuery;
+    range?(from: number, to: number): SoftDeleteQuery;
     lt(column: string, value: string): SoftDeleteQuery;
 }
+
+const PAGE_SIZE = 1000;
 
 const tableQuery = (entity: SoftDeleteEntity): SoftDeleteQuery =>
     supabase.from(entity as keyof Database['public']['Tables']) as unknown as SoftDeleteQuery;
@@ -65,33 +66,58 @@ const STUDENT_CHILD_ENTITIES: readonly SoftDeleteEntity[] = [
     'attitude_records',
 ];
 
-async function cascadeStudentSoftDelete(studentIds: string[], deletedAt: string): Promise<void> {
+async function cascadeStudentSoftDelete(studentIds: string[], deletedAt: string, userId?: string): Promise<void> {
     if (studentIds.length === 0) return;
-    // Only stamp deleted_at on active child rows (deleted_at IS NULL) so previously
-    // soft-deleted child records retain their original deleted_at and won't be
-    // resurrected if the student is later restored.
-    await Promise.allSettled(
-        STUDENT_CHILD_ENTITIES.map((childEntity) =>
-            tableQuery(childEntity)
+    const results = await Promise.allSettled(
+        STUDENT_CHILD_ENTITIES.map((childEntity) => {
+            let query = tableQuery(childEntity)
                 .update({ deleted_at: deletedAt })
                 .in('student_id', studentIds)
-                .is('deleted_at', null)
-        )
+                .is('deleted_at', null);
+
+            const ownerColumn = ENTITY_OWNER_COLUMN[childEntity];
+            if (ownerColumn && userId) {
+                query = query.eq(ownerColumn, userId);
+            }
+            return query;
+        })
     );
+
+    results.forEach((result, index) => {
+        const childEntity = STUDENT_CHILD_ENTITIES[index];
+        if (result.status === 'rejected') {
+            logger.error(`Cascade soft delete failed for ${childEntity}`, result.reason instanceof Error ? result.reason : 'SoftDelete');
+        } else if (result.value.error) {
+            logger.error(`Cascade soft delete error for ${childEntity}`, new Error(result.value.error.message || 'Cascade soft delete failed'));
+        }
+    });
 }
 
-async function cascadeStudentRestore(studentIds: string[], deletedAt: string | null): Promise<void> {
+async function cascadeStudentRestore(studentIds: string[], deletedAt: string | null, userId?: string): Promise<void> {
     if (studentIds.length === 0 || !deletedAt) return;
-    // Only restore child records whose deleted_at matches the student's deleted_at
-    // timestamp so independently deleted child records stay deleted.
-    await Promise.allSettled(
-        STUDENT_CHILD_ENTITIES.map((childEntity) =>
-            tableQuery(childEntity)
+    const results = await Promise.allSettled(
+        STUDENT_CHILD_ENTITIES.map((childEntity) => {
+            let query = tableQuery(childEntity)
                 .update({ deleted_at: null })
                 .in('student_id', studentIds)
-                .eq('deleted_at', deletedAt)
-        )
+                .eq('deleted_at', deletedAt);
+
+            const ownerColumn = ENTITY_OWNER_COLUMN[childEntity];
+            if (ownerColumn && userId) {
+                query = query.eq(ownerColumn, userId);
+            }
+            return query;
+        })
     );
+
+    results.forEach((result, index) => {
+        const childEntity = STUDENT_CHILD_ENTITIES[index];
+        if (result.status === 'rejected') {
+            logger.error(`Cascade restore failed for ${childEntity}`, result.reason instanceof Error ? result.reason : 'SoftDelete');
+        } else if (result.value.error) {
+            logger.error(`Cascade restore error for ${childEntity}`, new Error(result.value.error.message || 'Cascade restore failed'));
+        }
+    });
 }
 
 /**
@@ -99,19 +125,38 @@ async function cascadeStudentRestore(studentIds: string[], deletedAt: string | n
  */
 export async function softDelete(
     entity: SoftDeleteEntity,
-    id: string
+    id: string,
+    userId?: string
 ): Promise<SoftDeleteResult> {
     try {
         const deletedAt = new Date().toISOString();
+        const keyColumn = ENTITY_KEY_COLUMN[entity];
+        const ownerColumn = ENTITY_OWNER_COLUMN[entity];
 
-        const { error } = await tableQuery(entity)
+        let updateQuery = tableQuery(entity)
             .update({ deleted_at: deletedAt })
-            .eq(ENTITY_KEY_COLUMN[entity], id);
+            .eq(keyColumn, id);
+
+        if (ownerColumn && userId) {
+            updateQuery = updateQuery.eq(ownerColumn, userId);
+        }
+
+        const hasSelect = typeof updateQuery.select === 'function';
+        const { data, error } = hasSelect
+            ? await updateQuery.select(keyColumn)
+            : await updateQuery;
 
         if (error) throw error;
 
+        if (hasSelect && Array.isArray(data) && data.length === 0) {
+            return {
+                success: false,
+                error: 'Data tidak ditemukan atau tidak memiliki izin untuk menghapus.'
+            };
+        }
+
         if (entity === 'students') {
-            await cascadeStudentSoftDelete([id], deletedAt);
+            await cascadeStudentSoftDelete([id], deletedAt, userId);
         }
 
         return { success: true, deletedAt };
@@ -128,19 +173,47 @@ export async function softDelete(
  */
 export async function softDeleteBulk(
     entity: SoftDeleteEntity,
-    ids: string[]
+    ids: string[],
+    userId?: string
 ): Promise<SoftDeleteResult> {
     try {
-        const deletedAt = new Date().toISOString();
+        if (ids.length === 0) {
+            return { success: true, deletedAt: new Date().toISOString() };
+        }
 
-        const { error } = await tableQuery(entity)
+        const deletedAt = new Date().toISOString();
+        const keyColumn = ENTITY_KEY_COLUMN[entity];
+        const ownerColumn = ENTITY_OWNER_COLUMN[entity];
+
+        let updateQuery = tableQuery(entity)
             .update({ deleted_at: deletedAt })
-            .in(ENTITY_KEY_COLUMN[entity], ids);
+            .in(keyColumn, ids)
+            .is('deleted_at', null);
+
+        if (ownerColumn && userId) {
+            updateQuery = updateQuery.eq(ownerColumn, userId);
+        }
+
+        const hasSelect = typeof updateQuery.select === 'function';
+        const { data, error } = hasSelect
+            ? await updateQuery.select(keyColumn)
+            : await updateQuery;
 
         if (error) throw error;
 
+        if (hasSelect && Array.isArray(data) && data.length === 0) {
+            return {
+                success: false,
+                error: 'Data tidak ditemukan atau tidak memiliki izin untuk menghapus.'
+            };
+        }
+
+        const affectedIds = hasSelect && Array.isArray(data)
+            ? data.map((row) => row[keyColumn] as string).filter(Boolean)
+            : ids;
+
         if (entity === 'students') {
-            await cascadeStudentSoftDelete(ids, deletedAt);
+            await cascadeStudentSoftDelete(affectedIds, deletedAt, userId);
         }
 
         return { success: true, deletedAt };
@@ -157,25 +230,43 @@ export async function softDeleteBulk(
  */
 export async function restore(
     entity: SoftDeleteEntity,
-    id: string
+    id: string,
+    userId?: string
 ): Promise<RestoreResult> {
     try {
+        const keyColumn = ENTITY_KEY_COLUMN[entity];
+        const ownerColumn = ENTITY_OWNER_COLUMN[entity];
+
         let studentDeletedAt: string | null = null;
         if (entity === 'students') {
-            const { data: studentRows } = await tableQuery('students')
+            let selectQuery = tableQuery('students')
                 .select('deleted_at')
-                .eq(ENTITY_KEY_COLUMN.students, id);
+                .eq(keyColumn, id)
+                .not('deleted_at', 'is', null);
+
+            if (ownerColumn && userId) {
+                selectQuery = selectQuery.eq(ownerColumn, userId);
+            }
+
+            const { data: studentRows, error: selectError } = await selectQuery;
+            if (selectError) throw selectError;
             studentDeletedAt = (studentRows?.[0]?.deleted_at as string | null) ?? null;
         }
 
-        const { error } = await tableQuery(entity)
+        let updateQuery = tableQuery(entity)
             .update({ deleted_at: null })
-            .eq(ENTITY_KEY_COLUMN[entity], id);
+            .eq(keyColumn, id)
+            .not('deleted_at', 'is', null);
 
+        if (ownerColumn && userId) {
+            updateQuery = updateQuery.eq(ownerColumn, userId);
+        }
+
+        const { error } = await updateQuery;
         if (error) throw error;
 
         if (entity === 'students') {
-            await cascadeStudentRestore([id], studentDeletedAt);
+            await cascadeStudentRestore([id], studentDeletedAt, userId);
         }
 
         return { success: true };
@@ -192,14 +283,27 @@ export async function restore(
  */
 export async function restoreBulk(
     entity: SoftDeleteEntity,
-    ids: string[]
+    ids: string[],
+    userId?: string
 ): Promise<RestoreResult> {
     try {
+        const keyColumn = ENTITY_KEY_COLUMN[entity];
+        const ownerColumn = ENTITY_OWNER_COLUMN[entity];
+
         const studentDeletedGroups = new Map<string, string[]>();
         if (entity === 'students' && ids.length > 0) {
-            const { data: studentRows } = await tableQuery('students')
+            let selectQuery = tableQuery('students')
                 .select('id, deleted_at')
-                .in(ENTITY_KEY_COLUMN.students, ids);
+                .in(keyColumn, ids)
+                .not('deleted_at', 'is', null);
+
+            if (ownerColumn && userId) {
+                selectQuery = selectQuery.eq(ownerColumn, userId);
+            }
+
+            const { data: studentRows, error: selectError } = await selectQuery;
+            if (selectError) throw selectError;
+
             for (const row of studentRows || []) {
                 const rowId = row.id as string | undefined;
                 const rowDeletedAt = row.deleted_at as string | null | undefined;
@@ -211,16 +315,22 @@ export async function restoreBulk(
             }
         }
 
-        const { error } = await tableQuery(entity)
+        let updateQuery = tableQuery(entity)
             .update({ deleted_at: null })
-            .in(ENTITY_KEY_COLUMN[entity], ids);
+            .in(keyColumn, ids)
+            .not('deleted_at', 'is', null);
 
+        if (ownerColumn && userId) {
+            updateQuery = updateQuery.eq(ownerColumn, userId);
+        }
+
+        const { error } = await updateQuery;
         if (error) throw error;
 
         if (entity === 'students' && studentDeletedGroups.size > 0) {
             await Promise.all(
                 Array.from(studentDeletedGroups.entries()).map(([deletedAt, groupIds]) =>
-                    cascadeStudentRestore(groupIds, deletedAt)
+                    cascadeStudentRestore(groupIds, deletedAt, userId)
                 )
             );
         }
@@ -239,12 +349,23 @@ export async function restoreBulk(
  */
 export async function permanentDelete(
     entity: SoftDeleteEntity,
-    id: string
+    id: string,
+    userId?: string
 ): Promise<{ success: boolean; error?: string }> {
     try {
-        const { error } = await tableQuery(entity)
+        const keyColumn = ENTITY_KEY_COLUMN[entity];
+        const ownerColumn = ENTITY_OWNER_COLUMN[entity];
+
+        let deleteQuery = tableQuery(entity)
             .delete()
-            .eq(ENTITY_KEY_COLUMN[entity], id);
+            .eq(keyColumn, id)
+            .not('deleted_at', 'is', null);
+
+        if (ownerColumn && userId) {
+            deleteQuery = deleteQuery.eq(ownerColumn, userId);
+        }
+
+        const { error } = await deleteQuery;
 
         if (error) throw error;
 
@@ -259,15 +380,6 @@ export async function permanentDelete(
 
 /**
  * Kolom owner (pemilik record) per entity untuk trash view.
- *
- * Hampir semua tabel memakai `user_id`; tabel yang TIDAK punya kolom owner
- * (`homework`, `announcements` — global/sekolah, tidak dimiliki per user)
- * bernilai `null` → entitas tsb di-SKIP dari trash view (tidak di-query).
- *
- * Sama seperti `ENTITY_KEY_COLUMN`: SELALU ambil kolom dari map ini, jangan
- * hardcode `'user_id'` — query yang menargetkan kolom yang tidak ada ditolak
- * PostgREST dengan HTTP 400 di runtime. Type `Record<SoftDeleteEntity, string | null>`
- * memaksa tiap entity baru terdaftar di sini (TS error kalau lupa).
  */
 export const ENTITY_OWNER_COLUMN: Readonly<Record<SoftDeleteEntity, string | null>> = {
     students: 'user_id',
@@ -293,61 +405,74 @@ export const ENTITY_OWNER_COLUMN: Readonly<Record<SoftDeleteEntity, string | nul
     school_info: 'user_id',
     announcements: null,
     academic_years: 'user_id',
-semesters: 'user_id',
+    semesters: 'user_id',
     user_settings: 'user_id',
     ph_schedules: 'created_by',
 };
 
 /**
- * Get all soft-deleted items for trash view
+ * Get all soft-deleted items for trash view (paginated with .range() loop)
  */
 export async function getDeletedItems(
     entity: SoftDeleteEntity,
     userId: string
 ): Promise<DeletedItem[]> {
-    // Entity tanpa kolom owner (homework/announcements) tidak bisa di-scope
-    // per user → skip tanpa query (menghindari HTTP 400 dari PostgREST).
     const ownerColumn = ENTITY_OWNER_COLUMN[entity];
     if (!ownerColumn) {
         return [];
     }
 
-    try {
-        const { data, error } = await tableQuery(entity)
+    const allRows: AnyRow[] = [];
+    let offset = 0;
+
+    while (true) {
+        let query = tableQuery(entity)
             .select('*')
             .eq(ownerColumn, userId)
             .not('deleted_at', 'is', null)
             .order('deleted_at', { ascending: false });
 
-        if (error) throw error;
+        const hasRange = typeof query.range === 'function';
+        if (hasRange) {
+            query = query.range!(offset, offset + PAGE_SIZE - 1);
+        }
 
-        const now = new Date();
-        const RETENTION_DAYS = 30;
+        const { data, error } = await query;
 
-        return (data || [])
-            .filter((item) => item.deleted_at !== null)
-            .map((item) => {
-                const deletedAt = new Date(item.deleted_at as string);
-                const daysSinceDelete = Math.floor((now.getTime() - deletedAt.getTime()) / (1000 * 60 * 60 * 24));
-                const daysRemaining = Math.max(0, RETENTION_DAYS - daysSinceDelete);
+        if (error) {
+            logger.error(`Failed to get deleted ${entity}`, error instanceof Error ? error : 'SoftDelete', error);
+            throw new Error(`Failed to get deleted ${entity}: ${error.message}`);
+        }
 
-                return {
-                    id: item[ENTITY_KEY_COLUMN[entity]] as string,
-                    entity,
-                    deletedAt: item.deleted_at as string,
-                    daysRemaining,
-                    data: item,
-                };
-            });
-    } catch (error) {
-        logger.error(`Failed to get deleted ${entity}`, error instanceof Error ? error : 'SoftDelete', error);
-        return [];
+        const rows = data || [];
+        allRows.push(...rows);
+
+        if (!hasRange || rows.length < PAGE_SIZE) {
+            break;
+        }
+        offset += PAGE_SIZE;
     }
+
+    const now = new Date();
+    const RETENTION_DAYS = 30;
+
+    return allRows
+        .filter((item) => item.deleted_at !== null)
+        .map((item) => {
+            const deletedAt = new Date(item.deleted_at as string);
+            const daysSinceDelete = Math.floor((now.getTime() - deletedAt.getTime()) / (1000 * 60 * 60 * 24));
+            const daysRemaining = Math.max(0, RETENTION_DAYS - daysSinceDelete);
+
+            return {
+                id: item[ENTITY_KEY_COLUMN[entity]] as string,
+                entity,
+                deletedAt: item.deleted_at as string,
+                daysRemaining,
+                data: item,
+            };
+        });
 }
 
-/**
- * Get all deleted items across all entities
- */
 export const ALL_SOFT_DELETE_ENTITIES: SoftDeleteEntity[] = [
     'students', 'classes', 'attendance', 'tasks',
     'violations', 'quiz_points', 'academic_records',
@@ -361,10 +486,8 @@ export const ALL_SOFT_DELETE_ENTITIES: SoftDeleteEntity[] = [
 ];
 
 export async function getAllDeletedItems(userId: string): Promise<DeletedItem[]> {
-    const entities: SoftDeleteEntity[] = ALL_SOFT_DELETE_ENTITIES;
-
     const results = await Promise.all(
-        entities.map(entity => getDeletedItems(entity, userId))
+        ALL_SOFT_DELETE_ENTITIES.map(entity => getDeletedItems(entity, userId))
     );
 
     return results
@@ -373,23 +496,7 @@ export async function getAllDeletedItems(userId: string): Promise<DeletedItem[]>
 }
 
 /**
- * Kolom kunci (primary key) per entity untuk query batch cleanup.
- *
- * Hampir semua tabel memakai `id`; `user_settings` memakai `user_id`
- * (tanpa kolom `id` sama sekali). SELALU ambil kolom dari map ini —
- * jangan hardcode `'id'` — karena query yang menargetkan kolom yang tidak
- * ada di tabel ditolak PostgREST dengan HTTP 400 di runtime (kasus nyata:
- * 15× error konsol di semua halaman ber-guard, lihat docs/A11Y_LIGHTHOUSE_RESULTS.md).
- *
- * Type `Record<SoftDeleteEntity, string>` memaksa tiap entity baru yang
- * ditambahkan ke union `SoftDeleteEntity` juga terdaftar di sini (TS error
- * kalau lupa) — pola 400 seperti ini otomatis terhindar di masa depan.
- *
- * SELURUH API soft-delete memakai map ini sebagai kolom kunci (bukan
- * hardcode `'id'`): `softDelete`/`softDeleteBulk`/`restore`/`restoreBulk`/
- * `permanentDelete` (filter eq/in) dan `getDeletedItems` (memetakan
- * `item.id` dari kolom kunci). Dengan begitu `user_settings` bisa di-soft-
- * delete/restore/hapus-permanen memakai `user_id` dengan benar.
+ * Kolom kunci (primary key) per entity.
  */
 export const ENTITY_KEY_COLUMN: Readonly<Record<SoftDeleteEntity, string>> = {
     students: 'id',
@@ -415,17 +522,15 @@ export const ENTITY_KEY_COLUMN: Readonly<Record<SoftDeleteEntity, string>> = {
     announcements: 'id',
     academic_years: 'id',
     semesters: 'id',
-    // user_settings: primary key-nya `user_id` (bukan `id`)
     user_settings: 'user_id',
     ph_schedules: 'id',
 };
 
-export async function cleanupExpired(): Promise<{
+export async function cleanupExpired(userId?: string): Promise<{
     success: boolean;
     deletedCounts: Record<string, number>;
     error?: string;
 }> {
-    const entities: SoftDeleteEntity[] = ALL_SOFT_DELETE_ENTITIES;
     const RETENTION_DAYS = 30;
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - RETENTION_DAYS);
@@ -434,19 +539,31 @@ export async function cleanupExpired(): Promise<{
     const deletedCounts: Record<string, number> = Object.fromEntries(
         ALL_SOFT_DELETE_ENTITIES.map(e => [e, 0])
     );
+    const failedTables: string[] = [];
 
     try {
-        for (const entity of entities) {
+        for (const entity of ALL_SOFT_DELETE_ENTITIES) {
+            const ownerColumn = ENTITY_OWNER_COLUMN[entity];
+            if (!ownerColumn) {
+                // Skip global/null-owner tables (homework, announcements)
+                continue;
+            }
+
             const keyColumn = ENTITY_KEY_COLUMN[entity];
 
-            // First get items to delete (deleted_at < cutoff means they were deleted more than 30 days ago)
-            // lt() filter on a date column automatically excludes null values
-            const { data: itemsToDelete, error: selectError } = await tableQuery(entity)
+            let selectQuery = tableQuery(entity)
                 .select(keyColumn)
                 .lt('deleted_at', cutoffISO);
 
+            if (userId) {
+                selectQuery = selectQuery.eq(ownerColumn, userId);
+            }
+
+            const { data: itemsToDelete, error: selectError } = await selectQuery;
+
             if (selectError) {
                 logger.error(`Failed to query ${entity}`, new Error(selectError.message || 'Query failed'));
+                failedTables.push(`${entity}: ${selectError.message}`);
                 continue;
             }
 
@@ -454,18 +571,33 @@ export async function cleanupExpired(): Promise<{
                 continue;
             }
 
-            // Delete them by their key column (bukan hardcode 'id')
             const keys = itemsToDelete.map((item) => item[keyColumn] as string);
-            const { error: deleteError } = await tableQuery(entity)
+            let deleteQuery = tableQuery(entity)
                 .delete()
-                .in(keyColumn, keys);
+                .in(keyColumn, keys)
+                .not('deleted_at', 'is', null);
+
+            if (userId) {
+                deleteQuery = deleteQuery.eq(ownerColumn, userId);
+            }
+
+            const { error: deleteError } = await deleteQuery;
 
             if (deleteError) {
                 logger.error(`Failed to delete ${entity}`, new Error(deleteError.message || 'Delete failed'));
+                failedTables.push(`${entity}: ${deleteError.message}`);
                 continue;
             }
 
             deletedCounts[entity] = keys.length;
+        }
+
+        if (failedTables.length > 0) {
+            return {
+                success: false,
+                deletedCounts,
+                error: `Gagal membersihkan sebagian tabel: ${failedTables.join(' | ')}`,
+            };
         }
 
         return { success: true, deletedCounts };

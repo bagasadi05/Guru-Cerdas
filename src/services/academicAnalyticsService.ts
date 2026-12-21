@@ -179,7 +179,10 @@ const SUBJECT_COLORS = [
 ];
 
 const collapseSpaces = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim();
-const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+const mean = (values: number[]) => {
+    const valid = values.filter((v) => Number.isFinite(v));
+    return valid.length > 0 ? valid.reduce((a, b) => a + b, 0) / valid.length : 0;
+};
 const assessmentLabel = (record: AnalyticsAcademicRecord) => record.assessment_name || UNNAMED_ASSESSMENT;
 
 const localDateKey = (d: Date) =>
@@ -224,6 +227,7 @@ export function normalizeAcademicRecords<T extends AnalyticsAcademicRecord>(reco
 function groupScoresByStudentSubject(records: AnalyticsAcademicRecord[]) {
     const byStudent = new Map<string, Map<string, number[]>>();
     for (const r of records) {
+        if (!Number.isFinite(r.score)) continue;
         let bySubject = byStudent.get(r.student_id);
         if (!bySubject) {
             bySubject = new Map();
@@ -294,8 +298,10 @@ function kktpStatusFor(average: number, kktp: number): SubjectStats['kktpStatus'
 function orderedAssessments(records: AnalyticsAcademicRecord[]) {
     const byName = new Map<string, { scores: number[]; earliest: number }>();
     for (const r of records) {
-        const name = assessmentLabel(r);
+        if (!Number.isFinite(r.score)) continue;
         const time = new Date(r.created_at).getTime();
+        if (Number.isNaN(time)) continue;
+        const name = assessmentLabel(r);
         const entry = byName.get(name) ?? { scores: [], earliest: time };
         entry.scores.push(r.score);
         if (time < entry.earliest) entry.earliest = time;
@@ -312,6 +318,7 @@ export function calculateSubjectStats(
 ): SubjectStats[] {
     const bySubject = new Map<string, AnalyticsAcademicRecord[]>();
     for (const r of academicRecords) {
+        if (!Number.isFinite(r.score)) continue;
         const list = bySubject.get(r.subject) ?? [];
         list.push(r);
         bySubject.set(r.subject, list);
@@ -326,7 +333,7 @@ export function calculateSubjectStats(
         }
         const studentAverages = Array.from(scoresByStudent.values(), mean);
         const average = Math.round(mean(studentAverages));
-        const scores = records.map((r) => r.score);
+        const scores = records.map((r) => r.score).filter((s) => Number.isFinite(s));
 
         const assessments = orderedAssessments(records);
         let trend: SubjectStats['trend'] = 'stable';
@@ -650,7 +657,9 @@ export function calculateAcademicTrends(
 
         const buckets = new Map<string, number[]>();
         for (const r of records) {
+            if (!Number.isFinite(r.score)) continue;
             const d = new Date(r.created_at);
+            if (Number.isNaN(d.getTime())) continue;
             const key = mode === 'monthly'
                 ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
                 : localDateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay()));

@@ -51,27 +51,67 @@ export async function fetchAllowedClasses(userId: string, isLeadership: boolean)
             .order('id')
             .range(from, to));
     } else {
-        const { data: assignments, error: assignmentsError } = await supabase
+        const assignments = await fetchAllPages<{ class_id: string | null }>((from, to) => supabase
             .from('teacher_class_assignments')
             .select('class_id')
             .eq('teacher_user_id', userId)
-            .is('deleted_at', null);
-        if (assignmentsError) throw assignmentsError;
+            .is('deleted_at', null)
+            .order('class_id')
+            .range(from, to));
 
-        const assignedClassIds = Array.from(new Set((assignments ?? []).map((a) => a.class_id).filter(Boolean))) as string[];
+        const assignedClassIds = Array.from(new Set(assignments.map((a) => a.class_id).filter(Boolean))) as string[];
 
-        let query = supabase.from('classes').select('id, name').is('deleted_at', null).eq('is_archived', false);
-        query = assignedClassIds.length > 0
-            ? query.or(`user_id.eq.${userId},id.in.(${assignedClassIds.map((id) => `"${id}"`).join(',')})`)
-            : query.eq('user_id', userId);
+        const ownClasses = await fetchAllPages<AnalyticsClass>((from, to) => supabase
+            .from('classes')
+            .select('id, name')
+            .eq('user_id', userId)
+            .is('deleted_at', null)
+            .eq('is_archived', false)
+            .order('name')
+            .order('id')
+            .range(from, to));
 
-        const { data, error } = await query;
-        if (error) throw error;
-        rawClasses = (data ?? []) as AnalyticsClass[];
+        const classMap = new Map<string, AnalyticsClass>();
+        for (const cls of ownClasses) {
+            classMap.set(cls.id, cls);
+        }
+
+        if (assignedClassIds.length > 0) {
+            for (const ids of batches(assignedClassIds)) {
+                const assignedClasses = await fetchAllPages<AnalyticsClass>((from, to) => supabase
+                    .from('classes')
+                    .select('id, name')
+                    .in('id', ids)
+                    .is('deleted_at', null)
+                    .eq('is_archived', false)
+                    .order('name')
+                    .order('id')
+                    .range(from, to));
+                for (const cls of assignedClasses) {
+                    classMap.set(cls.id, cls);
+                }
+            }
+        }
+
+        rawClasses = Array.from(classMap.values());
     }
 
     return [...rawClasses].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 }
+
+type AttendanceWithId = AnalyticsAttendance & { id?: string | null };
+
+const dedupeAttendanceRows = (rows: AttendanceWithId[]): AnalyticsAttendance[] => {
+    const seen = new Set<string>();
+    const result: AnalyticsAttendance[] = [];
+    for (const row of rows) {
+        const key = row.id ? String(row.id) : `${row.student_id}::${row.date}::${row.status}::${row.notes ?? ''}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push(row);
+    }
+    return result;
+};
 
 /**
  * Grades always cover the whole active semester: the month filter only narrows
@@ -92,15 +132,21 @@ export async function fetchAnalyticsData({ userId, classIds, dateRange, semester
 
     if (students.length === 0) return EMPTY_ANALYTICS_DATA;
 
-    const attendance: AnalyticsAttendance[] = [];
+    const attendanceRaw: AttendanceWithId[] = [];
     const academicRecords: AnalyticsAcademicRecord[] = [];
     const violations: AnalyticsViolation[] = [];
     const quizPoints: AnalyticsQuizPoint[] = [];
 
     for (const ids of batches(students.map((s) => s.id))) {
-        const [att, aca, vio, qpz] = await Promise.all([
-            fetchAllPages<AnalyticsAttendance>((from, to) => {
-                let q = supabase.from('attendance').select('student_id, date, status, notes').in('student_id', ids).is('deleted_at', null);
+        const [att, attArchive, aca, vio, qpz] = await Promise.all([
+            fetchAllPages<AttendanceWithId>((from, to) => {
+                let q = supabase.from('attendance').select('id, student_id, date, status, notes').in('student_id', ids).is('deleted_at', null);
+                if (bounds) q = q.gte('date', bounds.start).lte('date', bounds.end);
+                if (semesterId) q = q.eq('semester_id', semesterId);
+                return q.order('id').range(from, to);
+            }),
+            fetchAllPages<AttendanceWithId>((from, to) => {
+                let q = supabase.from('attendance_archive').select('id, student_id, date, status, notes').in('student_id', ids).is('deleted_at', null);
                 if (bounds) q = q.gte('date', bounds.start).lte('date', bounds.end);
                 if (semesterId) q = q.eq('semester_id', semesterId);
                 return q.order('id').range(from, to);
@@ -125,11 +171,13 @@ export async function fetchAnalyticsData({ userId, classIds, dateRange, semester
                 return q.order('id').range(from, to);
             }),
         ]);
-        attendance.push(...att);
+        attendanceRaw.push(...att, ...attArchive);
         academicRecords.push(...aca);
         violations.push(...vio);
         quizPoints.push(...qpz);
     }
+
+    const attendance = dedupeAttendanceRows(attendanceRaw);
 
     const [tasks, phSchedules] = await Promise.all([
         fetchAllPages<AnalyticsTask>((from, to) => supabase

@@ -265,7 +265,15 @@ export const BintangRapotanGuideModal: React.FC<BintangRapotanGuideModalProps> =
     win.document.write(html);
     win.document.close();
     win.focus();
-    window.setTimeout(() => win.print(), 250);
+    window.setTimeout(() => {
+      try {
+        if (!win.closed) {
+          win.print();
+        }
+      } catch {
+        toast.error('Gagal membuka dialog cetak. Periksa izin pop-up browser Anda.');
+      }
+    }, 250);
   };
 
   const priorityDot = (p: RapotanStudentCard['priority']) => {

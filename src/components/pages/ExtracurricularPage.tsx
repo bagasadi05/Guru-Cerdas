@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { Trophy, Plus, UserCog, Sparkles } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { useSemester } from '../../contexts/SemesterContext';
 import { useToast } from '../../hooks/useToast';
 
 // Types & Utils
@@ -13,6 +14,7 @@ import {
     formatLocalDate,
     getGradeFromScore,
     gradeDraftFromSaved,
+    isGradeDraftDirty,
     DEFAULT_GRADE_DESCRIPTIONS,
     GradeDraft,
 } from './extracurricular/extracurricularUtils';
@@ -57,6 +59,7 @@ const ExtracurricularPage: React.FC = () => {
         userRole === 'waka_kurikulum';
     const canAdd = !isLeadership;
     const toast = useToast();
+    const { isLocked } = useSemester();
 
     // ==================== STATE ====================
     // Navigation / Router State
@@ -130,10 +133,13 @@ const ExtracurricularPage: React.FC = () => {
         selectedDate,
     });
 
+    const isSemesterLocked = activeSemester ? isLocked(activeSemester.id) : false;
+
     const mutations = useExtracurricularMutations({
         selectedExtracurricular: selectedExtracurricularId,
         selectedDate,
         editingExtracurricular,
+        isSemesterLocked,
         onModalClose: () => {
             setIsModalOpen(false);
             setEditingExtracurricular(null);
@@ -145,17 +151,42 @@ const ExtracurricularPage: React.FC = () => {
         },
     });
 
-    const handleSelectExtracurricular = useCallback((id: string) => {
-        setSelectedExtracurricularId(id);
-        setLocalAttendance({});
-        setGradeDrafts({});
-    }, []);
+    const confirmDiscardUnsavedChanges = useCallback(() => {
+        const dirtyAttendanceCount = Object.keys(localAttendance).length;
+        const hasDirtyGrades = Object.entries(gradeDrafts).some(([key, draft]) =>
+            isGradeDraftDirty(draft, gradesMap[key])
+        );
+        if (dirtyAttendanceCount === 0 && !hasDirtyGrades) return true;
+
+        const parts: string[] = [];
+        if (dirtyAttendanceCount > 0) {
+            parts.push(`${dirtyAttendanceCount} perubahan presensi`);
+        }
+        if (hasDirtyGrades) {
+            parts.push('perubahan nilai');
+        }
+        return window.confirm(
+            `Terdapat ${parts.join(' dan ')} yang belum disimpan. Buang perubahan dan lanjutkan?`
+        );
+    }, [localAttendance, gradeDrafts, gradesMap]);
+
+    const handleSelectExtracurricular = useCallback(
+        (id: string) => {
+            if (id === selectedExtracurricularId) return;
+            if (!confirmDiscardUnsavedChanges()) return;
+            setSelectedExtracurricularId(id);
+            setLocalAttendance({});
+            setGradeDrafts({});
+        },
+        [selectedExtracurricularId, confirmDiscardUnsavedChanges]
+    );
 
     const handleBackFromDetail = useCallback(() => {
+        if (!confirmDiscardUnsavedChanges()) return;
         setSelectedExtracurricularId('');
         setLocalAttendance({});
         setGradeDrafts({});
-    }, []);
+    }, [confirmDiscardUnsavedChanges]);
 
     // ==================== DERIVED COUNTS FOR DETAIL HEADER ====================
     const attendanceFilledCount = useMemo(() => {
@@ -216,23 +247,70 @@ const ExtracurricularPage: React.FC = () => {
     }, []);
 
     // ==================== ATTENDANCE HANDLERS ====================
+    const handleToggleAutoSave = useCallback(
+        (enabled: boolean) => {
+            if (isSemesterLocked) return;
+            if (enabled && !autoSaveAttendance && Object.keys(localAttendance).length > 0) {
+                const count = Object.keys(localAttendance).length;
+                const shouldFlush = window.confirm(
+                    `Terdapat ${count} perubahan presensi yang belum disimpan.\n\nKlik OK untuk menyimpan semua perubahan lalu beralih ke mode Otomatis, atau Batal untuk tetap di mode Manual.`
+                );
+                if (!shouldFlush) return;
+
+                const items = Object.entries(localAttendance).map(([key, status]) => {
+                    const [type, id] = key.split(':');
+                    return {
+                        studentId: id,
+                        studentType: (type === 'student'
+                            ? 'student'
+                            : 'extracurricular_student') as 'student' | 'extracurricular_student',
+                        status,
+                    };
+                });
+                mutations.bulkAttendanceMutation.mutate(items, {
+                    onSuccess: () => {
+                        setLocalAttendance({});
+                        setAutoSaveAttendance(true);
+                    },
+                });
+                return;
+            }
+            setAutoSaveAttendance(enabled);
+        },
+        [isSemesterLocked, autoSaveAttendance, localAttendance, mutations.bulkAttendanceMutation]
+    );
+
     const handleAttendanceClick = (
         studentId: string,
         studentType: 'student' | 'extracurricular_student',
         status: string
     ) => {
+        if (isSemesterLocked) return;
+        const key =
+            studentType === 'student'
+                ? `student:${studentId}`
+                : `extracurricular_student:${studentId}`;
         if (autoSaveAttendance) {
-            mutations.attendanceMutation.mutate({ studentId, studentType, status });
+            mutations.attendanceMutation.mutate(
+                { studentId, studentType, status },
+                {
+                    onSuccess: () => {
+                        setLocalAttendance((prev) => {
+                            if (!(key in prev)) return prev;
+                            const next = { ...prev };
+                            delete next[key];
+                            return next;
+                        });
+                    },
+                }
+            );
         } else {
-            const key =
-                studentType === 'student'
-                    ? `student:${studentId}`
-                    : `extracurricular_student:${studentId}`;
             setLocalAttendance((prev) => ({ ...prev, [key]: status }));
         }
     };
 
     const handleSaveAttendance = useCallback(() => {
+        if (isSemesterLocked) return;
         const items = Object.entries(localAttendance).map(([key, status]) => {
             const [type, id] = key.split(':');
             return {
@@ -241,20 +319,26 @@ const ExtracurricularPage: React.FC = () => {
                 status,
             };
         });
+        if (items.length === 0) return;
         mutations.bulkAttendanceMutation.mutate(items, {
             onSuccess: () => setLocalAttendance({}),
         });
-    }, [localAttendance, mutations.bulkAttendanceMutation]);
+    }, [isSemesterLocked, localAttendance, mutations.bulkAttendanceMutation]);
 
     const executeMarkAll = useCallback(() => {
-        if (!confirmMarkAllStatus) return;
+        if (!confirmMarkAllStatus || isSemesterLocked) {
+            setConfirmMarkAllStatus(null);
+            return;
+        }
         if (autoSaveAttendance) {
             const items = enrollments.map((e) => ({
                 studentId: e.participantId,
                 studentType: e.participantType,
                 status: confirmMarkAllStatus,
             }));
-            mutations.bulkAttendanceMutation.mutate(items);
+            mutations.bulkAttendanceMutation.mutate(items, {
+                onSuccess: () => setLocalAttendance({}),
+            });
         } else {
             const newLocal = { ...localAttendance };
             enrollments.forEach((e) => {
@@ -270,6 +354,7 @@ const ExtracurricularPage: React.FC = () => {
         setConfirmMarkAllStatus(null);
     }, [
         confirmMarkAllStatus,
+        isSemesterLocked,
         autoSaveAttendance,
         enrollments,
         localAttendance,
@@ -290,6 +375,7 @@ const ExtracurricularPage: React.FC = () => {
 
     const saveGradeEntry = useCallback(
         (enrollment: EnrollmentView, patch?: Partial<GradeDraft>) => {
+            if (isSemesterLocked) return;
             const key = `${enrollment.participantType}:${enrollment.participantId}`;
             const savedGrade = gradesMap[key];
             const current = gradeDrafts[key] || gradeDraftFromSaved(savedGrade);
@@ -298,7 +384,7 @@ const ExtracurricularPage: React.FC = () => {
             const description = next.description.trim();
             let normalizedScore: number | null = null;
 
-            if (scoreText) {
+            if (scoreText !== '') {
                 const parsed = Number(scoreText);
                 if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
                     toast.warning('Nilai harus berupa angka antara 0 hingga 100');
@@ -311,8 +397,10 @@ const ExtracurricularPage: React.FC = () => {
                 patch?.grade !== undefined
                     ? patch.grade
                     : normalizedScore !== null
-                        ? next.grade ?? getGradeFromScore(normalizedScore)
-                        : next.grade;
+                        ? (next.grade ?? getGradeFromScore(normalizedScore))
+                        : scoreText === ''
+                            ? (patch?.grade !== undefined ? patch.grade : next.grade)
+                            : next.grade;
 
             setGradeDrafts((prev) => ({
                 ...prev,
@@ -327,10 +415,11 @@ const ExtracurricularPage: React.FC = () => {
                 description: description || null,
             });
         },
-        [gradeDrafts, gradesMap, mutations.gradeMutation, toast]
+        [isSemesterLocked, gradeDrafts, gradesMap, mutations.gradeMutation, toast]
     );
 
     const handleAutoFillDescriptions = useCallback(() => {
+        if (isSemesterLocked) return;
         const batchItems: Array<{
             studentId: string;
             studentType: 'student' | 'extracurricular_student';
@@ -346,8 +435,11 @@ const ExtracurricularPage: React.FC = () => {
             const saved = gradesMap[key];
             const current = nextDrafts[key] || gradeDraftFromSaved(saved);
             const scoreText = current.score.trim();
+            const rawParsed = scoreText !== '' ? Number(scoreText) : null;
             const parsedScore =
-                scoreText !== '' && Number.isFinite(Number(scoreText)) ? Number(scoreText) : null;
+                rawParsed !== null && Number.isFinite(rawParsed) && rawParsed >= 0 && rawParsed <= 100
+                    ? rawParsed
+                    : null;
             const resolvedGrade =
                 current.grade ?? (parsedScore !== null ? getGradeFromScore(parsedScore) : null);
 
@@ -377,7 +469,7 @@ const ExtracurricularPage: React.FC = () => {
 
         setGradeDrafts(nextDrafts);
         mutations.bulkGradeMutation.mutate(batchItems);
-    }, [enrollments, gradeDrafts, gradesMap, mutations.bulkGradeMutation, toast]);
+    }, [isSemesterLocked, enrollments, gradeDrafts, gradesMap, mutations.bulkGradeMutation, toast]);
 
     // ==================== EXPORT HANDLERS ====================
     const handleOpenAttendanceExportModal = useCallback((format: 'pdf' | 'excel') => {
@@ -472,7 +564,7 @@ const ExtracurricularPage: React.FC = () => {
                                     Ekstrakurikuler
                                 </h1>
                                 {semesterLabel && (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xxs sm:text-xs font-semibold bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
                                         <Sparkles className="w-3 h-3" />
                                         {semesterLabel}
                                     </span>
@@ -504,7 +596,7 @@ const ExtracurricularPage: React.FC = () => {
                                     <span className="hidden sm:inline">Menu Siswa Eksternal</span>
                                 </span>
                                 {allExtracurricularStudents.length > 0 && (
-                                    <span className="px-1.5 sm:px-2 py-0.5 rounded-full text-[11px] sm:text-xs font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+                                    <span className="px-1.5 sm:px-2 py-0.5 rounded-full text-xxs sm:text-xs font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
                                         {allExtracurricularStudents.length}
                                     </span>
                                 )}
@@ -513,8 +605,10 @@ const ExtracurricularPage: React.FC = () => {
                             {!isExternalStudentsView && (
                                 <button
                                     type="button"
+                                    disabled={isSemesterLocked}
+                                    title={isSemesterLocked ? 'Semester dikunci' : undefined}
                                     onClick={() => openExtracurricularModal()}
-                                    className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[44px] py-2 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-500/20 hover:shadow-lg active:scale-[0.98] transition-all"
+                                    className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[44px] py-2 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-500/20 hover:shadow-lg active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     <Plus className="w-4 h-4 shrink-0" />
                                     <span className="truncate">Tambah Ekskul</span>
@@ -536,6 +630,7 @@ const ExtracurricularPage: React.FC = () => {
                     onDeleteStudent={(s) => setConfirmDeleteExtraStudent(s)}
                     onBack={() => setIsExternalStudentsView(false)}
                     canEdit={canAdd}
+                    isSemesterLocked={isSemesterLocked}
                 />
             ) : selectedExtracurricularId && selectedExtracurricularData ? (
                 <ExtracurricularDetailView
@@ -543,6 +638,7 @@ const ExtracurricularPage: React.FC = () => {
                     onBack={handleBackFromDetail}
                     onEdit={(e) => openExtracurricularModal(e)}
                     canEdit={canAdd}
+                    isSemesterLocked={isSemesterLocked}
                     enrolledCount={enrollments.length}
                     attendanceFilledCount={attendanceFilledCount}
                     gradedCount={gradedCount}
@@ -572,6 +668,7 @@ const ExtracurricularPage: React.FC = () => {
                                     isEnrolling={mutations.bulkEnrollmentMutation.isPending}
                                     maxParticipants={selectedExtracurricularData.max_participants}
                                     canEdit={canAdd}
+                                    isSemesterLocked={isSemesterLocked}
                                     onAddExternalStudent={() => setIsAddStudentModalOpen(true)}
                                     onEditExternalStudent={(id) => {
                                         const found = allExtracurricularStudents.find((s) => s.id === id);
@@ -589,13 +686,14 @@ const ExtracurricularPage: React.FC = () => {
                                     attendanceMap={attendanceMap}
                                     localAttendance={localAttendance}
                                     autoSaveAttendance={autoSaveAttendance}
-                                    onToggleAutoSave={setAutoSaveAttendance}
+                                    onToggleAutoSave={handleToggleAutoSave}
                                     onAttendanceClick={handleAttendanceClick}
                                     onMarkAll={setConfirmMarkAllStatus}
                                     onSaveManual={handleSaveAttendance}
                                     onDiscardManual={() => setLocalAttendance({})}
                                     isSaving={mutations.bulkAttendanceMutation.isPending}
                                     canEdit={canAdd}
+                                    isSemesterLocked={isSemesterLocked}
                                     onExportPDF={handleExportAttendancePDF}
                                     onExportExcel={handleExportAttendanceExcel}
                                     onOpenExportModal={handleOpenAttendanceExportModal}
@@ -612,6 +710,7 @@ const ExtracurricularPage: React.FC = () => {
                                     onAutoFillDescriptions={handleAutoFillDescriptions}
                                     isSavingBulk={mutations.bulkGradeMutation.isPending}
                                     canEdit={canAdd}
+                                    isSemesterLocked={isSemesterLocked}
                                     onExportPDF={handleExportGradesPDF}
                                     onExportExcel={handleExportGradesExcel}
                                 />
@@ -628,6 +727,7 @@ const ExtracurricularPage: React.FC = () => {
                     onOpenModal={openExtracurricularModal}
                     onDeleteExtracurricular={setConfirmDeleteExtracurricular}
                     canAdd={canAdd}
+                    isSemesterLocked={isSemesterLocked}
                 />
             )}
 
@@ -637,10 +737,15 @@ const ExtracurricularPage: React.FC = () => {
                 editingExtracurricular={editingExtracurricular}
                 formData={formData}
                 onChangeFormData={setFormData}
-                onClose={() => setIsModalOpen(false)}
+                onClose={() => {
+                    if (mutations.extracurricularMutation.isPending) return;
+                    setIsModalOpen(false);
+                    setEditingExtracurricular(null);
+                }}
                 isSubmitting={mutations.extracurricularMutation.isPending}
                 onSubmit={(e) => {
                     e.preventDefault();
+                    if (isSemesterLocked) return;
                     if (!formData.schedule_day) {
                         toast.warning('Pilih minimal satu hari untuk jadwal ekstrakurikuler!');
                         return;
@@ -652,9 +757,13 @@ const ExtracurricularPage: React.FC = () => {
             {/* Modal Delete Extracurricular */}
             <DeleteExtracurricularDialog
                 extracurricular={confirmDeleteExtracurricular}
-                onClose={() => setConfirmDeleteExtracurricular(null)}
+                onClose={() => {
+                    if (mutations.deleteExtracurricularMutation.isPending) return;
+                    setConfirmDeleteExtracurricular(null);
+                }}
                 isDeleting={mutations.deleteExtracurricularMutation.isPending}
                 onConfirm={(id) => {
+                    if (isSemesterLocked) return;
                     mutations.deleteExtracurricularMutation.mutate(id, {
                         onSuccess: () => setConfirmDeleteExtracurricular(null),
                     });
@@ -669,10 +778,16 @@ const ExtracurricularPage: React.FC = () => {
                 setNewStudentRows={setNewStudentRows}
                 bulkClassName={bulkClassName}
                 setBulkClassName={setBulkClassName}
-                onClose={() => setIsAddStudentModalOpen(false)}
+                onClose={() => {
+                    if (mutations.createStudentsMutation.isPending) return;
+                    setIsAddStudentModalOpen(false);
+                    setNewStudentRows([{ name: '', gender: 'Laki-laki', class_name: '' }]);
+                    setBulkClassName('');
+                }}
                 isSubmitting={mutations.createStudentsMutation.isPending}
                 onSubmit={(e) => {
                     e.preventDefault();
+                    if (isSemesterLocked) return;
                     mutations.createStudentsMutation.mutate({
                         rows: newStudentRows,
                         bulkClassName,
@@ -684,11 +799,14 @@ const ExtracurricularPage: React.FC = () => {
             <EditExternalStudentModal
                 student={editingExtraStudent}
                 onChangeStudent={setEditingExtraStudent}
-                onClose={() => setEditingExtraStudent(null)}
+                onClose={() => {
+                    if (mutations.updateExtraStudentMutation.isPending) return;
+                    setEditingExtraStudent(null);
+                }}
                 isSubmitting={mutations.updateExtraStudentMutation.isPending}
                 onSubmit={(e) => {
                     e.preventDefault();
-                    if (!editingExtraStudent) return;
+                    if (isSemesterLocked || !editingExtraStudent) return;
                     const normalizedGender: 'Laki-laki' | 'Perempuan' =
                         editingExtraStudent.gender === 'Perempuan' ? 'Perempuan' : 'Laki-laki';
                     mutations.updateExtraStudentMutation.mutate(
@@ -708,9 +826,13 @@ const ExtracurricularPage: React.FC = () => {
             {/* Modal Delete External Student */}
             <DeleteExternalStudentDialog
                 student={confirmDeleteExtraStudent}
-                onClose={() => setConfirmDeleteExtraStudent(null)}
+                onClose={() => {
+                    if (mutations.deleteExtraStudentMutation.isPending) return;
+                    setConfirmDeleteExtraStudent(null);
+                }}
                 isDeleting={mutations.deleteExtraStudentMutation.isPending}
                 onConfirm={(id) => {
+                    if (isSemesterLocked) return;
                     mutations.deleteExtraStudentMutation.mutate(id, {
                         onSuccess: () => setConfirmDeleteExtraStudent(null),
                     });
@@ -721,7 +843,12 @@ const ExtracurricularPage: React.FC = () => {
             <ConfirmMarkAllDialog
                 status={confirmMarkAllStatus}
                 count={enrollments.length}
-                onClose={() => setConfirmMarkAllStatus(null)}
+                isPending={mutations.bulkAttendanceMutation.isPending}
+                onClose={() => {
+                    if (!mutations.bulkAttendanceMutation.isPending) {
+                        setConfirmMarkAllStatus(null);
+                    }
+                }}
                 onConfirm={executeMarkAll}
             />
 

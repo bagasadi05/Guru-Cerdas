@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { Input } from '../../../ui/Input';
@@ -10,6 +10,12 @@ export interface NewStudentRow {
     gender: Gender;
     class_name: string;
 }
+
+const createEmptyStudentRow = (): NewStudentRow => ({
+    name: '',
+    gender: 'Laki-laki',
+    class_name: '',
+});
 
 interface AddExternalStudentModalProps {
     isOpen: boolean;
@@ -34,21 +40,56 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
     onClose,
     isSubmitting = false,
 }) => {
+    const prevIsOpenRef = useRef(isOpen);
+
+    useEffect(() => {
+        if (prevIsOpenRef.current !== isOpen) {
+            setNewStudentRows([createEmptyStudentRow()]);
+            setBulkClassName('');
+            prevIsOpenRef.current = isOpen;
+        }
+    }, [isOpen, setNewStudentRows, setBulkClassName]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !isSubmitting) {
+                setNewStudentRows([createEmptyStudentRow()]);
+                setBulkClassName('');
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isOpen, isSubmitting, onClose, setNewStudentRows, setBulkClassName]);
+
     if (!isOpen) return null;
+
+    const handleClose = () => {
+        if (isSubmitting) return;
+        setNewStudentRows([createEmptyStudentRow()]);
+        setBulkClassName('');
+        onClose();
+    };
 
     return createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div
                 role="presentation"
                 aria-hidden="true"
-                onKeyDown={(e) => {
-                    if (e.key === 'Escape') onClose();
-                }}
                 className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-                onClick={onClose}
+                onClick={handleClose}
             />
-            <div className="relative w-full max-w-2xl max-h-[90svh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-4 sm:p-6">
-                <h2 className="text-lg sm:text-xl font-bold text-slate-800 dark:text-white mb-1">
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="add-external-student-modal-title"
+                className="relative w-full max-w-2xl max-h-[90svh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-4 sm:p-6"
+            >
+                <h2
+                    id="add-external-student-modal-title"
+                    className="text-lg sm:text-xl font-bold text-slate-800 dark:text-white mb-1"
+                >
                     Tambah Siswa Eksternal
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mb-4">
@@ -87,7 +128,7 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
                                     value={row.name}
                                     onChange={(e) => {
                                         const n = [...newStudentRows];
-                                        n[index].name = e.target.value;
+                                        n[index] = { ...n[index], name: e.target.value };
                                         setNewStudentRows(n);
                                     }}
                                     placeholder="Nama Siswa *"
@@ -99,7 +140,10 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
                                         value={row.gender}
                                         onChange={(e) => {
                                             const n = [...newStudentRows];
-                                            n[index].gender = e.target.value as Gender;
+                                            n[index] = {
+                                                ...n[index],
+                                                gender: e.target.value as Gender,
+                                            };
                                             setNewStudentRows(n);
                                         }}
                                         className="w-24 sm:w-auto sm:flex-1 shrink-0"
@@ -113,7 +157,10 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
                                         value={row.class_name}
                                         onChange={(e) => {
                                             const n = [...newStudentRows];
-                                            n[index].class_name = e.target.value;
+                                            n[index] = {
+                                                ...n[index],
+                                                class_name: e.target.value,
+                                            };
                                             setNewStudentRows(n);
                                         }}
                                         placeholder={bulkClassName || 'Kelas (Opsional)'}
@@ -122,6 +169,7 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
                                     {newStudentRows.length > 1 && (
                                         <button
                                             type="button"
+                                            disabled={isSubmitting}
                                             aria-label={`Hapus Baris ${index + 1}`}
                                             onClick={() =>
                                                 setNewStudentRows(
@@ -130,7 +178,7 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
                                                     )
                                                 )
                                             }
-                                            className="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors shrink-0"
+                                            className="p-2.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/30 transition-colors shrink-0 disabled:opacity-50"
                                         >
                                             <Trash2 className="w-4 h-4" />
                                         </button>
@@ -141,28 +189,30 @@ export const AddExternalStudentModal: React.FC<AddExternalStudentModalProps> = (
                     </div>
                     <button
                         type="button"
+                        disabled={isSubmitting}
                         onClick={() =>
                             setNewStudentRows([
                                 ...newStudentRows,
-                                { name: '', gender: 'Laki-laki', class_name: '' },
+                                createEmptyStudentRow(),
                             ])
                         }
-                        className="w-full py-2.5 min-h-[44px] border border-dashed border-amber-300 text-amber-600 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-900/20 flex items-center justify-center gap-2 text-sm font-semibold"
+                        className="w-full py-2.5 min-h-[44px] sm:min-h-0 border border-dashed border-amber-300 dark:border-amber-700/60 text-amber-700 dark:text-amber-400 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-900/20 flex items-center justify-center gap-2 text-sm font-semibold transition-colors disabled:opacity-50"
                     >
                         <Plus className="w-4 h-4" /> Tambah Baris
                     </button>
                     <div className="pt-2 sm:pt-4 flex gap-3">
                         <button
                             type="button"
-                            onClick={onClose}
-                            className="flex-1 py-2.5 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-white font-medium"
+                            disabled={isSubmitting}
+                            onClick={handleClose}
+                            className="flex-1 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium transition-colors disabled:opacity-50"
                         >
                             Batal
                         </button>
                         <button
                             type="submit"
                             disabled={isSubmitting}
-                            className="flex-1 py-2.5 min-h-[44px] bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold transition-colors disabled:opacity-50"
+                            className="flex-1 py-2.5 min-h-[44px] sm:min-h-0 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold transition-colors disabled:opacity-50"
                         >
                             {isSubmitting ? 'Menyimpan...' : 'Simpan'}
                         </button>
@@ -189,6 +239,17 @@ export const EditExternalStudentModal: React.FC<EditExternalStudentModalProps> =
     onClose,
     isSubmitting = false,
 }) => {
+    useEffect(() => {
+        if (!student) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !isSubmitting) {
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [student, isSubmitting, onClose]);
+
     if (!student) return null;
 
     return createPortal(
@@ -196,14 +257,21 @@ export const EditExternalStudentModal: React.FC<EditExternalStudentModalProps> =
             <div
                 role="presentation"
                 aria-hidden="true"
-                onKeyDown={(e) => {
-                    if (e.key === 'Escape') onClose();
-                }}
                 className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-                onClick={onClose}
+                onClick={() => {
+                    if (!isSubmitting) onClose();
+                }}
             />
-            <div className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6">
-                <h2 className="text-xl font-bold text-slate-800 dark:text-white mb-4">
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="edit-external-student-modal-title"
+                className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6"
+            >
+                <h2
+                    id="edit-external-student-modal-title"
+                    className="text-xl font-bold text-slate-800 dark:text-white mb-4"
+                >
                     Edit Siswa Eksternal
                 </h2>
                 <form onSubmit={onSubmit} className="space-y-4">
@@ -248,15 +316,16 @@ export const EditExternalStudentModal: React.FC<EditExternalStudentModalProps> =
                     <div className="flex gap-3 pt-2">
                         <button
                             type="button"
+                            disabled={isSubmitting}
                             onClick={onClose}
-                            className="flex-1 py-2 rounded-xl border dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white"
+                            className="flex-1 py-2 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
                         >
                             Batal
                         </button>
                         <button
                             type="submit"
                             disabled={isSubmitting}
-                            className="flex-1 py-2 bg-amber-500 text-white rounded-xl font-bold hover:bg-amber-600 transition-colors disabled:opacity-50"
+                            className="flex-1 py-2 min-h-[44px] sm:min-h-0 bg-amber-500 text-white rounded-xl font-bold hover:bg-amber-600 transition-colors disabled:opacity-50"
                         >
                             {isSubmitting ? 'Menyimpan...' : 'Simpan'}
                         </button>
@@ -273,6 +342,8 @@ interface DeleteExternalStudentDialogProps {
     onConfirm: (id: string) => void;
     onClose: () => void;
     isDeleting?: boolean;
+    isPending?: boolean;
+    isSubmitting?: boolean;
 }
 
 export const DeleteExternalStudentDialog: React.FC<DeleteExternalStudentDialogProps> = ({
@@ -280,7 +351,22 @@ export const DeleteExternalStudentDialog: React.FC<DeleteExternalStudentDialogPr
     onConfirm,
     onClose,
     isDeleting = false,
+    isPending = false,
+    isSubmitting = false,
 }) => {
+    const busy = isDeleting || isPending || isSubmitting;
+
+    useEffect(() => {
+        if (!student) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !busy) {
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [student, busy, onClose]);
+
     if (!student) return null;
 
     return createPortal(
@@ -288,34 +374,42 @@ export const DeleteExternalStudentDialog: React.FC<DeleteExternalStudentDialogPr
             <div
                 role="presentation"
                 aria-hidden="true"
-                onKeyDown={(e) => {
-                    if (e.key === 'Escape') onClose();
-                }}
                 className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-                onClick={onClose}
+                onClick={() => {
+                    if (!busy) onClose();
+                }}
             />
-            <div className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6">
-                <h2 className="text-xl font-bold text-slate-800 dark:text-white mb-4">
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="delete-external-student-dialog-title"
+                className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6"
+            >
+                <h2
+                    id="delete-external-student-dialog-title"
+                    className="text-xl font-bold text-slate-800 dark:text-white mb-4"
+                >
                     Hapus Siswa Eksternal?
                 </h2>
-                <p className="dark:text-slate-300 mb-4">
-                    Hapus <strong>{student.name}</strong>?
+                <p className="text-slate-600 dark:text-slate-300 mb-4">
+                    Hapus <strong className="text-slate-900 dark:text-white">{student.name}</strong>?
                 </p>
                 <div className="flex gap-3">
                     <button
                         type="button"
+                        disabled={busy}
                         onClick={onClose}
-                        className="flex-1 py-2 rounded-xl border dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 dark:text-white"
+                        className="flex-1 py-2 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
                     >
                         Batal
                     </button>
                     <button
                         type="button"
-                        disabled={isDeleting}
+                        disabled={busy}
                         onClick={() => onConfirm(student.id)}
-                        className="flex-1 py-2 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-colors disabled:opacity-50"
+                        className="flex-1 py-2 min-h-[44px] sm:min-h-0 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-colors disabled:opacity-50"
                     >
-                        {isDeleting ? 'Menghapus...' : 'Hapus'}
+                        {busy ? 'Menghapus...' : 'Hapus'}
                     </button>
                 </div>
             </div>

@@ -47,8 +47,8 @@ export const useTodayJournalStatus = (today: string) => {
   const dayName = getDayName(today);
 
   // Fetch today's active (non-deleted) schedule slots for this user
-  const { data: schedules = [] } = useQuery({
-    queryKey: ['schedules', 'today', userId, dayName],
+  const schedulesQuery = useQuery({
+    queryKey: [...queryKeys.schedules.byDay(dayName), userId ?? ''] as const,
     queryFn: async () => {
       if (!userId || !dayName) return [];
       const { data, error } = await supabase
@@ -65,10 +65,12 @@ export const useTodayJournalStatus = (today: string) => {
     enabled: !!userId && !!dayName,
   });
 
-  // Query filled journals using key `teachingJournals.byDate(today)`
+  const schedules = schedulesQuery.data ?? [];
+
+  // Query filled journals using key `teachingJournals.byDate(today, userId)`
   // and transform data with `select`
-  return useQuery<TeachingJournal[], Error, TodayJournalStatus>({
-    queryKey: queryKeys.teachingJournals.byDate(today),
+  const journalsQuery = useQuery<TeachingJournal[], Error, TodayJournalStatus>({
+    queryKey: queryKeys.teachingJournals.byDate(today, userId),
     queryFn: () => journalService.getByDate(today),
     enabled: !!today && !!userId,
     retry: (count, error) => !isTeachingJournalsBackendMissing(error) && count < 2,
@@ -98,4 +100,11 @@ export const useTodayJournalStatus = (today: string) => {
       [schedules]
     ),
   });
+
+  return {
+    ...journalsQuery,
+    isLoading: schedulesQuery.isLoading || journalsQuery.isLoading,
+    isError: schedulesQuery.isError || journalsQuery.isError,
+    error: (schedulesQuery.error as Error | null) || journalsQuery.error || null,
+  };
 };

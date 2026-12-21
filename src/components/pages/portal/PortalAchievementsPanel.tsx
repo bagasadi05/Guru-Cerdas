@@ -13,15 +13,26 @@ import {
     getLevelLabel,
     getRankMeta,
 } from '../../../lib/achievementMeta';
+import { formatPortalDate, parsePortalDate } from './portalSelectors';
 
 interface PortalAchievementsPanelProps {
     achievements?: PortalStudentAchievement[];
 }
 
+const getSafeHttpUrl = (raw?: string | null): string | null => {
+    if (!raw) return null;
+    try {
+        const parsed = new URL(raw);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : null;
+    } catch {
+        return null;
+    }
+};
+
 export const PortalAchievementsPanel: React.FC<PortalAchievementsPanelProps> = ({ achievements = [] }) => {
     const sortedAchievements = useMemo(() => {
         return [...achievements].sort(
-            (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+            (a, b) => (parsePortalDate(b.date)?.getTime() ?? 0) - (parsePortalDate(a.date)?.getTime() ?? 0)
         );
     }, [achievements]);
 
@@ -44,10 +55,10 @@ export const PortalAchievementsPanel: React.FC<PortalAchievementsPanelProps> = (
             {sortedAchievements.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-center">
                     <div className="w-16 h-16 rounded-2xl bg-slate-50 dark:bg-slate-800/50 flex items-center justify-center mb-3">
-                        <Trophy className="w-8 h-8 text-slate-350 dark:text-slate-655" />
+                        <Trophy className="w-8 h-8 text-slate-300 dark:text-slate-600" />
                     </div>
                     <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300">Belum Ada Prestasi</h4>
-                    <p className="text-xs text-slate-400 dark:text-slate-500 max-w-xs mt-1">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mt-1">
                         Siswa belum memiliki catatan prestasi formal yang dimasukkan oleh wali kelas.
                     </p>
                 </div>
@@ -58,11 +69,12 @@ export const PortalAchievementsPanel: React.FC<PortalAchievementsPanelProps> = (
                         const CatIcon = catMeta.icon;
                         const rankMeta = getRankMeta(item.rank);
                         const RankIcon = rankMeta?.icon;
+                        const safeCertUrl = getSafeHttpUrl(item.certificate_url);
 
                         return (
                             <div
                                 key={item.id}
-                                className="relative p-5 rounded-2xl bg-slate-50/50 dark:bg-slate-950/30 border border-slate-100 dark:border-slate-850 hover:shadow-sm transition-all flex flex-col justify-between"
+                                className="relative p-5 rounded-2xl bg-slate-50/50 dark:bg-slate-950/30 border border-slate-100 dark:border-slate-800 hover:shadow-sm transition-all flex flex-col justify-between"
                             >
                                 <div>
                                     {/* Header Badges */}
@@ -77,7 +89,7 @@ export const PortalAchievementsPanel: React.FC<PortalAchievementsPanelProps> = (
                                             <GlobeIcon className="w-3 h-3 text-slate-400" />
                                             {getLevelLabel(item.level)}
                                         </span>
-                                        {item.points && (
+                                        {item.points != null && item.points > 0 && (
                                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/50">
                                                 +{item.points} Poin
                                             </span>
@@ -97,21 +109,17 @@ export const PortalAchievementsPanel: React.FC<PortalAchievementsPanelProps> = (
 
                                     {/* Description */}
                                     {item.description && (
-                                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-3 line-clamp-3 bg-white dark:bg-slate-950 border border-slate-150 dark:border-slate-850 p-2.5 rounded-xl">
+                                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-3 line-clamp-3 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 rounded-xl">
                                             {item.description}
                                         </p>
                                     )}
                                 </div>
 
                                 <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/50 flex flex-wrap items-center justify-between gap-3">
-                                    <div className="flex items-center gap-3 text-xs text-slate-450">
+                                    <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
                                         <span className="flex items-center gap-1">
                                             <CalendarIcon className="w-3.5 h-3.5" />
-                                            {new Date(item.date).toLocaleDateString('id-ID', {
-                                                day: 'numeric',
-                                                month: 'short',
-                                                year: 'numeric',
-                                            })}
+                                            {formatPortalDate(item.date)}
                                         </span>
                                         {item.rank && rankMeta && RankIcon && (
                                             <span className="flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
@@ -122,12 +130,12 @@ export const PortalAchievementsPanel: React.FC<PortalAchievementsPanelProps> = (
                                     </div>
 
                                     {/* Certificate Link */}
-                                    {item.certificate_url && (
+                                    {safeCertUrl && (
                                         <a
-                                            href={item.certificate_url}
+                                            href={safeCertUrl}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-850 transition-colors"
+                                            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                                         >
                                             <FileTextIcon className="w-3.5 h-3.5 text-slate-400" />
                                             <span>Sertifikat</span>

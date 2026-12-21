@@ -35,7 +35,30 @@ import { NotificationPrompt } from '../schedule/NotificationPrompt';
 import { daysOfWeek, formatTimeRange } from '../../utils/scheduleUtils';
 import { exportSchedulePdf, exportScheduleIcs } from '../../services/scheduleExportService';
 import { type ScheduleViewMode } from '../schedule/scheduleMenuConfig';
+import { useOptionalSemester } from '../../contexts/SemesterContext';
+import { SemesterLockedBanner } from '../ui/SemesterSelector';
 import { ScheduleRow, PhScheduleRow } from '../../types';
+
+const toMinutes = (timeStr: string): number => {
+    const [h = 0, m = 0] = (timeStr || '').split(':').map(Number);
+    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+};
+
+const safeStorageGet = (key: string): string | null => {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+};
+
+const safeStorageSet = (key: string, value: string): void => {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        // Ignore storage quota or private-mode errors
+    }
+};
 
 const scheduleRules: ValidationRules = {
     subject: [ValidationService.validators.required("Mata pelajaran harus diisi")],
@@ -67,6 +90,7 @@ const inputStyles = `${componentStyles.input} pl-10 min-h-[44px]`;
 
 const REMINDER_PROMPT_SNOOZE_KEY = 'scheduleReminderPromptSnoozedUntil';
 const REMINDER_PROMPT_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_NAMES = ['Minggu', ...daysOfWeek] as const;
 
 const MAIN_TABS = [
     { key: 'jadwal', param: 'mengajar', label: 'Mengajar', fullLabel: 'Jadwal Mengajar', icon: CalendarIcon },
@@ -76,12 +100,13 @@ const MAIN_TABS = [
 
 const SchedulePage: React.FC = () => {
     const { user, loading: authLoading, isNotificationsEnabled } = useAuth();
+    const semesterContext = useOptionalSemester();
+    const isSemesterLocked = Boolean(semesterContext?.activeSemester?.is_locked);
     const navigate = useNavigate();
     const toast = useToast();
     const queryClient = useQueryClient();
     const isOnline = useOfflineStatus();
 
-    const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as const;
     const getDateOffsetForDay = (dayName: string): Date => {
         const today = new Date();
         const targetIdx = DAY_NAMES.indexOf(dayName as typeof DAY_NAMES[number]);
@@ -110,11 +135,12 @@ const SchedulePage: React.FC = () => {
     const [isEnablingNotifications, setIsEnablingNotifications] = useState(false);
     const [notificationsEnabled, setNotificationsEnabled] = useState(isNotificationsEnabled);
     const [isReminderPromptSnoozed, setIsReminderPromptSnoozed] = useState(
-        () => Number(localStorage.getItem(REMINDER_PROMPT_SNOOZE_KEY) || 0) > Date.now()
+        () => Number(safeStorageGet(REMINDER_PROMPT_SNOOZE_KEY) || 0) > Date.now()
     );
     const [currentTime, setCurrentTime] = useState(new Date());
     const [confirmModalState, setConfirmModalState] = useState<{ isOpen: boolean; data: ScheduleRow | null }>({ isOpen: false, data: null });
     const lastScheduleErrorRef = useRef<string | null>(null);
+    const lastAuxErrorRef = useRef<string | null>(null);
 
     useEffect(() => {
         const timerId = setInterval(() => setCurrentTime(new Date()), 60000);
@@ -167,7 +193,7 @@ const SchedulePage: React.FC = () => {
         enabled: !!user,
     });
 
-    const { data: teacherAssignments = [] } = useQuery({
+    const { data: teacherAssignments = [], isError: isAssignmentsError, error: assignmentsError } = useQuery({
         queryKey: ['teacherClassAssignments', 'schedule', user?.id],
         queryFn: async () => {
             if (!user) return [];
@@ -192,7 +218,7 @@ const SchedulePage: React.FC = () => {
     }, [classes, user, teacherAssignments]);
 
     const todayStr = useMemo(() => new Date().toLocaleDateString('sv-SE'), []);
-    const { data: todayPhSchedules = [] } = useQuery({
+    const { data: todayPhSchedules = [], isError: isTodayPhError, error: todayPhError } = useQuery({
         queryKey: ['today-ph-schedules', user?.id, todayStr],
         queryFn: async (): Promise<PhScheduleRow[]> => {
             if (!user) return [];
@@ -201,25 +227,45 @@ const SchedulePage: React.FC = () => {
                 .select('*')
                 .eq('date', todayStr)
                 .is('deleted_at', null);
-            if (error) {
-                console.error('Error fetching today PH schedules:', error);
-                return [];
-            }
+            if (error) throw error;
             return (data || []) as PhScheduleRow[];
         },
         enabled: !!user,
     });
 
-    const selectableClasses = useMemo(() => {
-        if (classes && classes.length > 0) return classes;
-        return accessibleClasses;
-    }, [classes, accessibleClasses]);
+    useEffect(() => {
+        const errorDetails = isTodayPhError
+            ? `Gagal memuat jadwal ASH hari ini: ${(todayPhError as Error)?.message || 'Kesalahan tidak diketahui'}`
+            : isAssignmentsError
+            ? `Gagal memuat penugasan kelas: ${(assignmentsError as Error)?.message || 'Kesalahan tidak diketahui'}`
+            : isClassesError
+            ? 'Gagal memuat daftar kelas.'
+            : null;
+        if (!errorDetails) {
+            lastAuxErrorRef.current = null;
+            return;
+        }
+        if (lastAuxErrorRef.current !== errorDetails) {
+            toast.error(errorDetails);
+            lastAuxErrorRef.current = errorDetails;
+        }
+    }, [isTodayPhError, todayPhError, isAssignmentsError, assignmentsError, isClassesError, toast]);
 
     const classNameMap = useMemo(() => {
         const map = new Map<string, string>();
         classes.forEach(c => map.set(c.id, c.name));
         return map;
     }, [classes]);
+
+    const rawScheduleByDay = useMemo(() => {
+        const map: Record<string, ScheduleRow[]> = {};
+        daysOfWeek.forEach(day => { map[day] = []; });
+        rawSchedule.forEach(item => { if (map[item.day]) map[item.day].push(item); });
+        daysOfWeek.forEach(day => {
+            if (map[day].length > 1) map[day].sort((a, b) => toMinutes(a.start_time) - toMinutes(b.start_time));
+        });
+        return map;
+    }, [rawSchedule]);
 
     const filteredSchedule = useMemo(() => {
         if (!selectedClassId) return rawSchedule;
@@ -232,7 +278,7 @@ const SchedulePage: React.FC = () => {
         daysOfWeek.forEach(day => { map[day] = []; });
         schedule.forEach(item => { if (map[item.day]) map[item.day].push(item); });
         daysOfWeek.forEach(day => {
-            if (map[day].length > 1) map[day].sort((a, b) => a.start_time.localeCompare(b.start_time));
+            if (map[day].length > 1) map[day].sort((a, b) => toMinutes(a.start_time) - toMinutes(b.start_time));
         });
         return map;
     }, [schedule]);
@@ -249,26 +295,47 @@ const SchedulePage: React.FC = () => {
     const conflictWarnings = useMemo(() => {
         const conflicts: { day: string; time: string; subjects: string[] }[] = [];
         daysOfWeek.forEach(day => {
-            const daySchedule = scheduleByDay[day] || [];
-            for (let i = 0; i < daySchedule.length - 1; i++) {
-                const current = daySchedule[i];
-                const next = daySchedule[i + 1];
-                if (current.end_time > next.start_time) {
-                    const conflictTime = formatTimeRange(next.start_time, current.end_time);
-                    const existingConflict = conflicts.find(c => c.day === day && c.time === conflictTime);
-                    if (existingConflict) {
-                        if (!existingConflict.subjects.includes(next.subject)) existingConflict.subjects.push(next.subject);
-                    } else {
-                        conflicts.push({ day, time: conflictTime, subjects: [current.subject, next.subject] });
+            const daySchedule = rawScheduleByDay[day] || [];
+            for (let i = 0; i < daySchedule.length; i++) {
+                const a = daySchedule[i];
+                const aStart = toMinutes(a.start_time);
+                const aEnd = toMinutes(a.end_time);
+                for (let j = i + 1; j < daySchedule.length; j++) {
+                    const b = daySchedule[j];
+                    const bStart = toMinutes(b.start_time);
+                    const bEnd = toMinutes(b.end_time);
+                    if (aStart < bEnd && aEnd > bStart) {
+                        const overlapStart = aStart >= bStart ? a.start_time : b.start_time;
+                        const overlapEnd = aEnd <= bEnd ? a.end_time : b.end_time;
+                        const conflictTime = formatTimeRange(overlapStart, overlapEnd);
+                        const existingConflict = conflicts.find(c => c.day === day && c.time === conflictTime);
+                        if (existingConflict) {
+                            if (!existingConflict.subjects.includes(a.subject)) existingConflict.subjects.push(a.subject);
+                            if (!existingConflict.subjects.includes(b.subject)) existingConflict.subjects.push(b.subject);
+                        } else {
+                            conflicts.push({ day, time: conflictTime, subjects: [a.subject, b.subject] });
+                        }
                     }
                 }
             }
         });
         return conflicts;
-    }, [scheduleByDay]);
+    }, [rawScheduleByDay]);
+
+    const invalidateScheduleQueries = () => {
+        void queryClient.invalidateQueries({ queryKey: ['schedule'] });
+        void queryClient.invalidateQueries({ queryKey: ['schedules'] });
+        void queryClient.invalidateQueries({ queryKey: ['schedules-with-classes'] });
+        void queryClient.invalidateQueries({ queryKey: ['scheduleWithClasses'] });
+        void queryClient.invalidateQueries({ queryKey: ['scheduleForICS'] });
+        void queryClient.invalidateQueries({ queryKey: ['dashboard-schedule'] });
+    };
 
     const scheduleMutation = useMutation({
         mutationFn: async (scheduleData: ScheduleMutationVars) => {
+            if (isSemesterLocked) {
+                throw new Error('Semester sedang terkunci dan jadwal tidak dapat diubah.');
+            }
             if (scheduleData.mode === 'add') {
                 const { error } = await supabase.from('schedules').insert(toLiveSchedulePayload(scheduleData.data) as Database['public']['Tables']['schedules']['Insert']);
                 if (error) throw error;
@@ -278,7 +345,7 @@ const SchedulePage: React.FC = () => {
             }
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['schedule', user?.id] });
+            invalidateScheduleQueries();
             toast.success("Jadwal berhasil disimpan!");
             handleCloseModal();
             setTimeout(() => triggerSubtleConfetti(), 300);
@@ -288,22 +355,34 @@ const SchedulePage: React.FC = () => {
 
     const deleteScheduleMutation = useMutation({
         mutationFn: async (id: string) => {
+            if (isSemesterLocked) {
+                throw new Error('Semester sedang terkunci dan jadwal tidak dapat dihapus.');
+            }
             const result = await softDelete('schedules', id);
-            if (!result.success) throw new Error(result.error || 'Gagal menghapus jadwal');
+            if (!result || !result.success) throw new Error(result?.error || 'Gagal menghapus jadwal');
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['schedule', user?.id] });
+            invalidateScheduleQueries();
+            setConfirmModalState({ isOpen: false, data: null });
             toast.success("Jadwal berhasil dihapus.");
         },
         onError: (error: Error) => toast.error(error.message)
     });
 
     const handleOpenAddModal = (day?: string) => {
+        if (isSemesterLocked) {
+            toast.error('Semester sedang terkunci dan jadwal tidak dapat ditambah.');
+            return;
+        }
         setFormData({ day: (day || selectedDay || 'Senin') as 'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat' | 'Sabtu' | 'Minggu', start_time: '08:00', end_time: '09:30', subject: '', class_id: '' });
         setModalState({ isOpen: true, mode: 'add', data: null });
         setErrors({});
     };
     const handleOpenEditModal = (item: ScheduleRow) => {
+        if (isSemesterLocked) {
+            toast.error('Semester sedang terkunci dan jadwal tidak dapat diubah.');
+            return;
+        }
         setFormData({ day: item.day, start_time: item.start_time, end_time: item.end_time, subject: item.subject, class_id: item.class_id });
         setModalState({ isOpen: true, mode: 'edit', data: item });
         setErrors({});
@@ -313,30 +392,29 @@ const SchedulePage: React.FC = () => {
     const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         if (!user || scheduleMutation.isPending) return;
+        if (isSemesterLocked) {
+            toast.error('Semester sedang terkunci dan jadwal tidak dapat diubah.');
+            return;
+        }
         const validationResult = ValidationService.validateForm({
             subject: formData.subject, class_id: formData.class_id, start_time: formData.start_time, end_time: formData.end_time
         }, scheduleRules);
         if (!validationResult.isValid) { setErrors(validationResult.errors); return; }
 
-        if (formData.end_time <= formData.start_time) {
+        const formStart = toMinutes(formData.start_time);
+        const formEnd = toMinutes(formData.end_time);
+
+        if (formEnd <= formStart) {
             setErrors({ end_time: 'Waktu selesai harus setelah waktu mulai.' });
             return;
         }
 
-        if (!selectableClasses.some((classItem) => classItem.id === formData.class_id)) {
+        if (!accessibleClasses.some((classItem) => classItem.id === formData.class_id)) {
             setErrors({ class_id: 'Pilih kelas yang tersedia pada daftar.' });
             return;
         }
 
-        const toMinutes = (timeStr: string) => {
-            const [h, m] = timeStr.split(':').map(Number);
-            return h * 60 + m;
-        };
-
-        const formStart = toMinutes(formData.start_time);
-        const formEnd = toMinutes(formData.end_time);
-
-        const hasConflict = schedule.some((item) => {
+        const hasConflict = rawSchedule.some((item) => {
             const itemStart = toMinutes(item.start_time);
             const itemEnd = toMinutes(item.end_time);
             return (
@@ -359,16 +437,28 @@ const SchedulePage: React.FC = () => {
         }
     };
 
-    const handleDeleteClick = (item: ScheduleRow) => setConfirmModalState({ isOpen: true, data: item });
+    const handleDeleteClick = (item: ScheduleRow) => {
+        if (isSemesterLocked) {
+            toast.error('Semester sedang terkunci dan jadwal tidak dapat dihapus.');
+            return;
+        }
+        setConfirmModalState({ isOpen: true, data: item });
+    };
     const handleConfirmDelete = () => {
-        if (confirmModalState.data) deleteScheduleMutation.mutate(confirmModalState.data.id);
-        setConfirmModalState({ isOpen: false, data: null });
+        if (deleteScheduleMutation.isPending) return;
+        if (isSemesterLocked) {
+            toast.error('Semester sedang terkunci dan jadwal tidak dapat dihapus.');
+            return;
+        }
+        if (confirmModalState.data) {
+            deleteScheduleMutation.mutate(confirmModalState.data.id);
+        }
     };
 
     const handleAnalyzeSchedule = async () => {
         setAnalysisModalOpen(true); setAnalysisLoading(true); setAnalysisResult(null);
         const systemInstruction = `Anda adalah seorang analis efisiensi jadwal...`;
-        const prompt = `Analisis data jadwal JSON berikut dan berikan wawasan. Fokus pada: 1. Konflik Jadwal... Data Jadwal: ${JSON.stringify(schedule)}`;
+        const prompt = `Analisis data jadwal JSON berikut dan berikan wawasan. Fokus pada: 1. Konflik Jadwal... Data Jadwal: ${JSON.stringify(rawSchedule)}`;
         try {
             const result = await generateGeminiJson<{ sections: { title: string; points: string[] }[] }>(prompt, systemInstruction);
             setAnalysisResult(result);
@@ -378,31 +468,27 @@ const SchedulePage: React.FC = () => {
         } finally { setAnalysisLoading(false); }
     };
 
-    const handleExportPdf = () => exportSchedulePdf(schedule, scheduleByDay, user?.name || 'Guru', toast, classNameMap);
+    const handleExportPdf = () => exportSchedulePdf(rawSchedule, rawScheduleByDay, user?.name || 'Guru', toast, classNameMap);
     const handleExportToIcs = () => exportScheduleIcs(rawSchedule, toast, classNameMap);
 
     const handleEnableNotifications = async () => {
+        if (isEnablingNotifications) return;
         setIsEnablingNotifications(true);
         if (!user) {
             toast.warning("Anda harus login terlebih dahulu.");
             setIsEnablingNotifications(false);
             return;
         }
-        if (!schedule || schedule.length === 0) {
+        if (!rawSchedule || rawSchedule.length === 0) {
             toast.warning("Tidak ada data jadwal untuk notifikasi.");
             setIsEnablingNotifications(false);
             return;
         }
         try {
-            // Use PushNotificationService to properly subscribe via PushManager
-            // and persist the subscription in the push_subscriptions table.
-            // The old enableScheduleNotifications() path only posted a message to
-            // the SW which has been deprecated (SW no longer listens for SCHEDULE_UPDATED).
             const { pushNotificationService } = await import('../../services/PushNotificationService');
             const result = await pushNotificationService.enable(user.id);
             if (result.enabled && result.serverRegistered) {
-                // Also sync the legacy flag so isNotificationsEnabled stays in sync
-                localStorage.setItem('scheduleNotificationsEnabled', 'true');
+                safeStorageSet('scheduleNotificationsEnabled', 'true');
                 setNotificationsEnabled(true);
                 toast.success('Notifikasi jadwal berhasil diaktifkan! Anda akan diingatkan sebelum jam mengajar.');
             } else if (result.permission === 'denied') {
@@ -420,7 +506,7 @@ const SchedulePage: React.FC = () => {
     };
 
     const handleSnoozeReminderPrompt = () => {
-        localStorage.setItem(REMINDER_PROMPT_SNOOZE_KEY, String(Date.now() + REMINDER_PROMPT_SNOOZE_MS));
+        safeStorageSet(REMINDER_PROMPT_SNOOZE_KEY, String(Date.now() + REMINDER_PROMPT_SNOOZE_MS));
         setIsReminderPromptSnoozed(true);
     };
 
@@ -461,7 +547,7 @@ const SchedulePage: React.FC = () => {
         <div className="w-full min-h-full text-slate-800 dark:text-white pb-24">
             <div className="max-w-7xl mx-auto py-2 sm:p-4 md:p-6 lg:p-8 space-y-4 sm:space-y-6">
                         <header className="space-y-3">
-                            <div className="flex items-start justify-between gap-3">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
                                 <div className="min-w-0">
                                     <h1 className="text-lg sm:text-2xl font-bold tracking-tight font-serif text-slate-900 dark:text-white">
                                         {activeMainTab === 'ph'
@@ -482,8 +568,9 @@ const SchedulePage: React.FC = () => {
                                 {activeMainTab === 'jadwal' && (
                                     <div className="flex items-center gap-2 shrink-0">
                                         <Button onClick={() => handleOpenAddModal()} variant="outline" size="sm"
+                                            disabled={isSemesterLocked}
                                             className="min-h-11 px-3 sm:px-4 rounded-xl text-sm font-semibold cursor-pointer active:scale-95 transition-all"
-                                            title="Tambah jadwal mengajar baru">
+                                            title={isSemesterLocked ? 'Semester sedang terkunci' : 'Tambah jadwal mengajar baru'}>
                                             <PlusIcon className="w-4 h-4 mr-1.5 shrink-0" />
                                             <span>Tambah Jadwal</span>
                                         </Button>
@@ -492,8 +579,8 @@ const SchedulePage: React.FC = () => {
                                                 <MoreHorizontal className="h-5 w-5" />
                                             </DropdownTrigger>
                                             <DropdownContent align="right">
-                                                <DropdownItem className="min-h-11" icon={<BrainCircuitIcon className="w-4 h-4" />} onClick={handleAnalyzeSchedule} disabled={!isOnline || schedule.length === 0}>Cek jadwal dengan AI</DropdownItem>
-                                                <DropdownItem className="min-h-11" icon={<DownloadCloudIcon className="w-4 h-4" />} onClick={handleExportPdf} disabled={schedule.length === 0}>Unduh PDF</DropdownItem>
+                                                <DropdownItem className="min-h-11" icon={<BrainCircuitIcon className="w-4 h-4" />} onClick={handleAnalyzeSchedule} disabled={!isOnline || rawSchedule.length === 0}>Cek jadwal dengan AI</DropdownItem>
+                                                <DropdownItem className="min-h-11" icon={<DownloadCloudIcon className="w-4 h-4" />} onClick={handleExportPdf} disabled={rawSchedule.length === 0}>Unduh PDF</DropdownItem>
                                                 <DropdownItem className="min-h-11" icon={<CalendarIcon className="w-4 h-4" />} onClick={handleExportToIcs} disabled={rawSchedule.length === 0}>Simpan ke kalender HP</DropdownItem>
                                             </DropdownContent>
                                         </DropdownMenu>
@@ -508,10 +595,16 @@ const SchedulePage: React.FC = () => {
                                     return (
                                         <button
                                             key={tab.key}
+                                            id={`schedule-tab-${tab.key}`}
                                             type="button"
                                             role="tab"
                                             aria-selected={isActive}
-                                            onClick={() => setSearchParams({ tab: tab.param })}
+                                            aria-controls={`schedule-tabpanel-${tab.key}`}
+                                            onClick={() => {
+                                                const nextParams = new URLSearchParams(searchParams);
+                                                nextParams.set('tab', tab.param);
+                                                setSearchParams(nextParams);
+                                            }}
                                             className={`min-h-11 px-1.5 sm:px-4 text-xs sm:text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-1.5 sm:gap-2 min-w-0 whitespace-nowrap cursor-pointer active:scale-95 ${
                                                 isActive
                                                     ? 'bg-white dark:bg-[#111c2e] text-emerald-700 dark:text-[#00d284] shadow-sm'
@@ -527,6 +620,12 @@ const SchedulePage: React.FC = () => {
                             </div>
                         </header>
 
+                <div
+                    id={`schedule-tabpanel-${activeMainTab}`}
+                    role="tabpanel"
+                    aria-labelledby={`schedule-tab-${activeMainTab}`}
+                    className="space-y-4 sm:space-y-6"
+                >
                 {activeMainTab === 'jurnal' ? (
                     <JurnalMengajarPage embedded={true} />
                 ) : activeMainTab === 'ph' ? (
@@ -536,6 +635,8 @@ const SchedulePage: React.FC = () => {
                     />
                 ) : (
                     <>
+
+                <SemesterLockedBanner isLocked={isSemesterLocked} />
 
                 {!notificationsEnabled && !isReminderPromptSnoozed && schedule.length > 0 && (
                     <NotificationPrompt onEnable={handleEnableNotifications} isLoading={isEnablingNotifications} onDismiss={handleSnoozeReminderPrompt} />
@@ -568,11 +669,11 @@ const SchedulePage: React.FC = () => {
                         onViewModeChange={setViewMode}
                         selectedClassId={selectedClassId}
                         onClassChange={setSelectedClassId}
-                        classes={classes}
+                        classes={accessibleClasses}
                     />
 
                     {viewMode === 'weekly' ? (
-                        <WeeklyScheduleView schedule={schedule} classes={classes} onEdit={handleOpenEditModal} onIsiJurnal={handleIsiJurnal} />
+                        <WeeklyScheduleView schedule={schedule} classes={accessibleClasses} onEdit={handleOpenEditModal} onIsiJurnal={handleIsiJurnal} />
                     ) : (
                         <>
                             {currentDaySchedule.length === 0 ? (
@@ -584,7 +685,7 @@ const SchedulePage: React.FC = () => {
                                     <p className="text-sm text-slate-500 dark:text-slate-400 max-w-[240px] mx-auto mb-4">
                                         Belum ada jadwal mengajar pada hari {selectedDay}. Ketuk tombol di bawah untuk menambahkan jadwal kelas.
                                     </p>
-                                    <Button onClick={() => handleOpenAddModal()} variant="primary" size="sm" className="min-h-11 rounded-xl">
+                                    <Button onClick={() => handleOpenAddModal()} variant="primary" size="sm" className="min-h-11 rounded-xl" disabled={isSemesterLocked}>
                                         <PlusIcon className="w-4 h-4 mr-1.5" /> Tambah Jadwal
                                     </Button>
                                 </div>
@@ -607,6 +708,10 @@ const SchedulePage: React.FC = () => {
                                                     hasPhToday={hasPhToday}
                                                     onEdit={handleOpenEditModal}
                                                     onDuplicate={(item) => {
+                                                        if (isSemesterLocked) {
+                                                            toast.error('Semester sedang terkunci dan jadwal tidak dapat ditambah.');
+                                                            return;
+                                                        }
                                                         setFormData({ day: item.day, start_time: item.start_time, end_time: item.end_time, subject: item.subject, class_id: item.class_id });
                                                         setModalState({ isOpen: true, mode: 'add', data: null });
                                                     }}
@@ -624,23 +729,25 @@ const SchedulePage: React.FC = () => {
                 </div>
                 </>
                 )}
+                </div>
             </div>
 
             <Modal isOpen={modalState.isOpen} onClose={handleCloseModal} title={modalState.mode === 'add' ? 'Tambah Jadwal Baru' : 'Edit Jadwal'} icon={<CalendarIcon className="h-5 w-5" />}>
                 <form onSubmit={handleFormSubmit} className="space-y-4">
-                    <FormInputWrapper label="Hari" icon={CalendarIcon}>
+                    <FormInputWrapper label="Hari" icon={CalendarIcon} htmlFor="schedule-day-select">
                         <CustomDropdown
+                            id="schedule-day-select"
                             value={formData.day}
                             onChange={(val) => setFormData({ ...formData, day: val as ScheduleRow['day'] })}
                             options={daysOfWeek.map(d => ({ value: d, label: d }))}
                         />
                     </FormInputWrapper>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <FormInputWrapper label="Waktu Mulai" icon={ClockIcon}><Input aria-label="Waktu Mulai" type="time" value={formData.start_time} onChange={e => setFormData({ ...formData, start_time: e.target.value })} className={inputStyles} error={errors.start_time} /></FormInputWrapper>
-                        <FormInputWrapper label="Waktu Selesai" icon={ClockIcon}><Input aria-label="Waktu Selesai" type="time" value={formData.end_time} onChange={e => setFormData({ ...formData, end_time: e.target.value })} className={inputStyles} error={errors.end_time} /></FormInputWrapper>
+                        <FormInputWrapper label="Waktu Mulai" icon={ClockIcon} htmlFor="schedule-start-time"><Input id="schedule-start-time" aria-label="Waktu Mulai" type="time" value={formData.start_time} onChange={e => setFormData({ ...formData, start_time: e.target.value })} className={inputStyles} error={errors.start_time} /></FormInputWrapper>
+                        <FormInputWrapper label="Waktu Selesai" icon={ClockIcon} htmlFor="schedule-end-time"><Input id="schedule-end-time" aria-label="Waktu Selesai" type="time" value={formData.end_time} onChange={e => setFormData({ ...formData, end_time: e.target.value })} className={inputStyles} error={errors.end_time} /></FormInputWrapper>
                     </div>
-                    <FormInputWrapper label="Mata Pelajaran" icon={BookOpenIcon}><Input aria-label="Mata Pelajaran" value={formData.subject} onChange={e => setFormData({ ...formData, subject: e.target.value })} className={inputStyles} placeholder="cth. Matematika" error={errors.subject} /></FormInputWrapper>
-                    <FormInputWrapper label="Kelas" icon={GraduationCapIcon}>
+                    <FormInputWrapper label="Mata Pelajaran" icon={BookOpenIcon} htmlFor="schedule-subject"><Input id="schedule-subject" aria-label="Mata Pelajaran" value={formData.subject} onChange={e => setFormData({ ...formData, subject: e.target.value })} className={inputStyles} placeholder="cth. Matematika" error={errors.subject} /></FormInputWrapper>
+                    <FormInputWrapper label="Kelas" icon={GraduationCapIcon} htmlFor="schedule-class-select">
                         {isLoadingClasses ? (
                             <div className="h-11 rounded-lg bg-slate-100 dark:bg-slate-800 animate-pulse" aria-label="Memuat kelas" />
                         ) : isClassesError ? (
@@ -648,11 +755,12 @@ const SchedulePage: React.FC = () => {
                                 <span>Gagal memuat kelas.</span>
                                 <Button type="button" size="sm" variant="ghost" onClick={() => refetchClasses()}>Coba lagi</Button>
                             </div>
-                        ) : selectableClasses.length > 0 ? (
+                        ) : accessibleClasses.length > 0 ? (
                             <CustomDropdown
+                                id="schedule-class-select"
                                 value={formData.class_id ?? ''}
                                 onChange={(val) => setFormData({ ...formData, class_id: val })}
-                                options={selectableClasses.map(c => ({ value: c.id, label: c.name }))}
+                                options={accessibleClasses.map(c => ({ value: c.id, label: c.name }))}
                                 placeholder="Pilih Kelas"
                             />
                         ) : (
@@ -664,7 +772,7 @@ const SchedulePage: React.FC = () => {
                     </FormInputWrapper>
                     <div className="flex justify-end gap-2 pt-4">
                         <Button type="button" variant="ghost" onClick={handleCloseModal} disabled={scheduleMutation.isPending}>Batal</Button>
-                        <Button type="submit" disabled={scheduleMutation.isPending || isLoadingClasses || isClassesError || accessibleClasses.length === 0}>{scheduleMutation.isPending ? 'Menyimpan...' : 'Simpan'}</Button>
+                        <Button type="submit" disabled={isSemesterLocked || scheduleMutation.isPending || isLoadingClasses || isClassesError || accessibleClasses.length === 0}>{scheduleMutation.isPending ? 'Menyimpan...' : 'Simpan'}</Button>
                     </div>
                 </form>
             </Modal>
@@ -695,11 +803,11 @@ const SchedulePage: React.FC = () => {
                 )}
             </Modal>
 
-            <Modal isOpen={confirmModalState.isOpen} onClose={() => setConfirmModalState({ isOpen: false, data: null })} title="Hapus Jadwal Mengajar?">
+            <Modal isOpen={confirmModalState.isOpen} onClose={() => { if (deleteScheduleMutation.isPending) return; setConfirmModalState({ isOpen: false, data: null }); }} title="Hapus Jadwal Mengajar?">
                 <p>Apakah Bapak/Ibu yakin ingin menghapus jadwal <strong className="text-slate-900 dark:text-white">"{confirmModalState.data?.subject}"</strong> pada hari <strong className="text-slate-900 dark:text-white">{confirmModalState.data?.day}</strong>?</p>
                 <div className="flex justify-end gap-2 pt-4 mt-4">
                     <Button variant="ghost" onClick={() => setConfirmModalState({ isOpen: false, data: null })} disabled={deleteScheduleMutation.isPending}>Batal</Button>
-                    <Button variant="destructive" onClick={handleConfirmDelete} disabled={deleteScheduleMutation.isPending}>{deleteScheduleMutation.isPending ? 'Menghapus...' : 'Ya, Hapus'}</Button>
+                    <Button variant="destructive" onClick={handleConfirmDelete} disabled={isSemesterLocked || deleteScheduleMutation.isPending}>{deleteScheduleMutation.isPending ? 'Menghapus...' : 'Ya, Hapus'}</Button>
                 </div>
             </Modal>
         </div>

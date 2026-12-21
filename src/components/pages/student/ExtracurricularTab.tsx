@@ -74,8 +74,12 @@ export const ExtracurricularTab: React.FC<ExtracurricularTabProps> = ({
         );
     }
 
+    const activeEnrollments = studentExtracurriculars.filter(
+        (enrollment) => enrollment.extracurriculars && enrollment.extracurriculars.deleted_at == null
+    );
+
     // Empty State - Actionable dengan CTA ke halaman ekstrakurikuler
-    if (studentExtracurriculars.length === 0) {
+    if (activeEnrollments.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center py-16 px-6 text-center">
                 <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 flex items-center justify-center mb-5 shadow-sm">
@@ -124,19 +128,30 @@ export const ExtracurricularTab: React.FC<ExtracurricularTabProps> = ({
                 </div>
             </div>
             <div className="grid gap-6 md:grid-cols-2">
-                {studentExtracurriculars.map((enrollment) => {
+                {activeEnrollments.map((enrollment) => {
                     const ekskul = enrollment.extracurriculars;
                     if (!ekskul) return null;
 
-                    // Statistics for this ekskul
+                    // Statistics for this ekskul (scoped by enrollment semester when available)
                     const ekskulAttendance = attendanceRecords.filter(
-                        (a) => a.extracurricular_id === ekskul.id
+                        (a) =>
+                            a.extracurricular_id === ekskul.id &&
+                            (!enrollment.semester_id || a.semester_id === enrollment.semester_id)
                     );
-                    const totalMeetings = ekskulAttendance.length;
-                    const presentCount = ekskulAttendance.filter((a) => a.status === 'Hadir').length;
+                    const countedMeetings = ekskulAttendance.filter(
+                        (a) => (a.status || '').toLowerCase() !== 'libur'
+                    );
+                    const totalMeetings = countedMeetings.length;
+                    const presentCount = countedMeetings.filter(
+                        (a) => (a.status || '').toLowerCase() === 'hadir'
+                    ).length;
                     const attendanceRate = totalMeetings > 0 ? Math.round((presentCount / totalMeetings) * 100) : 0;
 
-                    const grade = grades.find((g) => g.extracurricular_id === ekskul.id);
+                    const grade = grades.find(
+                        (g) =>
+                            g.extracurricular_id === ekskul.id &&
+                            (!enrollment.semester_id || g.semester_id === enrollment.semester_id)
+                    );
                     const gradeColor = grade?.grade ? (gradeColorMap[grade.grade] ?? 'text-slate-800 dark:text-white') : 'text-slate-800 dark:text-white';
 
                     return (

@@ -24,11 +24,15 @@ vi.mock('../../src/hooks/useToast', () => ({
   }))
 }));
 
-// Mock the export services
-vi.mock('../../src/services/journalExport', () => ({
-  exportJournalsToExcel: vi.fn(),
-  exportJournalsToPDF: vi.fn(),
-}));
+// Mock the export services while preserving date parsing helper
+vi.mock('../../src/services/journalExport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/journalExport')>();
+  return {
+    ...actual,
+    exportJournalsToExcel: vi.fn(),
+    exportJournalsToPDF: vi.fn(),
+  };
+});
 
 describe('JournalRekapPanel Component', () => {
   const defaultFilters = {

@@ -35,6 +35,7 @@ export interface UseMassInputMutationsParams {
     attitudePoints?: number;
     attitudeNotes?: string;
     scores: Record<string, string>;
+    kkm?: number;
     validationErrors: Record<string, string>;
     existingGrades: AcademicRecordRow[] | undefined;
     selectedStudentIds: Set<string>;
@@ -70,7 +71,7 @@ interface SubmitOptions {
 
 export function useMassInputMutations(params: UseMassInputMutationsParams) {
     const {
-        mode, selectedClass, quizInfo, subjectGradeInfo, academicPrintCategory, academicPrintAssessment, scores, validationErrors,
+        mode, selectedClass, quizInfo, subjectGradeInfo, academicPrintCategory, academicPrintAssessment, scores, kkm, validationErrors,
         existingGrades, selectedStudentIds, selectedViolationCode, violationDate, violationNotes,
         attitudeDate, attitudeCategory, attitudeName, attitudeNotes,
         studentsData, noteMethod, templateNote, pasteData,
@@ -88,6 +89,17 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
     // Same rule for back-dated activity and attitude points.
     const quizSemester = findSemesterForDate(semesters, quizInfo.date) ?? activeSemester;
     const attitudeSemester = findSemesterForDate(semesters, attitudeDate) ?? activeSemester;
+
+    const isSemesterIdLocked = (semesterId?: string | null): boolean => {
+        if (!semesterId) return false;
+        const found = (semesters || []).find(s => s.id === semesterId);
+        return Boolean((found as { is_locked?: boolean } | undefined)?.is_locked);
+    };
+    const isSubjectGradeSemesterLocked = isSemesterIdLocked(subjectGradeInfo.semester || activeSemester?.id);
+    const isQuizSemesterLocked = Boolean((quizSemester as { is_locked?: boolean } | null | undefined)?.is_locked) || isSemesterIdLocked(quizSemester?.id);
+    const isViolationSemesterLocked = Boolean((violationSemester as { is_locked?: boolean } | null | undefined)?.is_locked) || isSemesterIdLocked(violationSemester?.id);
+    const isAttitudeSemesterLocked = Boolean((attitudeSemester as { is_locked?: boolean } | null | undefined)?.is_locked) || isSemesterIdLocked(attitudeSemester?.id);
+
     const toast = useToast();
     const isOnline = useOfflineStatus();
 
@@ -100,6 +112,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
         setShowDuplicateDialog,
         checkDuplicates,
         isCheckingDuplicates,
+        duplicateCheckError,
     } = useDuplicateGuard({
         mode,
         user,
@@ -142,6 +155,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
         setIsScoresDirty,
         queryClient,
         toast,
+        isSemesterLocked: isSubjectGradeSemesterLocked,
     });
 
     // Sub-hook: Exports (PDF Report & Grades)
@@ -176,6 +190,9 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
         selectedClass,
         subjectGradeInfo,
         selectedStudentIds,
+        scores,
+        kkm,
+        validationErrors,
         setScores,
         isScoresDirtyRef,
         setIsScoresDirty,
@@ -204,6 +221,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
                         activeSemester: quizSemester,
                         shouldBypassGuard,
                         getDuplicateGuardWindowIso,
+                        isSemesterLocked: isQuizSemesterLocked,
                     });
 
                 case 'subject_grade':
@@ -217,6 +235,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
                         existingGrades,
                         baselineScores: scoreBaseline,
                         overwriteConflicts: opts.overwriteConflicts,
+                        isSemesterLocked: isSubjectGradeSemesterLocked,
                     });
 
                 case 'violation':
@@ -228,6 +247,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
                         violationNotes,
                         activeSemester: violationSemester,
                         shouldBypassGuard,
+                        isSemesterLocked: isViolationSemesterLocked,
                     });
 
                 case 'attitude':
@@ -243,6 +263,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
                         attitudeSemester: attitudeSemester ?? null,
                         shouldBypassGuard,
                         getDuplicateGuardWindowIso,
+                        isSemesterLocked: isAttitudeSemesterLocked,
                     });
 
                 default:
@@ -250,12 +271,14 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
             }
         },
         onSuccess: async (result: string | MutationWarning) => {
+            const resultMessage = typeof result === 'object' ? result.message : (result || 'Data berhasil disimpan!');
             if (typeof result === 'object') toast.warning(result.message);
             else toast.success(result || 'Data berhasil disimpan!');
-            if (mode === 'subject_grade' && submittedScoresRef.current) {
+            const submittedSnapshot = submittedScoresRef.current;
+            if (mode === 'subject_grade' && submittedSnapshot) {
                 // The saved values are now the server state; later edits are
                 // compared to them, not to what the form originally loaded.
-                const saved = submittedScoresRef.current;
+                const saved = submittedSnapshot;
                 setScoreBaseline?.(prev => {
                     const next = { ...(prev || {}) };
                     Object.entries(saved).forEach(([studentId, value]) => {
@@ -292,15 +315,22 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
             if (mode != null && isOnline) {
                 try {
                     const classObj = classes?.find(c => c.id === selectedClass);
-                    const details: Record<string, string> = {};
-                    let studentCount = selectedStudentIds.size;
+                    const isQueuedResult = /^Offline:/i.test(resultMessage);
+                    const details: Record<string, string> = {
+                        syncStatus: isQueuedResult ? 'queued' : 'online',
+                    };
+                    const savedMatch = resultMessage.match(/untuk\s+(\d+)\s+siswa/i);
+                    const parsedSavedCount = savedMatch ? Number(savedMatch[1]) : null;
+                    let savedCount = parsedSavedCount ?? selectedStudentIds.size;
                     if (mode === 'quiz') {
                         details.quizName = quizInfo.name;
                         details.subject = quizInfo.subject;
                     } else if (mode === 'subject_grade') {
                         details.subject = subjectGradeInfo.subject;
                         details.assessmentName = subjectGradeInfo.assessment_name;
-                        studentCount = gradedCount;
+                        savedCount = parsedSavedCount ?? (submittedSnapshot
+                            ? Object.values(submittedSnapshot).filter(v => v && v.trim() !== '').length
+                            : gradedCount);
                     } else if (mode === 'violation') {
                         details.violationDesc = selectedViolation?.description || '';
                     } else if (mode === 'attitude') {
@@ -308,7 +338,6 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
                         details.attitudeName = attitudeName || 'Sikap';
                         details.attitudeDate = attitudeDate || '';
                         if (attitudeNotes) details.attitudeNotes = attitudeNotes;
-                        studentCount = selectedStudentIds.size;
                     }
 
                     await supabase.from('daily_input_log').insert({
@@ -316,7 +345,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
                         teacher_name: user?.name || 'Guru',
                         teacher_id: user!.id,
                         class_name: classObj?.name || '',
-                        student_count: studentCount,
+                        student_count: savedCount,
                         details,
                     });
                 } catch {
@@ -363,7 +392,7 @@ export function useMassInputMutations(params: UseMassInputMutationsParams) {
     };
 
     return {
-        submitData, isSubmitting, isCheckingDuplicates,
+        submitData, isSubmitting, isCheckingDuplicates, duplicateCheckError,
         deleteGrades, deleteGradesAsync, isDeleting,
         handleAiParse, isParsing,
         handlePrintBulkReports, handlePrintGrades,

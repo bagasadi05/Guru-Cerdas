@@ -7,73 +7,141 @@
 import { supabase } from '../../services/supabase';
 import type { DashboardQueryData } from '../../types';
 import { calculateWeeklyAttendance } from './dashboardHelpers';
+import { chunkArray, fetchAllPages } from './fetchDashboardCore';
+
+export interface DashboardAttendanceRow {
+    student_id: string;
+    date: string;
+    status: string;
+}
 
 export interface DashboardAttendanceData {
     dailyAttendanceSummary: DashboardQueryData['dailyAttendanceSummary'];
     weeklyAttendance: DashboardQueryData['weeklyAttendance'];
     todayAttendanceRecords: DashboardQueryData['todayAttendanceRecords'];
+    attendanceRecords: DashboardAttendanceRow[];
+    studentAttendanceRates: Record<string, number>;
 }
 
 export const fetchDashboardAttendance = async (
     today: string,
     last5Days: string[],
     activeStudentIds: Set<string>,
-    totalStudents: number
+    totalStudents: number,
+    semesterId?: string | null
 ): Promise<DashboardAttendanceData> => {
-    const [dailyAttendanceRes, weeklyAttendanceRes, todayAttendanceRecordsRes] = await Promise.all([
-        supabase
-            .from('attendance')
-            .select('student_id, status')
-            .eq('date', today)
-            .is('deleted_at', null),
-        supabase
-            .from('attendance')
-            .select('student_id, date, status')
-            .gte('date', last5Days[0])
-            .lte('date', last5Days[4])
-            .is('deleted_at', null),
-        supabase
-            .from('attendance')
-            .select('student_id, created_at, status')
-            .eq('date', today)
-            .is('deleted_at', null)
-            .order('created_at', { ascending: false })
-            .limit(100),
-    ]);
-
-    const errors = [dailyAttendanceRes.error, weeklyAttendanceRes.error, todayAttendanceRecordsRes.error].filter(Boolean);
-    if (errors.length > 0) {
-        console.warn('[DashboardAttendance] Attendance queries warning:', errors.map(e => e?.message).join(', '));
+    if (activeStudentIds.size === 0) {
+        return {
+            dailyAttendanceSummary: { present: 0, total: 0 },
+            weeklyAttendance: calculateWeeklyAttendance([], last5Days, totalStudents),
+            todayAttendanceRecords: [],
+            attendanceRecords: [],
+            studentAttendanceRates: {},
+        };
     }
 
-    // Filter to active students in memory
-    const dailyAttendanceForActive = (dailyAttendanceRes.data || []).filter(
-        a => a.student_id && activeStudentIds.has(a.student_id)
-    );
-    const presentCount = dailyAttendanceForActive.filter(a => a.status === 'Hadir').length || 0;
+    const studentIdChunks = chunkArray(Array.from(activeStudentIds));
 
-    const weeklyAttendanceFiltered = (weeklyAttendanceRes.data || []).filter(
-        a => a.student_id && activeStudentIds.has(a.student_id)
-    );
+    const [dailyPages, weeklyPages, recentPages] = await Promise.all([
+        Promise.all(
+            studentIdChunks.map(chunk =>
+                fetchAllPages<{ student_id: string; status: string }>((from, to) => {
+                    let query = supabase
+                        .from('attendance')
+                        .select('student_id, status')
+                        .eq('date', today)
+                        .is('deleted_at', null)
+                        .in('student_id', chunk);
+                    if (semesterId) {
+                        query = query.eq('semester_id', semesterId);
+                    }
+                    return query.order('id').range(from, to);
+                })
+            )
+        ),
+        Promise.all(
+            studentIdChunks.map(chunk =>
+                fetchAllPages<DashboardAttendanceRow>((from, to) => {
+                    let query = supabase
+                        .from('attendance')
+                        .select('student_id, date, status')
+                        .gte('date', last5Days[0])
+                        .lte('date', last5Days[4])
+                        .is('deleted_at', null)
+                        .in('student_id', chunk);
+                    if (semesterId) {
+                        query = query.eq('semester_id', semesterId);
+                    }
+                    return query.order('id').range(from, to);
+                })
+            )
+        ),
+        Promise.all(
+            studentIdChunks.map(async chunk => {
+                let query = supabase
+                    .from('attendance')
+                    .select('student_id, created_at, status')
+                    .eq('date', today)
+                    .is('deleted_at', null)
+                    .in('student_id', chunk);
+                if (semesterId) {
+                    query = query.eq('semester_id', semesterId);
+                }
+                const { data, error } = await query
+                    .order('created_at', { ascending: false })
+                    .order('id')
+                    .limit(100);
+                if (error) {
+                    throw new Error(error.message || 'Gagal memuat riwayat absensi hari ini.');
+                }
+                return data || [];
+            })
+        ),
+    ]);
+
+    const dailyAttendanceForActive = dailyPages.flat();
+    const presentCount = dailyAttendanceForActive.filter(a => a.status === 'Hadir').length;
+
+    const weeklyAttendanceFiltered = weeklyPages.flat();
     const weeklyAttendance = calculateWeeklyAttendance(
         weeklyAttendanceFiltered,
         last5Days,
-        totalStudents || 1
+        totalStudents
     );
 
-    const recentAttendanceForActive = (todayAttendanceRecordsRes.data || []).filter(
-        r => r.student_id && activeStudentIds.has(r.student_id)
-    );
-
-    const todayAttendanceRecords = recentAttendanceForActive.slice(0, 10).reduce((acc: { created_at: string; status: string; count: number }[], record) => {
-        const existing = acc.find(a => a.created_at === record.created_at && a.status === record.status);
-        if (existing) {
-            existing.count++;
-        } else {
-            acc.push({ created_at: record.created_at || '', status: record.status || '', count: 1 });
+    const statsByStudent = new Map<string, { present: number; total: number }>();
+    for (const row of weeklyAttendanceFiltered) {
+        if (!row.student_id) continue;
+        const entry = statsByStudent.get(row.student_id) || { present: 0, total: 0 };
+        entry.total += 1;
+        if (row.status === 'Hadir') {
+            entry.present += 1;
         }
-        return acc;
-    }, []) || [];
+        statsByStudent.set(row.student_id, entry);
+    }
+    const studentAttendanceRates: Record<string, number> = {};
+    statsByStudent.forEach((value, studentId) => {
+        studentAttendanceRates[studentId] = value.total > 0
+            ? Math.round((value.present / value.total) * 100)
+            : 0;
+    });
+
+    const recentAttendanceForActive = recentPages
+        .flat()
+        .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+
+    const todayAttendanceRecords = recentAttendanceForActive.slice(0, 10).reduce(
+        (acc: { created_at: string; status: string; count: number }[], record) => {
+            const existing = acc.find(a => a.created_at === record.created_at && a.status === record.status);
+            if (existing) {
+                existing.count++;
+            } else {
+                acc.push({ created_at: record.created_at || '', status: record.status || '', count: 1 });
+            }
+            return acc;
+        },
+        []
+    );
 
     return {
         dailyAttendanceSummary: {
@@ -82,5 +150,7 @@ export const fetchDashboardAttendance = async (
         },
         weeklyAttendance,
         todayAttendanceRecords,
+        attendanceRecords: weeklyAttendanceFiltered,
+        studentAttendanceRates,
     };
 };

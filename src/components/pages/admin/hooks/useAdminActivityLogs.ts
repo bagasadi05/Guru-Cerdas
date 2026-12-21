@@ -15,6 +15,7 @@ export const useAdminActivityLogs = ({ userId, userEmail }: UseAdminActivityLogs
     const [debouncedLogSearchTerm, setDebouncedLogSearchTerm] = useState('');
     const [logPage, setLogPage] = useState(1);
     const [logTotal, setLogTotal] = useState(0);
+    const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         const handle = setTimeout(() => setDebouncedLogSearchTerm(logSearchTerm.trim()), 300);
@@ -30,6 +31,7 @@ export const useAdminActivityLogs = ({ userId, userEmail }: UseAdminActivityLogs
 
     const fetchActivityLogs = useCallback(async () => {
         setLogsLoading(true);
+        setError(null);
         const safeSearch = sanitizeSearchTerm(debouncedLogSearchTerm);
         const logFrom = (logPage - 1) * LOG_PAGE_SIZE;
         const logTo = logFrom + LOG_PAGE_SIZE - 1;
@@ -46,14 +48,14 @@ export const useAdminActivityLogs = ({ userId, userEmail }: UseAdminActivityLogs
                 );
             }
 
-            const { data, error, count } = await query.range(logFrom, logTo);
-            if (error) throw error;
+            const { data, error: queryError, count } = await query.range(logFrom, logTo);
+            if (queryError) throw queryError;
             setActivityLogs(data || []);
             setLogTotal(count || 0);
-        } catch (err) {
+        } catch (err: unknown) {
+            const message = (err as Error)?.message || 'Gagal memuat log aktivitas.';
             console.error('Activity logs fetch error:', err);
-            setActivityLogs([]);
-            setLogTotal(0);
+            setError(message);
         } finally {
             setLogsLoading(false);
         }
@@ -63,7 +65,7 @@ export const useAdminActivityLogs = ({ userId, userEmail }: UseAdminActivityLogs
         async (tableName: string, action: string, recordId: string, oldData?: unknown, newData?: unknown) => {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                await (supabase as any).from('audit_logs').insert({
+                const { error: insertError } = await (supabase as any).from('audit_logs').insert({
                     user_id: userId,
                     user_email: userEmail,
                     table_name: tableName,
@@ -72,8 +74,11 @@ export const useAdminActivityLogs = ({ userId, userEmail }: UseAdminActivityLogs
                     old_data: oldData ? oldData : null,
                     new_data: newData ? newData : null,
                 });
+                if (insertError) {
+                    console.warn('Failed to insert audit log:', insertError);
+                }
             } catch (err) {
-                console.error('Failed to log action:', err);
+                console.warn('Failed to log action:', err);
             }
         },
         [userId, userEmail]
@@ -82,6 +87,7 @@ export const useAdminActivityLogs = ({ userId, userEmail }: UseAdminActivityLogs
     return {
         activityLogs,
         logsLoading,
+        error,
         logSearchTerm,
         setLogSearchTerm,
         logPage,

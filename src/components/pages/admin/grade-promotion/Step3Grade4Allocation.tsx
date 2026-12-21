@@ -109,7 +109,7 @@ export const Step3Grade4Allocation: React.FC<Step3Grade4AllocationProps> = ({
                                         {total} siswa
                                     </span>
                                     <span className="text-slate-500 dark:text-slate-400 ml-2">
-                                        • Rata nilai: {stat?.avgScore || '-'}
+                                        • Rata nilai: {typeof stat?.avgScore === 'number' && !Number.isNaN(stat.avgScore) ? stat.avgScore : '-'}
                                     </span>
                                 </div>
                             </div>

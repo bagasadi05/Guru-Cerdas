@@ -11,12 +11,13 @@
  * @module hooks/useSemesterTransition
  */
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../services/supabase';
 import { useAuth } from './useAuth';
 import { useSemester, SemesterWithYear } from '../contexts/SemesterContext';
 import { useToast } from './useToast';
 import { logger } from '../services/logger';
+import { formatLocalDate } from './dashboard/dashboardHelpers';
 
 interface TransitionTarget {
     semester: SemesterWithYear;
@@ -42,6 +43,15 @@ interface SemesterTransitionState {
 
 const DISMISS_KEY = 'semester-transition-dismissed';
 
+function parseLocalDate(value: string): Date {
+    const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+    if (dateOnlyMatch) {
+        const [, year, month, day] = dateOnlyMatch;
+        return new Date(Number(year), Number(month) - 1, Number(day));
+    }
+    return new Date(value);
+}
+
 /**
  * Check if the user has dismissed the transition banner today.
  */
@@ -49,7 +59,7 @@ function isDismissedToday(): boolean {
     try {
         const stored = localStorage.getItem(DISMISS_KEY);
         if (!stored) return false;
-        const today = new Date().toISOString().slice(0, 10);
+        const today = formatLocalDate(new Date());
         return stored === today;
     } catch {
         return false;
@@ -65,6 +75,7 @@ export function useSemesterTransition(): SemesterTransitionState {
     const [isTransitioning, setIsTransitioning] = useState(false);
     const [isDismissed, setIsDismissed] = useState(() => isDismissedToday());
     const [autoCreatedTarget, setAutoCreatedTarget] = useState<TransitionTarget | null>(null);
+    const autoCreateAttemptedForRef = useRef<string | null>(null);
 
     // ──────────────────────────────────────────────────────────
     // 1. Determine if the active semester has ended
@@ -74,7 +85,7 @@ export function useSemesterTransition(): SemesterTransitionState {
         if (!activeSemester) return false;
         const today = new Date();
         today.setHours(0, 0, 0, 0);
-        const endDate = new Date(activeSemester.end_date);
+        const endDate = parseLocalDate(activeSemester.end_date);
         endDate.setHours(23, 59, 59, 999);
         return today > endDate;
     }, [activeSemester, isAdmin]);
@@ -102,10 +113,10 @@ export function useSemesterTransition(): SemesterTransitionState {
 
         // Case B: Next academic year's first semester (Genap → next year's Ganjil)
         if (activeSemester.semester_number === 2 && activeAcademicYear) {
-            // Find next academic year by looking for one whose start_date is after current year's end
-            const currentEndDate = new Date(activeAcademicYear.end_date);
+            const currentEndDate = parseLocalDate(activeAcademicYear.end_date);
+            currentEndDate.setHours(23, 59, 59, 999);
             const nextYear = semesters.find(s => {
-                const semStart = new Date(s.start_date);
+                const semStart = parseLocalDate(s.start_date);
                 return semStart > currentEndDate && s.semester_number === 1;
             });
             if (nextYear) {
@@ -120,52 +131,77 @@ export function useSemesterTransition(): SemesterTransitionState {
     }, [hasEnded, activeSemester, activeAcademicYear, semesters]);
 
     // ──────────────────────────────────────────────────────────
-    // 3. Auto-create next academic year if none exists
+    // 3. Auto-create next academic year (and missing semesters) if none exists
     // ──────────────────────────────────────────────────────────
     const createNextAcademicYear = useCallback(async () => {
         if (!user || !activeAcademicYear || !activeSemester) return;
         if (activeSemester.semester_number !== 2) return; // Only when Genap ends
+        if (autoCreateAttemptedForRef.current === activeSemester.id) return;
 
+        autoCreateAttemptedForRef.current = activeSemester.id;
         setIsCreating(true);
         try {
-            // Calculate next academic year dates
-            const currentEndYear = new Date(activeAcademicYear.end_date).getFullYear();
-            const nextStartYear = currentEndYear; // e.g., if current ends Jun 2026, next starts Jul 2026
+            // Calculate next academic year dates using local date parsing
+            const currentEndYear = parseLocalDate(activeAcademicYear.end_date).getFullYear();
+            const nextStartYear = currentEndYear;
             const nextYearName = `${nextStartYear}/${nextStartYear + 1}`;
 
             // Check if it already exists (race condition guard)
-            const { data: existingYear } = await supabase
+            const { data: existingYear, error: existingYearError } = await supabase
                 .from('academic_years')
                 .select('id')
                 .eq('name', nextYearName)
                 .is('deleted_at', null)
                 .maybeSingle();
 
-            if (existingYear) {
-                // Year exists but semesters might not be loaded yet, refresh
-                await refreshSemester();
-                return;
+            if (existingYearError) throw existingYearError;
+
+            let yearId = existingYear?.id;
+
+            if (!yearId) {
+                const newYearStart = `${nextStartYear}-07-01`;
+                const newYearEnd = `${nextStartYear + 1}-06-30`;
+
+                const { data: yearData, error: yearError } = await supabase
+                    .from('academic_years')
+                    .insert({
+                        name: nextYearName,
+                        start_date: newYearStart,
+                        end_date: newYearEnd,
+                        is_active: false,
+                        user_id: user.id,
+                    })
+                    .select('id')
+                    .single();
+
+                if (yearError) throw yearError;
+                yearId = yearData.id;
+            } else {
+                // Year exists: check if it already has semesters
+                const { data: existingSems, error: existingSemsError } = await supabase
+                    .from('semesters')
+                    .select('*, academic_years(*)')
+                    .eq('academic_year_id', yearId)
+                    .is('deleted_at', null);
+
+                if (existingSemsError) throw existingSemsError;
+
+                if (existingSems && existingSems.length > 0) {
+                    const ganjilSem = (existingSems as unknown as SemesterWithYear[]).find(
+                        s => s.semester_number === 1
+                    );
+                    if (ganjilSem) {
+                        setAutoCreatedTarget({
+                            semester: ganjilSem,
+                            academicYearName: nextYearName,
+                        });
+                    }
+                    await refreshSemester();
+                    return;
+                }
             }
 
-            // Create the new academic year
-            const newYearStart = `${nextStartYear}-07-01`;
-            const newYearEnd = `${nextStartYear + 1}-06-30`;
-
-            const { data: yearData, error: yearError } = await supabase
-                .from('academic_years')
-                .insert({
-                    name: nextYearName,
-                    start_date: newYearStart,
-                    end_date: newYearEnd,
-                    is_active: false,
-                    user_id: user.id,
-                })
-                .select()
-                .single();
-
-            if (yearError) throw yearError;
-
-            // Create 2 default semesters
+            // Create 2 default semesters (for newly created year or existing year without semesters)
             const sem1Start = `${nextStartYear}-07-01`;
             const sem1End = `${nextStartYear}-12-31`;
             const sem2Start = `${nextStartYear + 1}-01-01`;
@@ -173,10 +209,9 @@ export function useSemesterTransition(): SemesterTransitionState {
 
             const { data: semData, error: semError } = await supabase
                 .from('semesters')
-                 
                 .insert([
                     {
-                        academic_year_id: yearData.id,
+                        academic_year_id: yearId,
                         name: 'Ganjil',
                         semester_number: 1,
                         start_date: sem1Start,
@@ -186,7 +221,7 @@ export function useSemesterTransition(): SemesterTransitionState {
                         user_id: user.id,
                     },
                     {
-                        academic_year_id: yearData.id,
+                        academic_year_id: yearId,
                         name: 'Genap',
                         semester_number: 2,
                         start_date: sem2Start,
@@ -200,7 +235,6 @@ export function useSemesterTransition(): SemesterTransitionState {
 
             if (semError) throw semError;
 
-            // Set the target to the first semester of the new year
             const ganjilSem = (semData as unknown as SemesterWithYear[])?.find(s => s.semester_number === 1);
             if (ganjilSem) {
                 setAutoCreatedTarget({
@@ -219,7 +253,7 @@ export function useSemesterTransition(): SemesterTransitionState {
         }
     }, [user, activeAcademicYear, activeSemester, refreshSemester, toast]);
 
-    // Trigger auto-creation when semester ended & no next target found
+    // Trigger auto-creation once per ended semester when no next target found
     useEffect(() => {
         if (
             hasEnded
@@ -227,6 +261,7 @@ export function useSemesterTransition(): SemesterTransitionState {
             && !autoCreatedTarget
             && !isCreating
             && activeSemester?.semester_number === 2
+            && activeSemester?.id !== autoCreateAttemptedForRef.current
             && user
         ) {
             createNextAcademicYear();
@@ -244,25 +279,36 @@ export function useSemesterTransition(): SemesterTransitionState {
     const performTransition = useCallback(async () => {
         if (!target || !activeSemester) return;
 
+        const targetYearId = target.semester.academic_year_id;
+        if (!targetYearId) {
+            toast.error('Tahun ajaran untuk semester tujuan tidak ditemukan.');
+            return;
+        }
+
         setIsTransitioning(true);
         try {
-            // Lock the old semester
-            await supabase
-                .from('semesters')
-                .update({ is_locked: true })
-                .eq('id', activeSemester.id);
-
-            // Activate the next semester via RPC
+            // Activate the next semester via RPC first so a failed transition never leaves the old semester locked with no active successor
             const { error } = await supabase.rpc('activate_semester', {
                 p_semester_id: target.semester.id,
-                p_year_id: target.semester.academic_year_id ?? '',
+                p_year_id: targetYearId,
             });
 
             if (error) throw error;
 
-            toast.success(
-                `Berhasil beralih ke Semester ${target.semester.name} - ${target.academicYearName}! 🎉`
-            );
+            // Lock the old semester only after activation succeeds
+            const { error: lockError } = await supabase
+                .from('semesters')
+                .update({ is_locked: true })
+                .eq('id', activeSemester.id);
+
+            if (lockError) {
+                logger.error('Failed to lock previous semester after activation', lockError as unknown as Error, undefined, 'SemesterTransition');
+                toast.error('Semester baru aktif, tetapi gagal mengunci semester sebelumnya. Silakan kunci manual di Pengaturan.');
+            } else {
+                toast.success(
+                    `Berhasil beralih ke Semester ${target.semester.name} - ${target.academicYearName}! 🎉`
+                );
+            }
 
             // Clear dismiss state & auto-created target
             localStorage.removeItem(DISMISS_KEY);
@@ -283,7 +329,7 @@ export function useSemesterTransition(): SemesterTransitionState {
     // 6. Dismiss for today
     // ──────────────────────────────────────────────────────────
     const dismiss = useCallback(() => {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = formatLocalDate(new Date());
         localStorage.setItem(DISMISS_KEY, today);
         setIsDismissed(true);
     }, []);

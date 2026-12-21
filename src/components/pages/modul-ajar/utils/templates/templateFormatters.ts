@@ -2,10 +2,36 @@ import { normalizeSoalEvaluasi } from '../../../../../services/modulAjarAiGenera
 import { expandInlineLkpdLines, expandInlineOptions, LKPD_LABELS } from './lkpdFormatting';
 import type { FormState } from '../../types';
 
+export const escapeHtml = (value: unknown): string => {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+};
+
+export const sanitizeImageDataUrl = (value: unknown): string => {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (/^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^https:\/\/[^\s"'<>]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^\/(?!\/)[^\s"'<>]+$/.test(trimmed) || /^\.\.?\/[^\s"'<>]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+};
+
 export const sanitize = (text: unknown): string => {
   if (!text) return '';
   if (typeof text !== 'string') text = String(text);
-  return (text as string)
+  return escapeHtml(text)
     .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.*?)\*/g, '<em>$1</em>')
     .replace(/\*\*/g, '')
@@ -229,10 +255,9 @@ export const formatLkpdContent = (text: string): string => {
 export const formatEvaluasiContent = (text: string): string => {
   if (!text) return '<p>-</p>';
   const normalized = normalizeSoalEvaluasi(text);
-  const cleaned = sanitize(normalized);
-  let questions = cleaned.split(/(?=(?:^|\n)\s*\d+\.\s+)/g).filter((q) => q.trim() !== '');
+  let questions = normalized.split(/(?=(?:^|\n)\s*\d+\.\s+)/g).filter((q) => q.trim() !== '');
   if (questions.length <= 1) {
-    questions = cleaned.split('\n\n').filter((q) => q.trim() !== '');
+    questions = normalized.split('\n\n').filter((q) => q.trim() !== '');
   }
 
   return questions

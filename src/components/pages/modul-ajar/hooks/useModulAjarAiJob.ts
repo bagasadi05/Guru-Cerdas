@@ -1,5 +1,5 @@
 import type { ModulAiUsage } from '../../../../services/modulAjarAiCache';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { generateModulAjarAiContent, type ModulAjarPromptContext } from '../../../../services/modulAjarAiGenerator';
 import { FormState } from '../types';
 
@@ -80,14 +80,20 @@ export function useModulAjarAiJob(
   };
 
   /** Aborts pending requests and prevents later pipeline stages. */
-  const cancelJob = () => {
+  const cancelJob = useCallback(() => {
     runIdRef.current++;
     controllerRef.current?.abort();
     controllerRef.current = null;
     setJobStatus('idle');
     setIsSubmitting(false);
     setStartedAt(null);
-  };
+  }, []);
+
+  const resetJob = useCallback(() => {
+    cancelJob();
+    setErrorMessage(null);
+    setIsSubmitting(false);
+  }, [cancelJob]);
 
   return {
     jobStatus,
@@ -96,10 +102,6 @@ export function useModulAjarAiJob(
     startedAt,
     errorMessage,
     isSubmitting,
-    resetJob: () => {
-      cancelJob();
-      setErrorMessage(null);
-      setIsSubmitting(false);
-    }
+    resetJob,
   };
 }

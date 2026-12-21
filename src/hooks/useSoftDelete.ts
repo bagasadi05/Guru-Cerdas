@@ -33,7 +33,7 @@ export function useSoftDelete(options: UseSoftDeleteOptions) {
     const queryClient = useQueryClient();
     const { showUndoToast } = useUndoToastContext();
 
-    const entityLabels: Partial<Record<SoftDeleteEntity, string>> = {
+    const entityLabels: Record<SoftDeleteEntity, string> = {
         students: 'siswa',
         classes: 'kelas',
         attendance: 'absensi',
@@ -41,9 +41,27 @@ export function useSoftDelete(options: UseSoftDeleteOptions) {
         violations: 'pelanggaran',
         quiz_points: 'poin keaktifan',
         academic_records: 'nilai',
+        reports: 'laporan',
+        schedules: 'jadwal',
+        communications: 'komunikasi',
+        homework: 'PR',
+        extracurriculars: 'ekskul',
+        student_extracurriculars: 'anggota ekskul',
+        extracurricular_attendance: 'absensi ekskul',
+        extracurricular_grades: 'nilai ekskul',
+        extracurricular_students: 'siswa ekskul',
+        student_achievements: 'prestasi',
+        student_development_analyses: 'analisis perkembangan',
+        attitude_records: 'catatan sikap',
+        school_info: 'info sekolah',
+        announcements: 'pengumuman',
+        academic_years: 'tahun ajaran',
+        semesters: 'semester',
+        user_settings: 'pengaturan',
+        ph_schedules: 'jadwal PH',
     };
 
-    const label = entityLabel || entityLabels[entity];
+    const label = entityLabel || entityLabels[entity] || entity;
 
     // Single delete mutation
     const deleteMutation = useMutation({

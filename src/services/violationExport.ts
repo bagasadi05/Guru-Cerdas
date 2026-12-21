@@ -17,6 +17,28 @@ interface ViolationExportOptions {
     studentNameById?: Record<string, string>;
 }
 
+const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
+export const safeExcelCell = (value: unknown): string | number => {
+    if (typeof value === 'number') return value;
+    const str = value === null || value === undefined ? '' : String(value);
+    if (FORMULA_PREFIX_RE.test(str) || FORMULA_PREFIX_RE.test(str.trimStart())) {
+        return `'${str}`;
+    }
+    return str;
+};
+
+const parseLocalDate = (dateStr: string): Date => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+    if (match) {
+        return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    }
+    return new Date(dateStr);
+};
+
+const sanitizeFilePart = (value: string): string =>
+    value.replace(/[/\\:*?"<>|]/g, '_').replace(/\s+/g, '_').trim();
+
 const formatExportDate = () =>
     new Date().toLocaleDateString('id-ID', {
         day: 'numeric',
@@ -129,7 +151,7 @@ export const exportViolationsToPDF = async (options: ViolationExportOptions) => 
 
     // -- Table with improved styling --
     const tableBody = violations.map((v, index) => {
-        const formattedDate = new Date(v.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        const formattedDate = parseLocalDate(v.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
         const severity = v.severity ? (v.severity.charAt(0).toUpperCase() + v.severity.slice(1)) : '-';
         const status = v.follow_up_status === 'resolved' ? 'Selesai' :
             v.follow_up_status === 'in_progress' ? 'Proses' : 'Belum';
@@ -217,7 +239,7 @@ export const exportViolationsToPDF = async (options: ViolationExportOptions) => 
         addSignatureBlocks(doc, pageWidth, 25, teacherName);
     }
 
-    doc.save(`Pelanggaran_${studentName.replace(/\s+/g, '_')}_${className || 'Kelas'}_${buildExportFileName([])}.pdf`);
+    doc.save(`Pelanggaran_${sanitizeFilePart(studentName)}_${sanitizeFilePart(className || 'Kelas')}_${buildExportFileName([])}.pdf`);
 };
 
 /**
@@ -231,11 +253,11 @@ export const exportViolationsToExcel = async (options: ViolationExportOptions): 
 
     // 1. Header Information
     const ws_data: any[][] = [
-        [schoolName],
+        [safeExcelCell(schoolName)],
         ['LAPORAN PELANGGARAN SISWA'],
         [],
-        ['Nama Siswa', studentName],
-        ['Kelas', className || '-'],
+        ['Nama Siswa', safeExcelCell(studentName)],
+        ['Kelas', safeExcelCell(className || '-')],
         ['Tanggal Export', new Date().toLocaleDateString('id-ID')],
         ['Total Poin', `${totalPoints} poin`],
         ['Total Pelanggaran', violations.length],
@@ -247,13 +269,13 @@ export const exportViolationsToExcel = async (options: ViolationExportOptions): 
     violations.forEach((v, index) => {
         ws_data.push([
             index + 1,
-            new Date(v.date).toLocaleDateString('id-ID'),
-            v.description,
+            parseLocalDate(v.date).toLocaleDateString('id-ID'),
+            safeExcelCell(v.description),
             v.points,
-            v.severity || '-',
-            v.follow_up_status || 'pending',
-            v.follow_up_notes || '',
-            v.context_notes || ''
+            safeExcelCell(v.severity || '-'),
+            safeExcelCell(v.follow_up_status || 'pending'),
+            safeExcelCell(v.follow_up_notes || ''),
+            safeExcelCell(v.context_notes || '')
         ]);
     });
 
@@ -262,7 +284,7 @@ export const exportViolationsToExcel = async (options: ViolationExportOptions): 
     ws_data.push(['', 'Orang Tua/Wali', '', '', '', 'Wali Kelas']);
     ws_data.push([]);
     ws_data.push([]);
-    ws_data.push(['', '(___________________)', '', '', '', getTeacherSignatureText(teacherName)]);
+    ws_data.push(['', '(___________________)', '', '', '', safeExcelCell(getTeacherSignatureText(teacherName))]);
 
     const ws = XLSX.utils.aoa_to_sheet(ws_data);
 
@@ -281,7 +303,7 @@ export const exportViolationsToExcel = async (options: ViolationExportOptions): 
     ws['!cols'] = wscols;
 
     XLSX.utils.book_append_sheet(wb, ws, 'Pelanggaran');
-    await XLSX.writeFile(wb, `Pelanggaran_${studentName.replace(/\s+/g, '_')}_${className || 'Kelas'}_${buildExportFileName([])}.xlsx`);
+    await XLSX.writeFile(wb, `Pelanggaran_${sanitizeFilePart(studentName)}_${sanitizeFilePart(className || 'Kelas')}_${buildExportFileName([])}.xlsx`);
 };
 
 // ============================
@@ -456,7 +478,7 @@ export const exportBulkViolationsToPDF = async (
             // -- Violations Table --
             const tableBody = studentViolations.map((v, index) => [
                 index + 1,
-                new Date(v.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+                parseLocalDate(v.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }),
                 v.description,
                 v.points,
                 v.severity ? (v.severity.charAt(0).toUpperCase() + v.severity.slice(1)) : '-',
@@ -521,7 +543,7 @@ export const exportBulkViolationsToPDF = async (
     });
 
     const safeMonthSegment = monthSlug ? `_${monthSlug.replace(/[^0-9A-Za-z-]/g, '')}` : '';
-    const filename = `Pelanggaran_Kelas_${className.replace(/\s+/g, '_')}${safeMonthSegment}_${buildExportFileName([])}.pdf`;
+    const filename = `Pelanggaran_Kelas_${sanitizeFilePart(className)}${safeMonthSegment}_${buildExportFileName([])}.pdf`;
     doc.save(filename);
     return { exportedCount: sortedStudentIds.length, filename };
 };
@@ -530,26 +552,42 @@ export const exportBulkViolationsToPDF = async (
  * Export Class Violations to Excel - One Sheet Per Student (Report Card Style)
  */
 export const exportBulkViolationsToExcel = async (options: BulkViolationExportOptions) => {
-    const { className, schoolName, violations, students, teacherName } = options;
+    const {
+        className,
+        schoolName,
+        violations,
+        students,
+        teacherName,
+        includeStudentsWithoutViolations = false,
+        semesterLabel,
+        monthSlug,
+    } = options;
     const XLSX = await getXLSX();
     const workbook = XLSX.utils.book_new();
 
     // Create student lookup map
     const studentMap = new Map(students.map(s => [s.id, s.name]));
 
-    // Group violations by student
+    // Group violations by student and sort each student's records chronologically
     const groupedByStudent = new Map<string, ViolationRow[]>();
     violations.forEach(v => {
         const existing = groupedByStudent.get(v.student_id) || [];
         existing.push(v);
         groupedByStudent.set(v.student_id, existing);
     });
+    groupedByStudent.forEach((list) => {
+        list.sort((a, b) => a.date.localeCompare(b.date));
+    });
 
-    // Sort students alphabetically
-    const sortedStudentIds = Array.from(groupedByStudent.keys()).sort((a, b) => {
+    // Determine target students (alphabetically sorted by Indonesian locale)
+    const candidateIds = includeStudentsWithoutViolations
+        ? Array.from(new Set([...students.map(s => s.id), ...groupedByStudent.keys()]))
+        : Array.from(groupedByStudent.keys());
+
+    const sortedStudentIds = candidateIds.sort((a, b) => {
         const nameA = studentMap.get(a) || '';
         const nameB = studentMap.get(b) || '';
-        return nameA.localeCompare(nameB);
+        return nameA.localeCompare(nameB, 'id');
     });
 
     const dateStr = new Date().toLocaleDateString('id-ID', {
@@ -575,11 +613,12 @@ export const exportBulkViolationsToExcel = async (options: BulkViolationExportOp
         }
         usedSheetNames.add(sheetName);
         const rows: (string | number)[][] = [
-            [schoolName.toUpperCase()],
+            [safeExcelCell(schoolName.toUpperCase())],
             ['LAPORAN PELANGGARAN SISWA'],
             [],
-            ['Nama Siswa:', studentName],
-            ['Kelas:', className],
+            ['Nama Siswa:', safeExcelCell(studentName)],
+            ['Kelas:', safeExcelCell(className)],
+            ...(semesterLabel ? [['Periode:', safeExcelCell(semesterLabel)]] : []),
             ['Tanggal:', dateStr],
             ['Total Pelanggaran:', `${studentViolations.length} (${totalPoints} poin)`],
             [],
@@ -589,14 +628,14 @@ export const exportBulkViolationsToExcel = async (options: BulkViolationExportOp
         studentViolations.forEach((v, idx) => {
             rows.push([
                 idx + 1,
-                new Date(v.date).toLocaleDateString('id-ID'),
-                v.description,
+                parseLocalDate(v.date).toLocaleDateString('id-ID'),
+                safeExcelCell(v.description),
                 v.points,
-                v.severity ? (v.severity.charAt(0).toUpperCase() + v.severity.slice(1)) : '-',
+                safeExcelCell(v.severity ? (v.severity.charAt(0).toUpperCase() + v.severity.slice(1)) : '-'),
                 v.follow_up_status === 'resolved' ? 'Selesai' :
                     v.follow_up_status === 'in_progress' ? 'Proses' : 'Belum',
-                v.follow_up_notes || '',
-                v.context_notes || ''
+                safeExcelCell(v.follow_up_notes || ''),
+                safeExcelCell(v.context_notes || '')
             ]);
         });
 
@@ -605,7 +644,7 @@ export const exportBulkViolationsToExcel = async (options: BulkViolationExportOp
         rows.push(['', 'Orang Tua/Wali', '', '', '', 'Wali Kelas']);
         rows.push([]);
         rows.push([]);
-        rows.push(['', '(___________________)', '', '', '', getTeacherSignatureText(teacherName)]);
+        rows.push(['', '(___________________)', '', '', '', safeExcelCell(getTeacherSignatureText(teacherName))]);
 
         const worksheet = XLSX.utils.aoa_to_sheet(rows);
         worksheet['!merges'] = [
@@ -626,5 +665,6 @@ export const exportBulkViolationsToExcel = async (options: BulkViolationExportOp
         XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
     });
 
-    await XLSX.writeFile(workbook, `Pelanggaran_Kelas_${className.replace(/\s+/g, '_')}_${buildExportFileName([])}.xlsx`);
+    const safeMonthSegment = monthSlug ? `_${monthSlug.replace(/[^0-9A-Za-z-]/g, '')}` : '';
+    await XLSX.writeFile(workbook, `Pelanggaran_Kelas_${sanitizeFilePart(className)}${safeMonthSegment}_${buildExportFileName([])}.xlsx`);
 };

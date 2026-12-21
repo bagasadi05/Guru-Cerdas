@@ -74,7 +74,18 @@ export const AIInsightWidget: React.FC<AIInsightWidgetProps> = ({
 
   // Error state
   if (error) {
-    return <p className="text-sm text-red-400">{error}</p>;
+    return (
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/20">
+        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+        <Button
+          onClick={generateInsight}
+          variant="outline"
+          className="min-h-[44px] shrink-0"
+        >
+          Coba Lagi
+        </Button>
+      </div>
+    );
   }
 
   // Empty state - prompt to generate
@@ -110,9 +121,9 @@ export const AIInsightWidget: React.FC<AIInsightWidgetProps> = ({
             <p className="font-bold text-slate-800 dark:text-slate-200">
               Siswa Berprestasi
             </p>
-            {insight.positive_highlights.map((item) => (
+            {insight.positive_highlights.map((item, idx) => (
               <p
-                key={item.student_name}
+                key={`${item.student_id || item.student_name}-${idx}`}
                 className="text-slate-600 dark:text-slate-400 mt-1"
               >
                 {item.student_id ? (
@@ -144,9 +155,9 @@ export const AIInsightWidget: React.FC<AIInsightWidgetProps> = ({
             <p className="font-bold text-slate-800 dark:text-slate-200">
               Perlu Perhatian
             </p>
-            {insight.areas_for_attention.map((item) => (
+            {insight.areas_for_attention.map((item, idx) => (
               <p
-                key={item.student_name}
+                key={`${item.student_id || item.student_name}-${idx}`}
                 className="text-slate-600 dark:text-slate-400 mt-1"
               >
                 {item.student_id ? (

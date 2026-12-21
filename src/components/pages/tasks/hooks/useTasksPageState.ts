@@ -3,6 +3,7 @@ import { useAuth } from '../../../../hooks/useAuth';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '../../../../hooks/useToast';
 import { useSoftDelete } from '../../../../hooks/useSoftDelete';
+import { queryKeys } from '../../../../lib/queryKeys';
 import { supabase } from '../../../../services/supabase';
 import { ValidationService } from '../../../../services/ValidationService';
 import { TaskRow, TaskInsert, TaskStatus, TaskStats } from '../types';
@@ -23,10 +24,15 @@ export const useTasksPageState = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingTask, setEditingTask] = useState<TaskRow | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
-    const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
+    const [updatingTaskIds, setUpdatingTaskIds] = useState<Set<string>>(() => new Set());
     const [mobileActiveTab, setMobileActiveTab] = useState<TaskStatus>('todo');
     const [taskToDeleteId, setTaskToDeleteId] = useState<string | null>(null);
     const [isConfirmingClearAll, setIsConfirmingClearAll] = useState(false);
+
+    const updatingTaskId = useMemo(
+        () => updatingTaskIds.values().next().value ?? null,
+        [updatingTaskIds]
+    );
 
     // Form state
     const [title, setTitle] = useState('');
@@ -34,6 +40,11 @@ export const useTasksPageState = () => {
     const [dueDate, setDueDate] = useState('');
     const [status, setStatus] = useState<TaskStatus>('todo');
     const [errors, setErrors] = useState<Record<string, string>>({});
+
+    const invalidateTaskAndDashboardQueries = () => {
+        queryClient.invalidateQueries({ queryKey: ['tasks'] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
+    };
 
     const isPastDate = useMemo(() => {
         if (!dueDate) return false;
@@ -75,7 +86,7 @@ export const useTasksPageState = () => {
             if (error) throw error;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['tasks'] });
+            invalidateTaskAndDashboardQueries();
             toast.success('Tugas berhasil ditambahkan');
             resetForm();
             setIsModalOpen(false);
@@ -85,11 +96,16 @@ export const useTasksPageState = () => {
 
     const updateTaskMutation = useMutation({
         mutationFn: async ({ id, updates }: { id: string; updates: Partial<TaskRow> }) => {
-            const { error } = await supabase.from('tasks').update(updates).eq('id', id);
+            if (!user) throw new Error('Pengguna tidak terautentikasi');
+            const { error } = await supabase
+                .from('tasks')
+                .update(updates)
+                .eq('id', id)
+                .eq('user_id', user.id);
             if (error) throw error;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['tasks'] });
+            invalidateTaskAndDashboardQueries();
             toast.success('Tugas berhasil diperbarui');
             resetForm();
             setIsModalOpen(false);
@@ -108,6 +124,10 @@ export const useTasksPageState = () => {
         mutationFn: async (id: string) => {
             await softDeleteTask(id);
         },
+        onSuccess: () => {
+            invalidateTaskAndDashboardQueries();
+            setTaskToDeleteId(null);
+        },
     });
 
     const clearCompletedTasksMutation = useMutation({
@@ -117,30 +137,58 @@ export const useTasksPageState = () => {
             if (completedTaskIds.length === 0) return;
             await softDeleteBulkTasks(completedTaskIds);
         },
+        onSuccess: () => {
+            invalidateTaskAndDashboardQueries();
+            setIsConfirmingClearAll(false);
+        },
     });
 
     const updateStatusMutation = useMutation({
         mutationFn: async ({ id, newStatus }: { id: string; newStatus: TaskStatus }) => {
-            setUpdatingTaskId(id);
-            const { error } = await supabase.from('tasks').update({ status: newStatus }).eq('id', id);
+            if (!user) throw new Error('Pengguna tidak terautentikasi');
+            setUpdatingTaskIds((prev) => {
+                const next = new Set(prev);
+                next.add(id);
+                return next;
+            });
+            const { error } = await supabase
+                .from('tasks')
+                .update({ status: newStatus, completed: newStatus === 'done' })
+                .eq('id', id)
+                .eq('user_id', user.id);
             if (error) throw error;
         },
         onSuccess: (_, variables) => {
-            queryClient.invalidateQueries({ queryKey: ['tasks'] });
+            invalidateTaskAndDashboardQueries();
             toast.success(`Status diubah ke ${statusConfig[variables.newStatus].title}`);
-            setUpdatingTaskId(null);
+            setUpdatingTaskIds((prev) => {
+                const next = new Set(prev);
+                next.delete(variables.id);
+                return next;
+            });
         },
-        onError: () => {
+        onError: (_, variables) => {
             toast.error('Gagal mengubah status');
-            setUpdatingTaskId(null);
+            setUpdatingTaskIds((prev) => {
+                const next = new Set(prev);
+                next.delete(variables.id);
+                return next;
+            });
         },
     });
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!user) return;
+        if (createTaskMutation.isPending || updateTaskMutation.isPending) return;
 
-        const validationResult = ValidationService.validateForm({ title }, taskRules);
+        const trimmedTitle = title.trim();
+        const trimmedDescription = description.trim();
+
+        const validationResult = ValidationService.validateForm(
+            { title: trimmedTitle, description: trimmedDescription },
+            taskRules
+        );
         if (!validationResult.isValid) {
             setErrors(validationResult.errors);
             return;
@@ -150,15 +198,22 @@ export const useTasksPageState = () => {
         if (editingTask) {
             updateTaskMutation.mutate({
                 id: editingTask.id,
-                updates: { title, description: description || null, due_date: dueDate || null, status },
+                updates: {
+                    title: trimmedTitle,
+                    description: trimmedDescription || null,
+                    due_date: dueDate || null,
+                    status,
+                    completed: status === 'done',
+                },
             });
         } else {
             createTaskMutation.mutate({
                 user_id: user.id,
-                title,
-                description: description || null,
+                title: trimmedTitle,
+                description: trimmedDescription || null,
                 due_date: dueDate || null,
                 status,
+                completed: status === 'done',
             });
         }
     };
@@ -179,6 +234,9 @@ export const useTasksPageState = () => {
     };
 
     const handleStatusChange = (id: string, newStatus: TaskStatus) => {
+        if (!user) return;
+        const currentTask = tasks.find((t) => t.id === id);
+        if (currentTask && currentTask.status === newStatus) return;
         updateStatusMutation.mutate({ id, newStatus });
     };
 
@@ -233,6 +291,8 @@ export const useTasksPageState = () => {
         mobileActiveTab,
         setMobileActiveTab,
         updatingTaskId,
+        updatingTaskIds,
+        isDeletePending: deleteTaskMutation.isPending,
         isModalOpen,
         setIsModalOpen,
         editingTask,

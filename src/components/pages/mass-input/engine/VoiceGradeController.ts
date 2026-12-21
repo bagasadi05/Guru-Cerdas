@@ -134,6 +134,13 @@ export class VoiceGradeController {
 
         this.isSupported = this.speechPort.isSupported();
         this.state = this.buildState();
+
+        void this.speechPort.isBrave?.().then((brave) => {
+            if (brave && !this.isBrave) {
+                this.isBrave = true;
+                this.emitChange();
+            }
+        }).catch(() => {});
     }
 
     public updateRosterAndScores(students: StudentItem[], scores: Record<string, string>): void {
@@ -204,6 +211,17 @@ export class VoiceGradeController {
     }
 
     public setActiveTab(tab: VoiceMode): void {
+        if (this.activeTab === tab) return;
+        if (this.advanceTimer) {
+            clearTimeout(this.advanceTimer);
+            this.advanceTimer = null;
+        }
+        if (this.interimDebounceTimer) {
+            clearTimeout(this.interimDebounceTimer);
+            this.interimDebounceTimer = null;
+        }
+        this.recentlySavedId = null;
+        this.interimText = '';
         this.activeTab = tab;
         this.emitChange();
     }
@@ -287,6 +305,13 @@ export class VoiceGradeController {
             this.errorMessage = 'Browser Anda tidak mendukung Web Speech API. Disarankan menggunakan Google Chrome atau Microsoft Edge.';
             this.emitChange();
             return;
+        }
+
+        if (!this.isBrave && typeof navigator !== 'undefined' && 'brave' in navigator) {
+            const braveDetected = await this.speechPort.isBrave?.().catch(() => false);
+            if (braveDetected) {
+                this.isBrave = true;
+            }
         }
 
         if (this.isBrave) {
@@ -667,7 +692,8 @@ export class VoiceGradeController {
         if (parsedResults.length === 0) return;
 
         const updatedPairs = [...this.recognizedPairs];
-        let hasNew = false;
+        let addedCount = 0;
+        let overwrittenPairs = 0;
 
         parsedResults.forEach((newPair) => {
             const existingIdx = updatedPairs.findIndex(
@@ -675,16 +701,23 @@ export class VoiceGradeController {
             );
             if (existingIdx !== -1) {
                 updatedPairs[existingIdx] = newPair;
+                overwrittenPairs += 1;
             } else {
                 updatedPairs.push(newPair);
-                hasNew = true;
+                addedCount += 1;
             }
         });
 
         this.recognizedPairs = updatedPairs;
-        if (hasNew) {
+        if (addedCount > 0 || overwrittenPairs > 0) {
             if (this.soundEnabled) this.audioPort.playSuccess();
-            this.showFeedback(`Terdeteksi ${parsedResults.length} nilai baru`, 'success');
+            if (addedCount > 0 && overwrittenPairs > 0) {
+                this.showFeedback(`Terdeteksi ${addedCount} nilai baru (${overwrittenPairs} diperbarui)`, 'success');
+            } else if (overwrittenPairs > 0) {
+                this.showFeedback(`${overwrittenPairs} nilai dalam daftar diperbarui`, 'command');
+            } else {
+                this.showFeedback(`Terdeteksi ${addedCount} nilai baru`, 'success');
+            }
         }
         this.emitChange();
     }
@@ -696,9 +729,11 @@ export class VoiceGradeController {
     }
 
     public updatePairScore(index: number, newScore: number): void {
+        if (!Number.isFinite(newScore)) return;
         if (this.recognizedPairs[index]) {
+            const clampedScore = Math.max(0, Math.min(100, newScore));
             const updated = [...this.recognizedPairs];
-            updated[index] = { ...updated[index], score: newScore };
+            updated[index] = { ...updated[index], score: clampedScore };
             this.recognizedPairs = updated;
             this.emitChange();
         }
@@ -752,14 +787,17 @@ export class VoiceGradeController {
                 previousScore: prev,
                 appliedScore: String(pair.score),
             });
-            if (prev) overwritten += 1;
+            if (prev && prev.trim() !== '') overwritten += 1;
             this.onScoreChange(pair.studentId, String(pair.score));
             this.scores[pair.studentId] = String(pair.score);
         });
 
         this.lastBatchAppliedRecords = batchUndoSnapshot;
         if (this.soundEnabled) this.audioPort.playSuccess();
-        this.showFeedback(`✓ Berhasil menerapkan ${validPairs.length} nilai`, 'success');
+        const feedbackText = overwritten > 0
+            ? `✓ Berhasil menerapkan ${validPairs.length} nilai (${overwritten} menimpa nilai lama)`
+            : `✓ Berhasil menerapkan ${validPairs.length} nilai`;
+        this.showFeedback(feedbackText, 'success');
         this.recognizedPairs = [];
         this.emitChange();
 

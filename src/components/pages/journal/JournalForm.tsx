@@ -9,12 +9,24 @@ import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Input';
 import { CustomDropdown } from '../../ui/CustomDropdown';
 import { Textarea } from '../../ui/Textarea';
-import { journalSchema, JournalFormValues } from './schemas';
+import { journalSchema, isSafeHttpUrl, JournalFormValues } from './schemas';
 import { useCreateJournal, useUpdateJournal } from '../../../hooks/useTeachingJournals';
 import journalService from '../../../services/journalService';
 import type { TeachingJournal } from '../../../types/teachingJournal';
 import { MarkdownToolbar } from '../../ui/MarkdownToolbar';
 import { SUBJECTS } from '../../../constants/subjects';
+
+const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+const ALLOWED_ATTACHMENT_EXTENSIONS = new Set(['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx']);
+const ATTACHMENT_ACCEPT =
+  '.pdf,.jpg,.jpeg,.png,.doc,.docx,application/pdf,image/jpeg,image/png,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 interface ClassOption {
   id: string;
@@ -26,6 +38,7 @@ interface JournalFormProps {
   onClose: () => void;
   journal?: TeachingJournal | null;
   classes: ClassOption[];
+  isSemesterLocked?: boolean;
   prefillValues?: {
     class_id?: string;
     subject?: string;
@@ -39,6 +52,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
   onClose,
   journal,
   classes,
+  isSemesterLocked = false,
   prefillValues,
 }) => {
   const { user } = useAuth();
@@ -124,21 +138,43 @@ export const JournalForm: React.FC<JournalFormProps> = ({
   const { ref: activitiesRegisterRef, ...activitiesRegisterProps } = register('activities');
   const { ref: notesRegisterRef, ...notesRegisterProps } = register('notes');
 
-  const handleClose = () => {
+  const forceClose = () => {
     reset();
     setUploadedFileName('');
     onClose();
   };
 
-  const createJournal = useCreateJournal(handleClose);
-  const updateJournal = useUpdateJournal(handleClose);
+  const createJournal = useCreateJournal(forceClose);
+  const updateJournal = useUpdateJournal(forceClose);
+  const isPending = createJournal.isPending || updateJournal.isPending;
+
+  const handleClose = () => {
+    if (isPending || isUploading || isRemoving) return;
+    forceClose();
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
+    if (isSemesterLocked) {
+      toast.error('Semester sedang terkunci dan lampiran tidak dapat diubah.');
+      e.target.value = '';
+      return;
+    }
+
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    const isMimeValid = file.type
+      ? ALLOWED_ATTACHMENT_MIME_TYPES.has(file.type.toLowerCase())
+      : ALLOWED_ATTACHMENT_EXTENSIONS.has(ext);
+    if (!isMimeValid || (ext && !ALLOWED_ATTACHMENT_EXTENSIONS.has(ext))) {
+      toast.error('Format file tidak didukung. Gunakan PDF, JPG, PNG, DOC, atau DOCX.');
+      e.target.value = '';
+      return;
+    }
 
     if (file.size > 5 * 1024 * 1024) {
       toast.error('Ukuran file maksimal 5MB');
+      e.target.value = '';
       return;
     }
 
@@ -157,6 +193,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
   };
 
   const handleRemoveAttachment = async () => {
+    if (isSemesterLocked) return;
     const currentUrl = getValues('attachment_url');
     if (!currentUrl) return;
 
@@ -174,10 +211,8 @@ export const JournalForm: React.FC<JournalFormProps> = ({
     }
   };
 
-  const isPending = createJournal.isPending || updateJournal.isPending;
-
   const onSubmit = (data: JournalFormValues) => {
-    if (isPending || isUploading || isRemoving) return;
+    if (isPending || isUploading || isRemoving || isSemesterLocked) return;
     const payload = {
       ...data,
       schedule_id: prefillValues?.schedule_id || journal?.schedule_id || null,
@@ -201,7 +236,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            <label htmlFor="journal-class" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               Kelas <span className="text-rose-500">*</span>
             </label>
             <Controller
@@ -210,6 +245,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
               render={({ field }) => (
                 <div>
                   <CustomDropdown
+                    id="journal-class"
                     value={field.value || ''}
                     onChange={field.onChange}
                     placeholder="-- Pilih Kelas --"
@@ -225,7 +261,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
           </div>
 
           <div>
-            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            <label htmlFor="journal-subject" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               Mata Pelajaran <span className="text-rose-500">*</span>
             </label>
             <Controller
@@ -234,6 +270,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
               render={({ field }) => (
                 <div>
                   <CustomDropdown
+                    id="journal-subject"
                     value={field.value || ''}
                     onChange={field.onChange}
                     placeholder="-- Pilih Mapel --"
@@ -251,10 +288,11 @@ export const JournalForm: React.FC<JournalFormProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            <label htmlFor="journal-date" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               Tanggal <span className="text-rose-500">*</span>
             </label>
             <Input
+              id="journal-date"
               type="date"
               {...register('date')}
               error={errors.date?.message}
@@ -262,15 +300,17 @@ export const JournalForm: React.FC<JournalFormProps> = ({
           </div>
 
           <div>
-            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            <label htmlFor="journal-meeting-number" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               Pertemuan Ke (Opsional)
             </label>
             <Input
+              id="journal-meeting-number"
               type="number"
               min="1"
+              step="1"
               placeholder="Contoh: 1, 2, 3"
               {...register('meeting_number', {
-                setValueAs: (v) => (v === '' ? null : Number(v)),
+                setValueAs: (v) => (v === '' || v === null || v === undefined ? null : Number(v)),
               })}
               error={errors.meeting_number?.message}
             />
@@ -278,10 +318,11 @@ export const JournalForm: React.FC<JournalFormProps> = ({
         </div>
 
         <div>
-          <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+          <label htmlFor="journal-topic" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
             Materi / Topik Pelajaran <span className="text-rose-500">*</span>
           </label>
           <Input
+            id="journal-topic"
             type="text"
             placeholder="Contoh: Bab 2 Aljabar - Operasi Hitung Suku Banyak"
             {...register('topic')}
@@ -290,10 +331,11 @@ export const JournalForm: React.FC<JournalFormProps> = ({
         </div>
 
         <div>
-          <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+          <label htmlFor="journal-objectives" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
             Tujuan Pembelajaran (Opsional)
           </label>
           <Textarea
+            id="journal-objectives"
             rows={2}
             placeholder="Contoh: Siswa memahami konsep perkalian suku banyak dan mampu menyelesaikan soal cerita dengan benar"
             {...register('objectives')}
@@ -304,7 +346,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
         </div>
 
         <div>
-          <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+          <label htmlFor="journal-activities" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
             Aktivitas Kegiatan Pembelajaran di Kelas (Opsional)
           </label>
           <div className="flex flex-col">
@@ -313,6 +355,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
               onChange={(val) => setValue('activities', val, { shouldValidate: true })}
             />
             <Textarea
+              id="journal-activities"
               rows={3}
               placeholder="Contoh: Apersepsi materi sebelumnya, kerja kelompok menyelesaikan lembar kerja (LKS), presentasi kelompok dan kuis singkat"
               {...activitiesRegisterProps}
@@ -329,7 +372,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
         </div>
 
         <div>
-          <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+          <label htmlFor="journal-notes" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
             Catatan Khusus / Kejadian di Kelas (Opsional)
           </label>
           <div className="flex flex-col">
@@ -338,6 +381,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
               onChange={(val) => setValue('notes', val, { shouldValidate: true })}
             />
             <Textarea
+              id="journal-notes"
               rows={2}
               placeholder="Contoh: 2 siswa izin sakit ke UKS, sebagian besar siswa aktif bertanya pada bagian pembagian suku banyak"
               {...notesRegisterProps}
@@ -354,7 +398,7 @@ export const JournalForm: React.FC<JournalFormProps> = ({
         </div>
 
         <div>
-          <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+          <label htmlFor="journal-attachment" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
             Lampiran File / Foto KBM (Opsional)
           </label>
           {getValues('attachment_url') ? (
@@ -366,21 +410,24 @@ export const JournalForm: React.FC<JournalFormProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href={getValues('attachment_url') || '#'}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 px-2 py-1"
-                >
-                  Lihat
-                </a>
+                {isSafeHttpUrl(getValues('attachment_url')) && (
+                  <a
+                    href={getValues('attachment_url')!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300 px-2 py-1"
+                  >
+                    Lihat
+                  </a>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
+                  aria-label="Hapus lampiran"
                   className="h-8 w-8 text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-lg"
                   onClick={handleRemoveAttachment}
-                  disabled={isRemoving}
+                  disabled={isRemoving || isSemesterLocked}
                 >
                   {isRemoving ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -391,30 +438,39 @@ export const JournalForm: React.FC<JournalFormProps> = ({
               </div>
             </div>
           ) : (
-            <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl cursor-pointer hover:border-emerald-500 dark:hover:border-emerald-500 hover:bg-slate-50/50 dark:hover:bg-slate-900/20 transition-all">
+            <label
+              htmlFor="journal-attachment"
+              className={`flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl transition-all ${
+                isSemesterLocked
+                  ? 'opacity-60 cursor-not-allowed'
+                  : 'cursor-pointer hover:border-emerald-500 dark:hover:border-emerald-500 hover:bg-slate-50/50 dark:hover:bg-slate-900/20'
+              }`}
+            >
               <div className="flex flex-col items-center justify-center py-4">
                 {isUploading ? (
                   <>
                     <Loader2 className="w-6 h-6 mb-1 text-emerald-500 animate-spin" />
-                    <p className="text-xs text-slate-500 dark:text-slate-400">Mengunggah file...</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">Mengunggah file...</p>
                   </>
                 ) : (
                   <>
-                    <Upload className="w-6 h-6 mb-1 text-slate-400" />
-                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <Upload className="w-6 h-6 mb-1 text-slate-500 dark:text-slate-400" />
+                    <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
                       Klik untuk memilih file lampiran atau foto KBM
                     </p>
-                    <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
-                      Format: PDF, JPG, PNG, DOC (maks. 5MB)
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                      Format: PDF, JPG, PNG, DOC, DOCX (maks. 5MB)
                     </p>
                   </>
                 )}
               </div>
               <input
+                id="journal-attachment"
                 type="file"
+                accept={ATTACHMENT_ACCEPT}
                 className="hidden"
                 onChange={handleFileChange}
-                disabled={isUploading}
+                disabled={isUploading || isSemesterLocked}
               />
             </label>
           )}
@@ -432,7 +488,8 @@ export const JournalForm: React.FC<JournalFormProps> = ({
           </Button>
           <Button
             type="submit"
-            disabled={isPending || isUploading || isRemoving}
+            disabled={isPending || isUploading || isRemoving || isSemesterLocked}
+            title={isSemesterLocked ? 'Semester sedang terkunci' : undefined}
             className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-md shadow-emerald-600/10"
           >
             {isPending ? (

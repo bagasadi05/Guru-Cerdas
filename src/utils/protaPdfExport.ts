@@ -9,6 +9,7 @@
 
 import { getJsPDF, getAutoTable } from './dynamicImports';
 import { addOfficialMadrasahKop, ensureLogosLoaded } from './pdfHeaderUtils';
+import { toSafeFileName } from './perangkatAjarPackage';
 import type { DocumentIdentity, ProtaItem, ProtaValidationResult } from '../types/perangkatAjar';
 
 export interface ExportProtaPdfOptions {
@@ -122,8 +123,12 @@ export async function exportProtaToPdf({
     .filter((i) => i.semesterNumber === 2)
     .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
 
-  const totalJpSem1 = sem1Items.reduce((acc, it) => acc + (it.targetJp || 0), 0);
-  const totalJpSem2 = sem2Items.reduce((acc, it) => acc + (it.targetJp || 0), 0);
+  const safeJp = (val: unknown) => {
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  const totalJpSem1 = sem1Items.reduce((acc, it) => acc + safeJp(it.targetJp), 0);
+  const totalJpSem2 = sem2Items.reduce((acc, it) => acc + safeJp(it.targetJp), 0);
 
   const elementLabel = identity.curriculum === 'K13' ? 'Kompetensi Inti' : 'Elemen / Domain';
   const objectiveLabel = identity.curriculum === 'K13' ? 'Kompetensi Dasar (KD)' : 'Alur Tujuan Pembelajaran (ATP / TP)';
@@ -252,7 +257,7 @@ export async function exportProtaToPdf({
 
   // ── 6. Save ──
   const cleanGrade = (identity.gradeLevel || '').replace(/\s+/g, '_');
-  const filename = `Prota_${identity.subject.replace(/\s+/g, '_')}_${cleanGrade}.pdf`;
+  const filename = toSafeFileName(`Prota_${(identity.subject || '').replace(/\s+/g, '_')}_${cleanGrade}.pdf`);
   doc.save(filename);
 }
 
@@ -277,10 +282,12 @@ function drawSignatures(
   doc.text(identity.principalRole || 'Kepala Madrasah', leftX, y);
   y += 12; // Standard space for signature / stamp
   doc.setFont('helvetica', 'bold');
-  const principalName = identity.principalName || 'H. Masturi, S.Pd.I.';
-  doc.text(principalName, leftX, y);
+  const principalName = identity.principalName || '';
+  if (principalName) {
+    doc.text(principalName, leftX, y);
+  }
   doc.setLineWidth(0.3);
-  doc.line(leftX, y + 0.5, leftX + doc.getTextWidth(principalName), y + 0.5);
+  doc.line(leftX, y + 0.5, leftX + Math.max(doc.getTextWidth(principalName), 35), y + 0.5);
   y += 3.5;
   doc.setFont('helvetica', 'normal');
   doc.text(
@@ -300,9 +307,11 @@ function drawSignatures(
   doc.text(identity.teacherRole || 'Guru Mata Pelajaran', rightX, y);
   y += 12; // Standard space for signature
   doc.setFont('helvetica', 'bold');
-  const teacherName = identity.teacherName || 'Bagas Riyadi, S.Pd';
-  doc.text(teacherName, rightX, y);
-  doc.line(rightX, y + 0.5, rightX + doc.getTextWidth(teacherName), y + 0.5);
+  const teacherName = identity.teacherName || '';
+  if (teacherName) {
+    doc.text(teacherName, rightX, y);
+  }
+  doc.line(rightX, y + 0.5, rightX + Math.max(doc.getTextWidth(teacherName), 35), y + 0.5);
   y += 3.5;
   doc.setFont('helvetica', 'normal');
   doc.text(

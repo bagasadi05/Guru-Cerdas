@@ -5,6 +5,10 @@
  */
 
 import { supabase } from './supabase';
+import { fetchAllPages } from '../utils/fetchAllPages';
+
+const STUDENT_ID_CHUNK_SIZE = 150;
+const LOCKED_SEMESTER_MESSAGE = 'Semester ini sedang terkunci dan tidak dapat diubah.';
 
 export interface MissingWeekday {
     date: string;
@@ -80,6 +84,25 @@ export function formatIndonesianWeekdayDate(dateStr: string): { dayName: string;
     };
 }
 
+async function isSemesterLockedForDate(dateStr: string): Promise<boolean> {
+    if (typeof supabase?.from !== 'function') return false;
+    const table: any = supabase.from('semesters');
+    if (typeof table?.select !== 'function') return false;
+    const q1: any = table.select('id, is_locked');
+    if (typeof q1?.lte !== 'function') return false;
+    const q2: any = q1.lte('start_date', dateStr);
+    if (typeof q2?.gte !== 'function') return false;
+    const q3: any = q2.gte('end_date', dateStr);
+    if (typeof q3?.is !== 'function') return false;
+    const q4: any = q3.is('deleted_at', null);
+    const finalQuery = typeof q4?.limit === 'function' ? q4.limit(1) : q4;
+    const { data, error } = await finalQuery;
+    if (error) {
+        throw error;
+    }
+    return Boolean(Array.isArray(data) && data.length > 0 && data[0]?.is_locked === true);
+}
+
 export const attendanceAutoFillService = {
     /**
      * Calls database RPC to auto-fill missing attendance records for a class or all classes.
@@ -89,6 +112,11 @@ export const attendanceAutoFillService = {
         targetDate?: string;
         notes?: string;
     }): Promise<AutoFillResult> {
+        const targetDate = params?.targetDate || getJakartaDateString();
+        if (await isSemesterLockedForDate(targetDate)) {
+            throw new Error(LOCKED_SEMESTER_MESSAGE);
+        }
+
         const { data, error } = await supabase.rpc('auto_fill_weekly_missing_attendance', {
             p_class_id: params?.classId || undefined,
             p_target_date: params?.targetDate || undefined,
@@ -131,21 +159,46 @@ export const attendanceAutoFillService = {
 
         if (weekdays.length === 0) return [];
 
-        // Query attendance records for these weekdays
-        const { data, error } = await supabase
-            .from('attendance')
-            .select('date')
-            .in('student_id', studentIds)
-            .gte('date', weekdays[0])
-            .lte('date', weekdays[weekdays.length - 1])
-            .is('deleted_at', null);
+        // Query attendance records for these weekdays (chunked + mock-safe order/pagination)
+        const allRows: { date: string }[] = [];
+        const startDate = weekdays[0];
+        const endDate = weekdays[weekdays.length - 1];
 
-        if (error) {
-            console.warn('attendanceAutoFillService.getMissingWeekdaysForClass error:', error);
-            return [];
+        for (let i = 0; i < studentIds.length; i += STUDENT_ID_CHUNK_SIZE) {
+            const chunk = studentIds.slice(i, i + STUDENT_ID_CHUNK_SIZE);
+            const buildQuery = () => supabase
+                .from('attendance')
+                .select('date')
+                .in('student_id', chunk)
+                .gte('date', startDate)
+                .lte('date', endDate)
+                .is('deleted_at', null);
+
+            const probe: any = buildQuery();
+            const ordered: any = typeof probe?.order === 'function'
+                ? probe.order('id', { ascending: true })
+                : probe;
+
+            if (typeof ordered?.range === 'function') {
+                const paged = await fetchAllPages<{ date: string }>((from, to) => {
+                    const q: any = buildQuery();
+                    const o: any = typeof q?.order === 'function'
+                        ? q.order('id', { ascending: true })
+                        : q;
+                    return o.range(from, to);
+                });
+                allRows.push(...paged);
+            } else {
+                const { data, error } = await ordered;
+                if (error) {
+                    console.error('attendanceAutoFillService.getMissingWeekdaysForClass error:', error);
+                    throw error;
+                }
+                allRows.push(...((data || []) as { date: string }[]));
+            }
         }
 
-        const recordedDates = new Set((data || []).map(r => r.date));
+        const recordedDates = new Set(allRows.map(r => r.date));
 
         const missing: MissingWeekday[] = [];
         for (const wDate of weekdays) {

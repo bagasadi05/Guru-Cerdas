@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../../../services/supabase';
 import { bintangService } from '../../../../services/bintangService';
 import { writeAuditLog } from '../../../../services/auditTrail';
@@ -25,6 +26,8 @@ type ToastFn = ReturnType<typeof useToast>;
 type AuthUser = ReturnType<typeof useAuth>['user'];
 type ActiveSemester = ReturnType<typeof useSemester>['activeSemester'];
 
+const LOCKED_SEMESTER_MSG = 'Semester ini sedang terkunci dan tidak dapat diubah.';
+
 interface UseBintangMutationsOptions {
     user: AuthUser;
     activeSemester: ActiveSemester;
@@ -38,6 +41,7 @@ interface UseBintangMutationsOptions {
     confirmDeleteMentoring: ConfirmFn;
     toast: ToastFn;
     getStudentName: (id: string) => string;
+    isSemesterLocked?: boolean;
 }
 
 export function useBintangMutations({
@@ -53,8 +57,23 @@ export function useBintangMutations({
     confirmDeleteMentoring,
     toast,
     getStudentName,
+    isSemesterLocked = false,
 }: UseBintangMutationsOptions) {
     const { semesters } = useSemester();
+    const queryClient = useQueryClient();
+
+    const isViolationSavingRef = useRef(false);
+    const isQuizSavingRef = useRef(false);
+    const isMentoringSubmittingRef = useRef(false);
+    const isObsSubmittingRef = useRef(false);
+
+    const invalidateBintangQueries = useCallback(() => {
+        void queryClient.invalidateQueries({ queryKey: ['bintang'] });
+        void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        void queryClient.invalidateQueries({ queryKey: ['portal'] });
+        void queryClient.invalidateQueries({ queryKey: ['violations'] });
+        void queryClient.invalidateQueries({ queryKey: ['quiz_points'] });
+    }, [queryClient]);
 
     // ── Violation state ──────────────────────────────────────────────────────
     const [isViolationModalOpen, setIsViolationModalOpen] = useState(false);
@@ -96,23 +115,43 @@ export function useBintangMutations({
 
     // Fetch students for mentoring modal class selection
     useEffect(() => {
+        let cancelled = false;
         if (mentoringClass) {
             const fetchStudents = async () => {
-                const { data } = await supabase
-                    .from('students')
-                    .select('id, name, parent_phone, parent_name')
-                    .eq('class_id', mentoringClass)
-                    .is('deleted_at', null)
-                    .order('name');
-                setMentoringStudentsInClass(data || []);
-                setMentoringSelectedStudents([]);
+                try {
+                    const { data, error } = await supabase
+                        .from('students')
+                        .select('id, name, parent_phone, parent_name')
+                        .eq('class_id', mentoringClass)
+                        .is('deleted_at', null)
+                        .order('name');
+                    if (cancelled) return;
+                    if (error) {
+                        console.error('Failed to fetch mentoring students:', error);
+                        toast.error('Gagal memuat daftar siswa untuk pembinaan');
+                        setMentoringStudentsInClass([]);
+                        setMentoringSelectedStudents([]);
+                        return;
+                    }
+                    setMentoringStudentsInClass(data || []);
+                    setMentoringSelectedStudents([]);
+                } catch (err) {
+                    if (cancelled) return;
+                    console.error('Failed to fetch mentoring students:', err);
+                    toast.error('Gagal memuat daftar siswa untuk pembinaan');
+                    setMentoringStudentsInClass([]);
+                    setMentoringSelectedStudents([]);
+                }
             };
             void fetchStudents();
         } else {
             setMentoringStudentsInClass([]);
             setMentoringSelectedStudents([]);
         }
-    }, [mentoringClass]);
+        return () => {
+            cancelled = true;
+        };
+    }, [mentoringClass, toast]);
 
     // Bulk violation filtering & selection
     const filteredViolationStudents = useMemo(() => {
@@ -143,12 +182,18 @@ export function useBintangMutations({
 
     const handleMentoringSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!mentoringClass || !mentoringNotes || isMentoringSubmitting) return;
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
+        const trimmedNotes = mentoringNotes.trim();
+        if (!mentoringClass || !trimmedNotes || isMentoringSubmitting || isMentoringSubmittingRef.current) return;
         if (mentoringTargetType === 'specific' && mentoringSelectedStudents.length === 0) {
             toast.error('Pilih minimal satu siswa untuk pembinaan');
             return;
         }
 
+        isMentoringSubmittingRef.current = true;
         setIsMentoringSubmitting(true);
         try {
             let targetStudentIds = mentoringSelectedStudents;
@@ -158,7 +203,6 @@ export function useBintangMutations({
 
             if (targetStudentIds.length === 0) {
                 toast.error('Tidak ada siswa aktif di kelas ini');
-                setIsMentoringSubmitting(false);
                 return;
             }
 
@@ -167,7 +211,7 @@ export function useBintangMutations({
                 mentor_role: mentoringRole,
                 mentor_id: user?.id || '',
                 date: mentoringDate,
-                notes: mentoringNotes,
+                notes: trimmedNotes,
             }));
 
             await bintangService.bulkInsertMentoringLogs(newLogs);
@@ -175,10 +219,12 @@ export function useBintangMutations({
             setIsMentoringModalOpen(false);
             setMentoringNotes('');
             await fetchAllData();
+            invalidateBintangQueries();
         } catch (error) {
             console.error(error);
             toast.error('Gagal menyimpan catatan pembinaan');
         } finally {
+            isMentoringSubmittingRef.current = false;
             setIsMentoringSubmitting(false);
         }
     };
@@ -193,27 +239,39 @@ export function useBintangMutations({
 
     const handleSaveMentoringEdit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!editingMentoringLog || !mentoringNotes) return;
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
+        const trimmedNotes = mentoringNotes.trim();
+        if (!editingMentoringLog || !trimmedNotes || isMentoringSubmitting || isMentoringSubmittingRef.current) return;
+        isMentoringSubmittingRef.current = true;
         setIsMentoringSubmitting(true);
         try {
             await bintangService.updateMentoringLog(editingMentoringLog.id, {
                 date: mentoringDate,
-                notes: mentoringNotes,
+                notes: trimmedNotes,
                 mentor_role: mentoringRole,
             });
             toast.success('Catatan pembinaan berhasil diperbarui');
             setIsMentoringEditModalOpen(false);
             setEditingMentoringLog(null);
             await fetchAllData();
+            invalidateBintangQueries();
         } catch (error: unknown) {
             console.error(error);
             toast.error(error instanceof Error ? error.message : 'Gagal memperbarui catatan pembinaan');
         } finally {
+            isMentoringSubmittingRef.current = false;
             setIsMentoringSubmitting(false);
         }
     };
 
     const handleDeleteMentoring = async (log: MentoringLog) => {
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
         const studentName = log.students?.name || 'Siswa';
         await confirmDeleteMentoring({
             title: 'Hapus Catatan Pembinaan',
@@ -225,6 +283,7 @@ export function useBintangMutations({
                     await bintangService.deleteMentoringLog(log.id);
                     toast.success('Catatan pembinaan berhasil dihapus');
                     await fetchAllData();
+                    invalidateBintangQueries();
                 } catch (error: unknown) {
                     console.error(error);
                     toast.error(error instanceof Error ? error.message : 'Gagal menghapus catatan pembinaan');
@@ -236,8 +295,14 @@ export function useBintangMutations({
     // Observation Actions
     const handleObservationSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!obsStudentId || !obsNotes || isObsSubmitting) return;
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
+        const trimmedObs = obsNotes.trim();
+        if (!obsStudentId || !trimmedObs || isObsSubmitting || isObsSubmittingRef.current) return;
 
+        isObsSubmittingRef.current = true;
         setIsObsSubmitting(true);
         try {
             await bintangService.insertDailyObservation({
@@ -246,16 +311,19 @@ export function useBintangMutations({
                 date: formatLocalDate(),
                 aspect: obsAspect,
                 is_positive: obsIsPositive,
-                observation: obsNotes,
+                observation: trimmedObs,
             });
             toast.success('Observasi harian berhasil disimpan');
             setIsObservationModalOpen(false);
             setObsNotes('');
             setObsStudentId('');
+            await fetchAllData();
+            invalidateBintangQueries();
         } catch (error) {
             console.error(error);
             toast.error('Gagal menyimpan observasi harian');
         } finally {
+            isObsSubmittingRef.current = false;
             setIsObsSubmitting(false);
         }
     };
@@ -267,7 +335,12 @@ export function useBintangMutations({
     };
 
     const handleSaveViolation = async (data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => {
-        if (!user || !editingViolation || isViolationSaving) return;
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
+        if (!user || !editingViolation || isViolationSaving || isViolationSavingRef.current) return;
+        isViolationSavingRef.current = true;
         setIsViolationSaving(true);
         try {
             const selectedViolation = violationList.find((v) => v.description === data.description);
@@ -332,15 +405,21 @@ export function useBintangMutations({
             setIsViolationModalOpen(false);
             setEditingViolation(null);
             await fetchAllData();
+            invalidateBintangQueries();
         } catch (error: unknown) {
             console.error('Gagal memperbarui pelanggaran:', error);
             toast.error(error instanceof Error ? error.message : 'Gagal memperbarui pelanggaran');
         } finally {
+            isViolationSavingRef.current = false;
             setIsViolationSaving(false);
         }
     };
 
     const handleDeleteViolation = async (v: ViolationRow) => {
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
         const studentName = v.students?.name || getStudentName(v.student_id);
         await confirmDeleteViolation({
             title: 'Hapus Pelanggaran',
@@ -365,6 +444,7 @@ export function useBintangMutations({
                     }
                     toast.success('Pelanggaran berhasil dihapus');
                     await fetchAllData();
+                    invalidateBintangQueries();
                 } catch (error: unknown) {
                     console.error('Gagal menghapus pelanggaran:', error);
                     toast.error(error instanceof Error ? error.message : 'Gagal menghapus pelanggaran');
@@ -374,7 +454,11 @@ export function useBintangMutations({
     };
 
     const handleAddViolation = async (data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => {
-        if (!user || isViolationSaving) return;
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
+        if (!user || isViolationSaving || isViolationSavingRef.current) return;
 
         const targetIds =
             violationInputMode === 'single'
@@ -390,6 +474,7 @@ export function useBintangMutations({
             return;
         }
 
+        isViolationSavingRef.current = true;
         setIsViolationSaving(true);
         try {
             const normalizedDesc = (data.description || '').trim().toLowerCase();
@@ -567,10 +652,12 @@ export function useBintangMutations({
             setViolationSelectedStudentIds([]);
             setViolationStudentSearch('');
             await fetchAllData();
+            invalidateBintangQueries();
         } catch (error: unknown) {
             console.error('Gagal mencatat pelanggaran:', error);
             toast.error(error instanceof Error ? error.message : 'Gagal mencatat pelanggaran');
         } finally {
+            isViolationSavingRef.current = false;
             setIsViolationSaving(false);
         }
     };
@@ -582,7 +669,12 @@ export function useBintangMutations({
     };
 
     const handleSaveQuiz = async (data: QuizFormValues) => {
-        if (!user || !editingQuizPoint) return;
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
+        if (!user || !editingQuizPoint || isQuizSaving || isQuizSavingRef.current) return;
+        isQuizSavingRef.current = true;
         setIsQuizSaving(true);
         try {
             const payload = {
@@ -614,15 +706,21 @@ export function useBintangMutations({
             setIsQuizModalOpen(false);
             setEditingQuizPoint(null);
             await fetchAllData();
+            invalidateBintangQueries();
         } catch (error: unknown) {
             console.error('Gagal memperbarui poin keaktifan:', error);
             toast.error(error instanceof Error ? error.message : 'Gagal memperbarui poin keaktifan');
         } finally {
+            isQuizSavingRef.current = false;
             setIsQuizSaving(false);
         }
     };
 
     const handleDeleteQuiz = async (q: QuizPointRow) => {
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
         const studentName = getStudentName(q.student_id);
         await confirmDeleteQuiz({
             title: 'Hapus Poin Keaktifan',
@@ -647,6 +745,7 @@ export function useBintangMutations({
                     }
                     toast.success('Poin keaktifan berhasil dihapus');
                     await fetchAllData();
+                    invalidateBintangQueries();
                 } catch (error: unknown) {
                     console.error('Gagal menghapus poin keaktifan:', error);
                     toast.error(error instanceof Error ? error.message : 'Gagal menghapus poin keaktifan');

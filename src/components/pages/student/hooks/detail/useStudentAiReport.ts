@@ -29,8 +29,12 @@ export function useStudentAiReport({
     const [aiReportError, setAiReportError] = useState('');
     const [copiedAiReport, setCopiedAiReport] = useState(false);
 
+    const requestIdRef = useRef(0);
+    const activeStudentId = studentDetails?.student?.id;
+
     const handleGenerateAiReport = async () => {
         if (!studentDetails?.student) return;
+        const requestId = ++requestIdRef.current;
         setIsAiReportLoading(true);
         setAiReportError('');
         try {
@@ -77,13 +81,17 @@ Tulis laporan yang menyentuh hati, memotivasi, dan komprehensif agar orang tua m
                 { role: 'user', content: prompt }
             ], 'teacher-report');
 
+            if (requestIdRef.current !== requestId) return;
             const text = getAssistantContent(response) || '';
             setAiReport(text.trim());
         } catch (err: unknown) {
+            if (requestIdRef.current !== requestId) return;
             console.error('Error generating AI report:', err);
             setAiReportError(err instanceof Error ? err.message : 'Gagal menghasilkan laporan AI. Silakan coba lagi.');
         } finally {
-            setIsAiReportLoading(false);
+            if (requestIdRef.current === requestId) {
+                setIsAiReportLoading(false);
+            }
         }
     };
 
@@ -94,11 +102,13 @@ Tulis laporan yang menyentuh hati, memotivasi, dan komprehensif agar orang tua m
         if (modalState.type === 'aiAssistant') {
             handleGenerateAiReportRef.current();
         } else {
+            requestIdRef.current += 1;
             setAiReport('');
             setAiReportError('');
             setCopiedAiReport(false);
+            setIsAiReportLoading(false);
         }
-    }, [modalState.type]);
+    }, [modalState.type, activeStudentId]);
 
     return {
         aiReport,

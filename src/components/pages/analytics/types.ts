@@ -110,7 +110,7 @@ export interface StudentRiskAssessment {
     riskLevel: RiskLevel;
     factors: RiskFactor[];
     metrics: {
-        attendanceRate: number;
+        attendanceRate: number | null;
         recentAlphaCount: number;
         recentGradeAvg: number | null;
         gradeDropPoints: number; // Drop in points from previous average

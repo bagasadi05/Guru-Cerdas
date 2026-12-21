@@ -112,18 +112,24 @@ export const MassInputModals: React.FC<MassInputModalsProps> = ({
                         Anda akan menghapus <strong className="text-slate-900 dark:text-white">{confirmDeleteModal.count} data nilai</strong> untuk penilaian <strong className="text-slate-900 dark:text-white">"{assessmentName}"</strong>. Aksi ini tidak dapat dibatalkan.
                     </p>
                     <div className="pt-3 border-t border-slate-200 dark:border-slate-700">
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">Ketik <strong className="text-rose-500">HAPUS</strong> untuk mengonfirmasi:</p>
+                        <label htmlFor="confirm-delete-input" className="block text-xs text-slate-500 dark:text-slate-400 mb-3">Ketik <strong className="text-rose-500">HAPUS</strong> untuk mengonfirmasi:</label>
                         <input
+                            id="confirm-delete-input"
                             type="text"
                             value={confirmDeleteText}
                             onChange={e => onConfirmDeleteTextChange(e.target.value)}
                             placeholder="Ketik HAPUS"
-                            className="w-full px-3 py-2 text-sm border rounded-lg mb-3 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                            className="w-full px-3 py-2 text-sm border rounded-lg mb-3 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500"
                         />
                     </div>
                     <div className="flex justify-end gap-2 pt-2">
                         <Button type="button" variant="ghost" onClick={onCloseConfirmDelete}>Batal</Button>
-                        <Button type="button" variant="destructive" onClick={onDeleteConfirmClick} disabled={isDeleting}>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            onClick={onDeleteConfirmClick}
+                            disabled={isDeleting || confirmDeleteText.trim().toUpperCase() !== 'HAPUS'}
+                        >
                             {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
                         </Button>
                     </div>

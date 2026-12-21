@@ -30,21 +30,23 @@ export interface TodayPhScheduleClassItem {
 
 export interface TodayPhScheduleWidgetProps {
     classes?: TodayPhScheduleClassItem[];
+    currentTime?: Date;
 }
 
-export const TodayPhScheduleWidget: React.FC<TodayPhScheduleWidgetProps> = ({ classes = [] }) => {
+export const TodayPhScheduleWidget: React.FC<TodayPhScheduleWidgetProps> = ({ classes = [], currentTime }) => {
     const navigate = useNavigate();
     const { user } = useAuth();
     const { activeSemester } = useSemester();
     const [scopeFilter, setScopeFilter] = useState<'all' | 'homeroom'>('all');
     const [recentCutoffMs] = useState(() => Date.now() - 72 * 60 * 60 * 1000);
 
-    const todayStr = useMemo(() => formatLocalDate(new Date()), []);
+    const todayStr = formatLocalDate(currentTime ?? new Date());
     const sevenDaysLaterStr = useMemo(() => {
-        const d = new Date();
+        const [y, m, day] = todayStr.split('-').map(Number);
+        const d = new Date(y, m - 1, day);
         d.setDate(d.getDate() + 7);
         return formatLocalDate(d);
-    }, []);
+    }, [todayStr]);
 
     // Create a fast class lookup map
     const classNameMap = useMemo(() => {
@@ -97,7 +99,7 @@ export const TodayPhScheduleWidget: React.FC<TodayPhScheduleWidgetProps> = ({ cl
 
     // Query PH schedules across all classes for the active semester
     const { data: rawSchedules = [], isLoading } = useQuery<PhScheduleRow[]>({
-        queryKey: ['dashboard-ph-schedules', user?.id, activeSemester?.id],
+        queryKey: ['dashboard-ph-schedules', user?.id, activeSemester?.id, todayStr],
         queryFn: async () => {
             if (!user?.id) return [];
             let query = supabase
@@ -338,8 +340,16 @@ export const TodayPhScheduleWidget: React.FC<TodayPhScheduleWidgetProps> = ({ cl
                                         return (
                                             <div
                                                 key={schedule.id}
+                                                role="button"
+                                                tabIndex={0}
                                                 onClick={() => navigate(`/jadwal?tab=ph&kelas=${schedule.class_id}`)}
-                                                className="group relative p-4 rounded-2xl bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-white dark:to-slate-850 border-2 border-emerald-500/40 dark:border-emerald-500/30 hover:border-emerald-500 transition-all duration-200 shadow-sm flex flex-col justify-between cursor-pointer"
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter' || e.key === ' ') {
+                                                        e.preventDefault();
+                                                        navigate(`/jadwal?tab=ph&kelas=${schedule.class_id}`);
+                                                    }
+                                                }}
+                                                className="group relative p-4 rounded-2xl bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-white dark:to-slate-850 border-2 border-emerald-500/40 dark:border-emerald-500/30 hover:border-emerald-500 transition-all duration-200 shadow-sm flex flex-col justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             >
                                                 <div className="space-y-2.5">
                                                     {/* Header badges */}
@@ -385,7 +395,10 @@ export const TodayPhScheduleWidget: React.FC<TodayPhScheduleWidgetProps> = ({ cl
                                                     </span>
                                                     <button
                                                         type="button"
-                                                        onClick={() => navigate(`/jadwal?tab=ph&kelas=${schedule.class_id}`)}
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            navigate(`/jadwal?tab=ph&kelas=${schedule.class_id}`);
+                                                        }}
                                                         className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:text-emerald-600 group-hover:underline min-h-[36px]"
                                                     >
                                                         <span>Kelola Nilai & Detail</span>
@@ -416,7 +429,7 @@ export const TodayPhScheduleWidget: React.FC<TodayPhScheduleWidgetProps> = ({ cl
                                         const className = getClassName(schedule.class_id);
                                         const relativeLabel = PhScheduleEngine.getRelativeDateLabel(
                                             schedule.date,
-                                            new Date()
+                                            currentTime ?? new Date()
                                         );
                                         const isHomeroomClass = homeroomSet.has(schedule.class_id);
                                         const isFromOtherTeacher = Boolean(
@@ -426,8 +439,16 @@ export const TodayPhScheduleWidget: React.FC<TodayPhScheduleWidgetProps> = ({ cl
                                         return (
                                             <div
                                                 key={schedule.id}
+                                                role="button"
+                                                tabIndex={0}
                                                 onClick={() => navigate(`/jadwal?tab=ph&kelas=${schedule.class_id}`)}
-                                                className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-850/60 border border-slate-200/80 dark:border-slate-750 hover:border-emerald-500/60 dark:hover:border-emerald-500/50 hover:bg-white dark:hover:bg-slate-800 transition-all duration-150 cursor-pointer group flex flex-col justify-between"
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter' || e.key === ' ') {
+                                                        e.preventDefault();
+                                                        navigate(`/jadwal?tab=ph&kelas=${schedule.class_id}`);
+                                                    }
+                                                }}
+                                                className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-850/60 border border-slate-200/80 dark:border-slate-750 hover:border-emerald-500/60 dark:hover:border-emerald-500/50 hover:bg-white dark:hover:bg-slate-800 transition-all duration-150 cursor-pointer group flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             >
                                                 <div className="space-y-1.5">
                                                     {/* Top row: countdown badge & class */}

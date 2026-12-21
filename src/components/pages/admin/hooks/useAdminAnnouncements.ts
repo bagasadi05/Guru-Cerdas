@@ -20,6 +20,7 @@ export const useAdminAnnouncements = ({ onError, onLogAction }: UseAdminAnnounce
             const { data, error } = await supabase
                 .from('announcements')
                 .select('*')
+                .is('deleted_at', null)
                 .order('created_at', { ascending: false });
             if (error) throw error;
             setAnnouncements(data || []);
@@ -34,16 +35,19 @@ export const useAdminAnnouncements = ({ onError, onLogAction }: UseAdminAnnounce
     }, [toast]);
 
     const handleCreateAnnouncement = async (form: { title: string; content: string; audience_type: string }) => {
-        if (!form.title || !form.content) {
-            onError('Judul dan konten wajib diisi');
-            return;
+        const title = form.title.trim();
+        const content = form.content.trim();
+        if (!title || !content) {
+            const err = new Error('Judul dan konten wajib diisi');
+            onError(err.message);
+            throw err;
         }
         try {
             const { data, error } = await supabase
                 .from('announcements')
                 .insert({
-                    title: form.title,
-                    content: form.content,
+                    title,
+                    content,
                     audience_type: form.audience_type || 'all',
                 })
                 .select()
@@ -56,6 +60,7 @@ export const useAdminAnnouncements = ({ onError, onLogAction }: UseAdminAnnounce
         } catch (err: unknown) {
             console.error('Create announcement error:', err);
             onError('Error: ' + (err as Error).message);
+            throw err;
         }
     };
 

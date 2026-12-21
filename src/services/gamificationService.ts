@@ -146,6 +146,10 @@ export interface StudentGameData {
     attendanceRate: number;
     quizPoints: number;
     violationCount: number;
+    /** Optional current-month attendance rate (0-100) for monthly badge checks */
+    monthlyAttendanceRate?: number;
+    /** Optional current-month violation count for monthly badge checks */
+    monthlyViolationCount?: number;
 }
 
 /**
@@ -227,7 +231,7 @@ export interface LeaderboardEntry {
 export const calculateStudentPoints = (data: StudentGameData): number => {
     let points = 0;
 
-    // Points from grades (1 point per score above 70)
+    // Points from grades (2 points per score point above 70)
     points += Math.max(0, Math.round((data.averageScore - 70) * 2));
 
     // Points from attendance (max 30 points for 100%)
@@ -275,8 +279,10 @@ export const checkBadgeEligibility = (
 
     switch (criteria.type) {
         case 'grade_top': {
-            // Check if student is in top N by average score
-            const sorted = [...allStudentsData].sort((a, b) => b.averageScore - a.averageScore);
+            if (studentData.averageScore <= 0) return false;
+            // Check if student is in top N by average score among students with scores > 0
+            const eligible = allStudentsData.filter(s => s.averageScore > 0);
+            const sorted = [...eligible].sort((a, b) => b.averageScore - a.averageScore);
             const rank = sorted.findIndex(s => s.studentId === studentData.studentId) + 1;
             return rank > 0 && rank <= criteria.threshold;
         }
@@ -286,17 +292,25 @@ export const checkBadgeEligibility = (
         }
 
         case 'attendance': {
-            return studentData.attendanceRate >= criteria.threshold;
+            const rate = criteria.period === 'month' && studentData.monthlyAttendanceRate !== undefined
+                ? studentData.monthlyAttendanceRate
+                : studentData.attendanceRate;
+            return rate >= criteria.threshold;
         }
 
         case 'quiz_top': {
-            const sorted = [...allStudentsData].sort((a, b) => b.quizPoints - a.quizPoints);
+            if (studentData.quizPoints <= 0) return false;
+            const eligible = allStudentsData.filter(s => s.quizPoints > 0);
+            const sorted = [...eligible].sort((a, b) => b.quizPoints - a.quizPoints);
             const rank = sorted.findIndex(s => s.studentId === studentData.studentId) + 1;
             return rank > 0 && rank <= criteria.threshold;
         }
 
         case 'no_violations': {
-            return studentData.violationCount === 0;
+            const count = criteria.period === 'month' && studentData.monthlyViolationCount !== undefined
+                ? studentData.monthlyViolationCount
+                : studentData.violationCount;
+            return count === 0;
         }
 
         default:
@@ -462,13 +476,27 @@ export const getTopStudents = (
  * 
  * @since 1.0.0
  */
+const isInCurrentMonth = (dateValue?: string | null): boolean => {
+    if (!dateValue) return false;
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = String(now.getMonth() + 1).padStart(2, '0');
+    const prefix = `${currentYear}-${currentMonth}`;
+    if (/^\d{4}-\d{2}/.test(dateValue)) {
+        return dateValue.slice(0, 7) === prefix;
+    }
+    const parsed = new Date(dateValue);
+    if (Number.isNaN(parsed.getTime())) return false;
+    return parsed.getFullYear() === currentYear && parsed.getMonth() === now.getMonth();
+};
+
 export const transformToGameData = (
     student: { id: string; name: string; class_id: string | null; avatar_url?: string | null },
     className: string,
     academicRecords: { student_id: string; score: number }[],
-    attendanceRecords: { student_id: string; status: string }[],
+    attendanceRecords: { student_id: string; status: string; date?: string }[],
     quizPoints: { student_id: string; points: number }[],
-    violations: { student_id: string; points: number }[]
+    violations: { student_id: string; points: number; date?: string; created_at?: string | null }[]
 ): StudentGameData => {
     const studentRecords = academicRecords.filter(r => r.student_id === student.id);
     const studentAttendance = attendanceRecords.filter(r => r.student_id === student.id);
@@ -486,8 +514,23 @@ export const transformToGameData = (
         ? (presentCount / studentAttendance.length) * 100
         : 0;
 
+    const hasAttendanceDates = studentAttendance.some(r => Boolean(r.date));
+    const monthlyAttendance = hasAttendanceDates
+        ? studentAttendance.filter(r => isInCurrentMonth(r.date))
+        : undefined;
+    const monthlyAttendanceRate = monthlyAttendance !== undefined
+        ? (monthlyAttendance.length > 0
+            ? Math.round((monthlyAttendance.filter(r => r.status === 'Hadir').length / monthlyAttendance.length) * 100)
+            : 0)
+        : undefined;
+
     const totalQuizPoints = studentQuiz.reduce((sum, r) => sum + r.points, 0);
     const totalViolations = studentViolations.length;
+
+    const hasViolationDates = studentViolations.some(r => Boolean(r.date || r.created_at));
+    const monthlyViolationCount = hasViolationDates
+        ? studentViolations.filter(r => isInCurrentMonth(r.date || r.created_at)).length
+        : undefined;
 
     return {
         studentId: student.id,
@@ -499,5 +542,7 @@ export const transformToGameData = (
         attendanceRate: Math.round(attendanceRate),
         quizPoints: totalQuizPoints,
         violationCount: totalViolations,
+        monthlyAttendanceRate,
+        monthlyViolationCount,
     };
 };

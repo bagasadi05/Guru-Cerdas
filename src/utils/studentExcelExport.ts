@@ -16,6 +16,7 @@ export interface StudentExcelExportOptions {
   sheetName?: string;
   className?: string;
   schoolName?: string;
+  schoolCity?: string;
   teacherName?: string;
   semesterLabel?: string;
   academicYear?: string;
@@ -179,7 +180,7 @@ function populateStudentsWorksheet(
   const row1 = sheet.getRow(1);
   row1.height = 30;
   const cell1 = sheet.getCell('A1');
-  cell1.value = schoolName;
+  cell1.value = safeStudentExcelCell(schoolName);
   cell1.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
   cell1.alignment = { vertical: 'middle', horizontal: 'center' };
   cell1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
@@ -189,7 +190,7 @@ function populateStudentsWorksheet(
   const row2 = sheet.getRow(2);
   row2.height = 23;
   const cell2 = sheet.getCell('A2');
-  cell2.value = `${docTitle} — ${className.toUpperCase()}`;
+  cell2.value = safeStudentExcelCell(`${docTitle} — ${className.toUpperCase()}`);
   cell2.font = { name: 'Calibri', size: 11.5, bold: true, color: { argb: 'FF065F46' } };
   cell2.alignment = { vertical: 'middle', horizontal: 'center' };
   cell2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
@@ -204,7 +205,7 @@ function populateStudentsWorksheet(
   if (options.teacherName) metaParts.push(`Guru/Wali Kelas: ${options.teacherName}`);
   metaParts.push(`Diekspor: ${exportDateStr}`);
   const cell3 = sheet.getCell('A3');
-  cell3.value = metaParts.join('   •   ');
+  cell3.value = safeStudentExcelCell(metaParts.join('   •   '));
   cell3.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF475569' } };
   cell3.alignment = { vertical: 'middle', horizontal: 'center' };
   cell3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
@@ -388,8 +389,9 @@ function populateStudentsWorksheet(
     sheet.getCell(`A${sigStart}`).font = { name: 'Calibri', size: 10, color: { argb: 'FF334155' } };
     sheet.getCell(`A${sigStart}`).alignment = { horizontal: 'center', vertical: 'middle' };
 
+    const locationPrefix = options.schoolCity?.trim() ? `${options.schoolCity.trim()}, ` : '';
     sheet.mergeCells(`${rightStartLetter}${sigStart}:${lastColLetter}${sigStart}`);
-    sheet.getCell(`${rightStartLetter}${sigStart}`).value = `Madiun, ${exportDateStr}`;
+    sheet.getCell(`${rightStartLetter}${sigStart}`).value = safeStudentExcelCell(`${locationPrefix}${exportDateStr}`);
     sheet.getCell(`${rightStartLetter}${sigStart}`).font = { name: 'Calibri', size: 10, color: { argb: 'FF334155' } };
     sheet.getCell(`${rightStartLetter}${sigStart}`).alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -413,7 +415,7 @@ function populateStudentsWorksheet(
 
     sheet.mergeCells(`${rightStartLetter}${sigStart + 4}:${lastColLetter}${sigStart + 4}`);
     sheet.getCell(`${rightStartLetter}${sigStart + 4}`).value = options.teacherName
-      ? options.teacherName
+      ? safeStudentExcelCell(options.teacherName)
       : '( ___________________________ )';
     sheet.getCell(`${rightStartLetter}${sigStart + 4}`).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
     sheet.getCell(`${rightStartLetter}${sigStart + 4}`).alignment = { horizontal: 'center', vertical: 'middle' };

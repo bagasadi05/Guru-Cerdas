@@ -72,6 +72,29 @@ type PortalFilterableRecord = {
     quiz_date?: string | null;
 };
 
+class PortalAuthError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'PortalAuthError';
+    }
+}
+
+const readPortalAccessCode = (): string | null => {
+    try {
+        return sessionStorage.getItem('portal_access_code');
+    } catch {
+        return null;
+    }
+};
+
+const clearPortalAccessCode = (): void => {
+    try {
+        sessionStorage.removeItem('portal_access_code');
+    } catch {
+        // Ignore storage errors
+    }
+};
+
 const toArray = <T,>(value: unknown): T[] => (Array.isArray(value) ? value : []) as T[];
 
 const toObject = <T,>(value: unknown, fallback: T): T => (
@@ -105,10 +128,15 @@ const normalizePortalQuizPoints = (value: unknown): PortalQuizPoint[] => (
         const reason = typeof item.reason === 'string' && item.reason.trim()
             ? item.reason
             : quizName || (subject ? `Keaktifan ${subject}` : 'Aktivitas kelas');
+        const rawPoints = typeof item.points === 'number' ? item.points : Number(item.points);
+        const safePoints = Number.isFinite(rawPoints) ? rawPoints : 0;
+        const safeMaxPoints = typeof item.max_points === 'number' && Number.isFinite(item.max_points)
+            ? item.max_points
+            : null;
 
         return {
             id: typeof item.id === 'string' ? item.id : '',
-            points: typeof item.points === 'number' ? item.points : Number(item.points || 0),
+            points: safePoints,
             type: typeof item.type === 'string' && item.type.trim()
                 ? item.type
                 : category || subject || 'Keaktifan',
@@ -118,7 +146,7 @@ const normalizePortalQuizPoints = (value: unknown): PortalQuizPoint[] => (
             quiz_date: typeof item.quiz_date === 'string' ? item.quiz_date : null,
             subject,
             category,
-            max_points: typeof item.max_points === 'number' ? item.max_points : null,
+            max_points: safeMaxPoints,
             is_used: typeof item.is_used === 'boolean' ? item.is_used : null,
             used_at: typeof item.used_at === 'string' ? item.used_at : null,
             used_for_subject: typeof item.used_for_subject === 'string' ? item.used_for_subject : null,
@@ -187,7 +215,7 @@ const fetchPortalData = async (studentId: string, accessCode: string): Promise<P
         const resultRows = Array.isArray(data) ? data : [];
 
         if (resultRows.length === 0) {
-            throw new Error('Akses ditolak. Kode akses mungkin tidak valid untuk siswa ini atau telah kedaluwarsa.');
+            throw new PortalAuthError('Akses ditolak. Kode akses mungkin tidak valid untuk siswa ini atau telah kedaluwarsa.');
         }
 
         const portalResult = toObject<Record<string, unknown>>(resultRows[0], {});
@@ -232,7 +260,7 @@ export const ParentPortalPage: React.FC = () => {
     const { studentId } = useParams<{ studentId: string }>();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
-    const accessCode = sessionStorage.getItem('portal_access_code');
+    const accessCode = readPortalAccessCode();
     const toast = useToast();
     const queryClient = useQueryClient();
     const { activeAcademicYear, semesters } = useSemester();
@@ -256,6 +284,14 @@ export const ParentPortalPage: React.FC = () => {
     const [isMobile, setIsMobile] = useState(() =>
         typeof window !== 'undefined' ? window.matchMedia('(max-width: 1023px)').matches : false
     );
+
+    useEffect(() => {
+        const nextTab = paramTab && validTabs.includes(paramTab) ? paramTab : 'beranda';
+        const nextSection = paramSection && validSections.includes(paramSection) ? paramSection : 'tugas';
+        setActiveTabState((prev) => (prev === nextTab ? prev : nextTab));
+        setActiveMoreSectionState((prev) => (prev === nextSection ? prev : nextSection));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [paramTab, paramSection]);
 
     useEffect(() => {
         const mq = window.matchMedia('(max-width: 1023px)');
@@ -303,14 +339,14 @@ export const ParentPortalPage: React.FC = () => {
             if (result === false) throw new Error('Akses portal tidak valid.');
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['portalData', studentId] });
+            queryClient.invalidateQueries({ queryKey: ['portalData', studentId, accessCode] });
             toast.success('Data orang tua berhasil diperbarui.');
         },
         onError: (err) => toast.error(`Gagal memperbarui data: ${err.message}`),
     });
 
     const { data, isLoading, isError, error, refetch } = useQuery({
-        queryKey: ['portalData', studentId],
+        queryKey: ['portalData', studentId, accessCode],
         queryFn: () => fetchPortalData(studentId!, accessCode!),
         enabled: !!studentId && !!accessCode,
         retry: 1,
@@ -322,9 +358,9 @@ export const ParentPortalPage: React.FC = () => {
             return;
         }
         // Only clear session and redirect if access is explicitly denied (invalid code/expired)
-        if (isError && error?.message?.includes('Akses ditolak')) {
+        if (isError && error instanceof PortalAuthError) {
             console.warn('Portal access denied:', error.message);
-            sessionStorage.removeItem('portal_access_code');
+            clearPortalAccessCode();
             navigate('/portal-login', { replace: true });
         }
     }, [accessCode, isError, error, navigate]);
@@ -344,7 +380,7 @@ export const ParentPortalPage: React.FC = () => {
     }, [data?.student?.id]);
 
     const handleLogout = () => {
-        sessionStorage.removeItem('portal_access_code');
+        clearPortalAccessCode();
         queryClient.removeQueries({ queryKey: ['portalData'] });
         setLogoutConfirmOpen(false);
         setIsMoreMenuOpen(false);
@@ -406,11 +442,11 @@ export const ParentPortalPage: React.FC = () => {
         const rows = data?.bintangEvaluations || [];
         if (selectedSemesterFilter === 'all') return rows;
         return rows.filter((ev: any) => {
-            const monthStr = typeof ev?.month === 'string' ? ev.month : '';
+            const monthStr = typeof ev?.month === 'string' ? ev.month.trim() : '';
             const parts = monthStr.split('-');
-            if (parts.length < 2) return true;
+            if (parts.length < 2) return false;
             const monthNum = parseInt(parts[1], 10);
-            if (Number.isNaN(monthNum)) return true;
+            if (!Number.isFinite(monthNum) || monthNum < 1 || monthNum > 12) return false;
             const term: PortalSemesterTerm = monthNum >= 7 ? 'ganjil' : 'genap';
             return term === selectedSemesterFilter;
         });

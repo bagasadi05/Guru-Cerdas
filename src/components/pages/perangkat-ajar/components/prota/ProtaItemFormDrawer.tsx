@@ -26,7 +26,7 @@ export const ProtaItemFormDrawer: React.FC<ProtaItemFormDrawerProps> = ({
   return (
     <form
       onSubmit={onSubmit}
-      className="p-5 bg-white dark:bg-slate-900 border border-brand-200 dark:border-brand-800/80 rounded-2xl shadow-sm space-y-4 animate-in fade-in duration-200"
+      className="p-5 bg-white dark:bg-slate-900 border border-brand-200 dark:border-brand-800/80 rounded-2xl shadow-sm space-y-4"
     >
       <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
         <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
@@ -43,10 +43,14 @@ export const ProtaItemFormDrawer: React.FC<ProtaItemFormDrawerProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label
+            htmlFor="prota-form-semester"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+          >
             Pilihan Semester
           </label>
           <select
+            id="prota-form-semester"
             value={formData.semesterNumber}
             onChange={(e) =>
               setFormData({ ...formData, semesterNumber: Number(e.target.value) as 1 | 2 })
@@ -59,10 +63,14 @@ export const ProtaItemFormDrawer: React.FC<ProtaItemFormDrawerProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label
+            htmlFor="prota-form-element"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+          >
             {curriculum === 'K13' ? 'Kompetensi Inti (KI)' : 'Elemen / Domain Pembelajaran'}
           </label>
           <input
+            id="prota-form-element"
             type="text"
             placeholder={curriculum === 'K13' ? 'Contoh: KI-3 & KI-4' : 'Contoh: Menyimak / Bilangan'}
             value={formData.elementOrDomain}
@@ -72,10 +80,14 @@ export const ProtaItemFormDrawer: React.FC<ProtaItemFormDrawerProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label
+            htmlFor="prota-form-code"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+          >
             {curriculum === 'K13' ? 'Kode KD' : 'Kode TP'}
           </label>
           <input
+            id="prota-form-code"
             type="text"
             placeholder={curriculum === 'K13' ? 'Contoh: KD 3.1 / 4.1' : 'Contoh: TP 1.1'}
             value={formData.learningObjectiveCode}
@@ -85,10 +97,14 @@ export const ProtaItemFormDrawer: React.FC<ProtaItemFormDrawerProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label
+            htmlFor="prota-form-jp"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+          >
             Alokasi Waktu (JP)
           </label>
           <input
+            id="prota-form-jp"
             type="number"
             min={1}
             max={100}
@@ -103,10 +119,14 @@ export const ProtaItemFormDrawer: React.FC<ProtaItemFormDrawerProps> = ({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label
+            htmlFor="prota-form-text"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+          >
             {curriculum === 'K13' ? 'Uraian Kompetensi Dasar (KD)' : 'Uraian Tujuan Pembelajaran (TP)'}
           </label>
           <textarea
+            id="prota-form-text"
             rows={2}
             placeholder="Contoh: Peserta didik mampu memahami..."
             value={formData.learningObjectiveText}
@@ -117,10 +137,14 @@ export const ProtaItemFormDrawer: React.FC<ProtaItemFormDrawerProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label
+            htmlFor="prota-form-topic"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+          >
             Lingkup Materi / Topik Bahasan
           </label>
           <textarea
+            id="prota-form-topic"
             rows={2}
             placeholder="Contoh: Operasi Hitung Bilangan Bulat..."
             value={formData.coreTopic}

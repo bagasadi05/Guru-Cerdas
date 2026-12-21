@@ -1,17 +1,28 @@
 import { supabase } from './supabase';
 import { Database } from './database.types';
+import {
+    ALL_SOFT_DELETE_ENTITIES,
+    ENTITY_KEY_COLUMN,
+    ENTITY_OWNER_COLUMN,
+    SoftDeleteEntity,
+} from './SoftDeleteService';
 
 type DeletionAuditRow = Database['public']['Tables']['deletion_audit']['Row'];
 
 export interface DeletionAuditStats {
     totalDeleted: number;
     totalRestored: number;
+    pendingRestore: number;
     perTable: Record<string, { deleted: number; restored: number }>;
     recentDeletions: DeletionAuditRow[];
 }
 
+const ALLOWED_RESTORE_TABLES: ReadonlySet<string> = new Set<string>(ALL_SOFT_DELETE_ENTITIES);
+const PAGE_SIZE = 1000;
+
 export async function getDeletionAudit(params?: {
     tableName?: string;
+    deletedBy?: string;
     limit?: number;
     offset?: number;
     onlyRestored?: boolean;
@@ -24,6 +35,10 @@ export async function getDeletionAudit(params?: {
 
     if (params?.tableName) {
         query = query.eq('table_name', params.tableName);
+    }
+
+    if (params?.deletedBy) {
+        query = query.eq('deleted_by', params.deletedBy);
     }
 
     if (params?.onlyRestored) {
@@ -45,65 +60,128 @@ export async function getDeletionAudit(params?: {
 
     if (error) {
         console.error('Failed to fetch deletion audit:', error);
-        return { data: [], count: 0 };
+        throw new Error(`Failed to fetch deletion audit: ${error.message}`);
     }
 
     return { data: data ?? [], count: count ?? 0 };
 }
 
-export async function getDeletionAuditStats(): Promise<DeletionAuditStats> {
-    const { data, count } = await getDeletionAudit({ limit: 100 });
-
+export async function getDeletionAuditStats(userId?: string): Promise<DeletionAuditStats> {
     const perTable: Record<string, { deleted: number; restored: number }> = {};
+    let totalDeleted = 0;
     let totalRestored = 0;
 
-    for (const record of data) {
-        if (!perTable[record.table_name]) {
-            perTable[record.table_name] = { deleted: 0, restored: 0 };
+    let offset = 0;
+    while (true) {
+        let aggQuery = supabase
+            .from('deletion_audit')
+            .select('table_name, restored_at')
+            .order('deleted_at', { ascending: false })
+            .range(offset, offset + PAGE_SIZE - 1);
+
+        if (userId) {
+            aggQuery = aggQuery.eq('deleted_by', userId);
         }
-        perTable[record.table_name].deleted++;
-        if (record.restored_at) {
-            perTable[record.table_name].restored++;
-            totalRestored++;
+
+        const { data, error } = await aggQuery;
+        if (error) {
+            console.error('Failed to compute deletion audit stats:', error);
+            throw new Error(`Failed to compute deletion audit stats: ${error.message}`);
         }
+
+        const rows = data ?? [];
+        for (const record of rows) {
+            if (!perTable[record.table_name]) {
+                perTable[record.table_name] = { deleted: 0, restored: 0 };
+            }
+            perTable[record.table_name].deleted++;
+            totalDeleted++;
+            if (record.restored_at) {
+                perTable[record.table_name].restored++;
+                totalRestored++;
+            }
+        }
+
+        if (rows.length < PAGE_SIZE) {
+            break;
+        }
+        offset += PAGE_SIZE;
     }
 
+    const { data: recentDeletions } = await getDeletionAudit({
+        deletedBy: userId,
+        limit: 10,
+        offset: 0,
+    });
+
     return {
-        totalDeleted: count,
+        totalDeleted,
         totalRestored,
+        pendingRestore: Math.max(0, totalDeleted - totalRestored),
         perTable,
-        recentDeletions: data.slice(0, 10),
+        recentDeletions,
     };
 }
 
 export async function restoreFromAudit(
     tableName: string,
-    recordId: string
+    recordId: string,
+    userId?: string
 ): Promise<boolean> {
-    // Reconstruct the original data from the snapshot
-    const { data: auditRecord, error: fetchError } = await supabase
+    if (!ALLOWED_RESTORE_TABLES.has(tableName)) {
+        console.error(`Disallowed table for audit restoration: ${tableName}`);
+        return false;
+    }
+
+    const entity = tableName as SoftDeleteEntity;
+    const keyColumn = ENTITY_KEY_COLUMN[entity];
+    const ownerColumn = ENTITY_OWNER_COLUMN[entity];
+
+    let effectiveUserId = userId;
+    if (!effectiveUserId && supabase.auth?.getUser) {
+        const { data: authData } = await supabase.auth.getUser();
+        effectiveUserId = authData?.user?.id;
+    }
+
+    // Reconstruct the original data from the snapshot, scoped by deleted_by when available
+    let auditQuery = supabase
         .from('deletion_audit')
-        .select('row_snapshot')
+        .select('id, row_snapshot')
         .eq('table_name', tableName)
         .eq('record_id', recordId)
         .is('restored_at', null)
         .order('deleted_at', { ascending: false })
-        .limit(1)
-        .single();
+        .limit(1);
+
+    if (effectiveUserId) {
+        auditQuery = auditQuery.eq('deleted_by', effectiveUserId);
+    }
+
+    const { data: auditRecord, error: fetchError } = await auditQuery.single();
 
     if (fetchError || !auditRecord?.row_snapshot) {
         console.error('No snapshot found for restoration:', fetchError);
         return false;
     }
 
-    const snapshot = auditRecord.row_snapshot as Record<string, unknown>;
-    // Remove deleted_at to restore
-    delete snapshot.deleted_at;
+    const rawSnapshot = auditRecord.row_snapshot as Record<string, unknown>;
+    const restorePayload: Record<string, unknown> = {
+        ...rawSnapshot,
+        // Explicitly set deleted_at to null so soft-deleted rows actually restore
+        // and fire the capture_soft_delete() trigger.
+        deleted_at: null,
+    };
 
-    const { error: updateError } = await (supabase
-        .from(tableName as any) as any)
-        .update(snapshot)
-        .eq('id', recordId);
+    let targetQuery = (supabase.from(tableName as any) as any)
+        .update(restorePayload)
+        .eq(keyColumn, recordId)
+        .not('deleted_at', 'is', null);
+
+    if (ownerColumn && effectiveUserId) {
+        targetQuery = targetQuery.eq(ownerColumn, effectiveUserId);
+    }
+
+    const { error: updateError } = await targetQuery;
 
     if (updateError) {
         console.error('Failed to restore from audit:', updateError);

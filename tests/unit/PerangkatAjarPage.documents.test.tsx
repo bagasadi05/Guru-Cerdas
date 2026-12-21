@@ -141,7 +141,7 @@ describe('PerangkatAjarPage documents', () => {
     renderPage();
     await screen.findByDisplayValue('Matematika');
 
-    fireEvent.click(screen.getByRole('button', { name: /2\. Program Tahunan/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /2\. Program Tahunan/i }));
     fireEvent.click(screen.getAllByLabelText('Hapus TP 1')[0]);
 
     expect(await screen.findByText('Materi TP 1 dihapus.')).toBeInTheDocument();
@@ -254,7 +254,7 @@ describe('PerangkatAjarPage documents', () => {
     aiService.generateProtaTopicsWithAi.mockResolvedValue(AI_TOPICS);
     renderPage();
     await screen.findByDisplayValue('Matematika');
-    fireEvent.click(screen.getByRole('button', { name: /2\. Program Tahunan/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /2\. Program Tahunan/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /Susun dengan AI/i }));
 
@@ -325,7 +325,7 @@ describe('PerangkatAjarPage documents', () => {
   it('opens Modul Ajar prefilled from a Prota row', async () => {
     renderPage();
     await screen.findByDisplayValue('Matematika');
-    fireEvent.click(screen.getByRole('button', { name: /2\. Program Tahunan/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /2\. Program Tahunan/i }));
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Buat Modul Ajar untuk TP 2' })[0]);
 

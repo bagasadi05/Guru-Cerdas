@@ -35,6 +35,7 @@ interface ModulAjarFullscreenModalProps {
   onPersistEdits: (html: string) => void;
   onMarkEdited: () => void;
   editStatus: 'unsaved' | 'saving' | 'saved' | 'error' | null;
+  isSavingDraft?: boolean;
   labels: {
     performaGuru: string;
     lembarSiswa: string;
@@ -65,9 +66,26 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
   onPersistEdits,
   onMarkEdited,
   editStatus,
+  isSavingDraft = false,
   labels,
 }) => {
   const toast = useToast();
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSavingDraft) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSavingDraft, onClose]);
+
+  const handleClose = () => {
+    if (isSavingDraft) return;
+    onClose();
+  };
 
   return (
     <AnimatePresence>
@@ -76,20 +94,23 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Pratinjau layar penuh ${formState.documentType} ${formState.mataPelajaran || ''}`}
           className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex flex-col"
         >
           {/* Fullscreen Toolbar */}
-          <div className="h-16 bg-slate-900 border-b border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 text-white">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-brand-600 rounded-xl">
-                <BookOpen className="w-5 h-5 text-white" />
+          <div className="min-h-16 py-2 bg-slate-900 border-b border-slate-800 px-3 sm:px-6 flex flex-wrap items-center justify-between gap-2 sm:gap-4 text-white">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="p-2 bg-brand-600 rounded-xl shrink-0">
+                <BookOpen className="w-5 h-5 text-white" aria-hidden="true" />
               </div>
-              <div>
-                <h3 className="font-bold text-sm text-white">
+              <div className="min-w-0">
+                <h3 className="font-bold text-sm text-white truncate">
                   {formState.documentType} {formState.mataPelajaran || 'Pratinjau'} - Kelas{' '}
                   {formState.kelas}
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-300 truncate">
                   Mode Fokus Layar Penuh &bull; Klik teks untuk mengedit langsung
                 </p>
               </div>
@@ -99,11 +120,12 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
             <div className="flex bg-slate-800 p-1 rounded-xl border border-slate-700">
               <button
                 type="button"
+                aria-pressed={previewMode === 'guru'}
                 onClick={() => onPreviewModeChange('guru')}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer active:scale-95 duration-150 whitespace-nowrap ${
+                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer active:scale-95 duration-150 whitespace-nowrap ${
                   previewMode === 'guru'
                     ? 'bg-brand-600 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-white'
+                    : 'text-slate-300 hover:text-white'
                 }`}
                 title="Dokumen Lengkap Guru (Modul Ajar + Asesmen)"
               >
@@ -111,6 +133,7 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
               </button>
               <button
                 type="button"
+                aria-pressed={previewMode === 'siswa'}
                 onClick={() => {
                   if (
                     !extractStudentHtml(
@@ -126,10 +149,10 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
                   }
                   onPreviewModeChange('siswa');
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer active:scale-95 duration-150 whitespace-nowrap ${
+                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer active:scale-95 duration-150 whitespace-nowrap ${
                   previewMode === 'siswa'
                     ? 'bg-brand-600 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-white'
+                    : 'text-slate-300 hover:text-white'
                 }`}
                 title="Lembar Kerja Peserta Didik (LKPD) Khusus Siswa"
               >
@@ -138,7 +161,7 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
             </div>
 
             {/* Right Action Icons */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 ml-auto sm:ml-0">
               <DownloadMenu
                 tone="dark"
                 busy={previewBusyFormat !== null}
@@ -174,9 +197,12 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
                 ]}
               />
               <button
-                onClick={onClose}
-                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center hover:bg-slate-800 rounded-xl text-slate-400 hover:text-white ml-2 transition-all cursor-pointer active:scale-95 duration-150"
-                title="Keluar Layar Penuh"
+                type="button"
+                onClick={handleClose}
+                disabled={isSavingDraft}
+                aria-label="Keluar Layar Penuh"
+                className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center hover:bg-slate-800 rounded-xl text-slate-300 hover:text-white ml-1 transition-all cursor-pointer active:scale-95 duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+                title={isSavingDraft ? 'Menyimpan perubahan...' : 'Keluar Layar Penuh'}
               >
                 <Minimize2 className="w-5 h-5" />
               </button>

@@ -118,7 +118,7 @@ export const PhScheduleDateTimeSection: React.FC<PhScheduleDateTimeSectionProps>
                                     key={shortcut.label}
                                     type="button"
                                     onClick={shortcut.onClick}
-                                    className={`h-9 px-2 text-xs font-semibold rounded-xl border transition-all active:scale-95 whitespace-nowrap ${
+                                    className={`min-h-11 sm:h-9 sm:min-h-9 px-2 text-xs font-semibold rounded-xl border transition-all active:scale-95 whitespace-nowrap ${
                                         isActive
                                             ? 'bg-brand-50 dark:bg-brand-950/50 text-brand-700 dark:text-brand-300 border-brand-400 dark:border-brand-600 shadow-2xs'
                                             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-brand-600 dark:hover:text-brand-400 border-slate-200 dark:border-slate-700 hover:border-brand-400/60'
@@ -135,22 +135,23 @@ export const PhScheduleDateTimeSection: React.FC<PhScheduleDateTimeSectionProps>
                 <div className="flex flex-col justify-between space-y-2.5">
                     <div className="space-y-2">
                         <div className="flex justify-between items-center gap-2">
-                            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                            <span id="ph-modal-period-label" className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
                                 Jam Pelajaran Ke- <span className="text-brand-500">*</span>
-                            </label>
+                            </span>
                             <span className="text-[11px] font-medium text-slate-400">
                                 Pilih jam atau kustom
                             </span>
                         </div>
 
                         {/* 2x2 Spacious Preset Grid */}
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby="ph-modal-period-label">
                             {PERIOD_PRESETS.map((label) => {
                                 const isSelected = !isCustomPeriod && periodLabel === label;
                                 return (
                                     <button
                                         key={label}
                                         type="button"
+                                        aria-pressed={isSelected}
                                         onClick={() => onPresetPeriod(label)}
                                         className={`h-11 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 border active:scale-95 whitespace-nowrap ${
                                             isSelected
@@ -170,8 +171,9 @@ export const PhScheduleDateTimeSection: React.FC<PhScheduleDateTimeSectionProps>
                     <div className="space-y-2 pt-0.5">
                         <button
                             type="button"
+                            aria-expanded={isCustomPeriod}
                             onClick={onCustomPeriodClick}
-                            className={`w-full h-9 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 border active:scale-95 whitespace-nowrap ${
+                            className={`w-full min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 border active:scale-95 whitespace-nowrap ${
                                 isCustomPeriod
                                     ? 'bg-brand-600 text-white border-brand-500 shadow-sm shadow-brand-500/20'
                                     : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-brand-400/60 hover:text-brand-600 dark:hover:text-brand-400'
@@ -183,12 +185,16 @@ export const PhScheduleDateTimeSection: React.FC<PhScheduleDateTimeSectionProps>
 
                         {isCustomPeriod && (
                             <div className="animate-fade-in">
+                                <label htmlFor="ph-modal-custom-period" className="sr-only">
+                                    Jam pelajaran kustom
+                                </label>
                                 <Input
+                                    id="ph-modal-custom-period"
                                     type="text"
                                     value={periodLabel}
                                     onChange={(e) => onCustomPeriodChange(e.target.value)}
                                     placeholder="cth. 1-3 atau 7-8"
-                                    className="h-10 rounded-xl font-medium bg-white dark:bg-slate-900 text-xs"
+                                    className="h-11 sm:h-10 rounded-xl font-medium bg-white dark:bg-slate-900 text-xs"
                                     autoFocus
                                     required
                                 />

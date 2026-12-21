@@ -61,7 +61,7 @@ describe('Admin Subcomponents Decomposition', () => {
                 onConfirm={onConfirm}
             />
         );
-        expect(screen.queryByText('Hapus Pengguna?')).not.toBeInTheDocument();
+        expect(screen.queryByText('Pindahkan Pengguna ke Tempat Sampah?')).not.toBeInTheDocument();
 
         rerender(
             <AdminDeleteUserModal
@@ -71,7 +71,7 @@ describe('Admin Subcomponents Decomposition', () => {
                 onConfirm={onConfirm}
             />
         );
-        expect(screen.getByText('Hapus Pengguna?')).toBeInTheDocument();
+        expect(screen.getByText('Pindahkan Pengguna ke Tempat Sampah?')).toBeInTheDocument();
         expect(screen.getByText('Budi Santoso')).toBeInTheDocument();
         expect(screen.getByText('guru@sekolah.sch.id')).toBeInTheDocument();
 

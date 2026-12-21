@@ -28,6 +28,7 @@ import {
 } from '../Icons';
 import type { PhScheduleRow } from '../../types';
 import { parseSubjectString, phSubjectColor } from './engine/phSchedulePresentation';
+import { sanitizeExportFileName } from '../../utils/exportUtils';
 
 const STATUS_LABEL: Record<ExamStatus, string> = { today: 'Hari ini', upcoming: 'Mendatang', past: 'Lewat' };
 
@@ -94,7 +95,7 @@ export const PhScheduleTab: React.FC<PhScheduleTabProps> = ({
 
     const handleExecutePrint = useReactToPrint({
         contentRef: printSheetRef,
-        documentTitle: `Agenda_ASH_${domain.currentClassName}`,
+        documentTitle: sanitizeExportFileName(`Agenda_ASH_${domain.currentClassName}`),
         pageStyle: `
             @page { size: A4 portrait; margin: 12mm; }
             @media print {
@@ -232,14 +233,14 @@ export const PhScheduleTab: React.FC<PhScheduleTabProps> = ({
                         </span>
                     </p>
                     <span className="order-2 sm:order-3 shrink-0 rounded-lg bg-white px-2.5 py-0.5 text-xs font-bold text-brand-800 shadow-2xs dark:bg-slate-900 dark:text-brand-300">
-                        {PhScheduleEngine.getRelativeDateLabel(domain.nextUpcomingPh.date)}
+                        {PhScheduleEngine.getRelativeDateLabel(domain.nextUpcomingPh.date, domain.todayStr)}
                     </span>
                 </section>
             )}
 
             {/* Schedule Anomaly Alerts */}
             {domain.scheduleAnomalies.conflicts.length > 0 && (
-                <div className="bg-rose-50 dark:bg-rose-500/10 rounded-2xl border border-rose-200 dark:border-rose-500/20 p-4 flex items-start gap-3">
+                <div role="alert" className="bg-rose-50 dark:bg-rose-500/10 rounded-2xl border border-rose-200 dark:border-rose-500/20 p-4 flex items-start gap-3">
                     <AlertTriangleIcon className="w-5 h-5 text-rose-700 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden />
                     <div className="space-y-1 text-sm">
                         <h4 className="font-semibold text-rose-900 dark:text-rose-200">Ada jadwal yang bertumpang tindih</h4>
@@ -255,7 +256,7 @@ export const PhScheduleTab: React.FC<PhScheduleTabProps> = ({
             )}
 
             {domain.scheduleAnomalies.holidaySchedules.length > 0 && (
-                <div className="bg-amber-50 dark:bg-amber-500/10 rounded-2xl border border-amber-200 dark:border-amber-500/20 p-4 flex items-start gap-3">
+                <div role="status" className="bg-amber-50 dark:bg-amber-500/10 rounded-2xl border border-amber-200 dark:border-amber-500/20 p-4 flex items-start gap-3">
                     <AlertTriangleIcon className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden />
                     <div className="space-y-1 text-sm text-amber-900 dark:text-amber-200">
                         <p className="font-semibold">Jadwal ASH bertepatan dengan Hari Libur / Cuti Bersama (Kaldik)</p>
@@ -271,7 +272,7 @@ export const PhScheduleTab: React.FC<PhScheduleTabProps> = ({
             )}
 
             {domain.scheduleAnomalies.heavyDays.length > 0 && (
-                <div className="bg-amber-50 dark:bg-amber-500/10 rounded-2xl border border-amber-200 dark:border-amber-500/20 p-4 flex items-start gap-3">
+                <div role="status" className="bg-amber-50 dark:bg-amber-500/10 rounded-2xl border border-amber-200 dark:border-amber-500/20 p-4 flex items-start gap-3">
                     <AlertTriangleIcon className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden />
                     <div className="space-y-1 text-sm text-amber-900 dark:text-amber-200">
                         <p className="font-semibold">Beberapa ASH menumpuk pada hari yang sama</p>
@@ -288,7 +289,7 @@ export const PhScheduleTab: React.FC<PhScheduleTabProps> = ({
             )}
 
             {domain.selectedSemester?.is_locked && (
-                <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200">
+                <p role="status" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200">
                     Semester ini terkunci, jadi jadwal ASH hanya dapat dilihat.
                 </p>
             )}
@@ -378,7 +379,7 @@ export const PhScheduleTab: React.FC<PhScheduleTabProps> = ({
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {domain.filteredSchedules.map((item) => {
                                     const st = PhScheduleEngine.getItemStatus(item.date, domain.todayStr);
-                                    const rel = PhScheduleEngine.getRelativeDateLabel(item.date);
+                                    const rel = PhScheduleEngine.getRelativeDateLabel(item.date, domain.todayStr);
                                     const gradeStatus = domain.gradeStatusById.get(item.id);
                                     const seqLabel = gradeStatus?.assessmentName || PhScheduleEngine.getAssessmentSequenceName(item, domain.rawSchedules);
                                     const isOtherTeacher = domain.isCreatedByOtherTeacher(item);
@@ -508,7 +509,7 @@ export const PhScheduleTab: React.FC<PhScheduleTabProps> = ({
                 <div className="space-y-5">
                     {Array.from(domain.groupedByDate.entries()).map(([date, items]) => {
                         const heading = PhScheduleEngine.formatDateHeading(date);
-                        const rel = PhScheduleEngine.getRelativeDateLabel(date);
+                        const rel = PhScheduleEngine.getRelativeDateLabel(date, domain.todayStr);
                         const st = PhScheduleEngine.getItemStatus(date, domain.todayStr);
 
                         return (

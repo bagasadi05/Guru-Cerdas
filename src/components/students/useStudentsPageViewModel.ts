@@ -5,6 +5,7 @@ import { useStudentsPageInteractions } from './useStudentsPageInteractions';
 import { useStudentsPageUiState } from './useStudentsPageUiState';
 import { ClassRow, StudentRow } from './types';
 import { hasHomeroomAssignment } from '../../services/teacherAssignments';
+import { useSemester } from '../../contexts/SemesterContext';
 
 interface ToastApi {
   success: (message: string) => void;
@@ -22,6 +23,7 @@ interface UseStudentsPageViewModelOptions {
   teacherName?: string;
   semesterLabel?: string;
   academicYear?: string;
+  activeSemesterId?: string;
 }
 
 export const useStudentsPageViewModel = ({
@@ -33,8 +35,11 @@ export const useStudentsPageViewModel = ({
   teacherName,
   semesterLabel,
   academicYear,
+  activeSemesterId,
 }: UseStudentsPageViewModelOptions) => {
-  const data = useStudentsPageData({ userId, toast, isAdmin, canViewAll });
+  const { activeSemester } = useSemester();
+  const effectiveSemesterId = activeSemesterId ?? activeSemester?.id;
+  const data = useStudentsPageData({ userId, toast, isAdmin, canViewAll, activeSemesterId: effectiveSemesterId });
 
   const ui = useStudentsPageUiState({ classes: data.classes, toast });
 
@@ -42,7 +47,7 @@ export const useStudentsPageViewModel = ({
     useBulkSelection(data.studentsForActiveClass);
 
   const canManageClass = (classItem: ClassRow) => {
-    return isAdmin || classItem.user_id === userId || hasHomeroomAssignment(data.userAssignments, classItem.id);
+    return isAdmin || classItem.user_id === userId || hasHomeroomAssignment(data.userAssignments, classItem.id, effectiveSemesterId);
   };
 
   const actions = useStudentsPageActions({
@@ -182,7 +187,11 @@ export const useStudentsPageViewModel = ({
     modalStack: {
       confirmModalState: ui.confirmModalState,
       onCloseConfirm: ui.closeConfirmModal,
-      isConfirmLoading: actions.isDeletingStudent || actions.isDeletingClass || actions.isGeneratingBulkCodes,
+      isConfirmLoading:
+        actions.isDeletingStudent ||
+        actions.isDeletingClass ||
+        actions.isGeneratingBulkCodes ||
+        actions.isBulkDeleting,
       isExportModalOpen: ui.isExportModalOpen,
       onCloseExportModal: () => ui.setIsExportModalOpen(false),
       onExportConfirm: actions.handleExportConfirm,

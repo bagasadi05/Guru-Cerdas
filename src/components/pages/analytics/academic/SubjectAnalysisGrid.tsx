@@ -147,7 +147,7 @@ export const SubjectAnalysisGrid: React.FC<SubjectAnalysisGridProps> = ({
                                 type="button"
                                 aria-pressed={onlyBelowKKTP}
                                 onClick={() => setOnlyBelowKKTP((v) => !v)}
-                                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                                className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                                     onlyBelowKKTP
                                         ? 'bg-amber-600 text-white border-amber-600'
                                         : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -173,7 +173,7 @@ export const SubjectAnalysisGrid: React.FC<SubjectAnalysisGridProps> = ({
                                     type="button"
                                     aria-pressed={sortOrder === opt.id}
                                     onClick={() => setSortOrder(opt.id)}
-                                    className={`min-h-[32px] px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                                    className={`min-h-[44px] sm:min-h-[32px] px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                                         sortOrder === opt.id
                                             ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                                             : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -267,7 +267,7 @@ export const SubjectAnalysisGrid: React.FC<SubjectAnalysisGridProps> = ({
                                                 e.stopPropagation();
                                                 onInputSubjectGrade(stat.subject);
                                             }}
-                                            className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/40 dark:hover:text-brand-300 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-brand-950/40 dark:hover:text-brand-300 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                                         >
                                             <ClipboardPen className="w-3 h-3" />
                                             <span>Input Nilai</span>

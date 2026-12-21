@@ -26,18 +26,26 @@ export const BulkMoveModal: React.FC<BulkMoveModalProps> = ({
 }) => {
     const [targetClassId, setTargetClassId] = useState<string>('');
 
-    const handleConfirm = () => {
-        if (!targetClassId) return;
-        onAttributesConfirm(targetClassId);
-    };
-
     // Filter out current class
     const availableClasses = classes.filter(c => c.id !== currentClassId);
+    const effectiveTargetClassId =
+        isOpen && availableClasses.some(c => c.id === targetClassId) ? targetClassId : '';
+
+    const handleClose = () => {
+        setTargetClassId('');
+        onClose();
+    };
+
+    const handleConfirm = () => {
+        if (!effectiveTargetClassId || effectiveTargetClassId === currentClassId) return;
+        onAttributesConfirm(effectiveTargetClassId);
+        setTargetClassId('');
+    };
 
     return (
         <Modal
             isOpen={isOpen}
-            onClose={onClose}
+            onClose={handleClose}
             title="Pindah Kelas Massal"
             icon={<ArrowRightIcon className="w-5 h-5" />}
         >
@@ -47,11 +55,15 @@ export const BulkMoveModal: React.FC<BulkMoveModalProps> = ({
                 </p>
 
                 <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    <label
+                        htmlFor="bulk-move-target-class"
+                        className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                    >
                         Pilih Kelas Tujuan
                     </label>
                     <Select
-                        value={targetClassId}
+                        id="bulk-move-target-class"
+                        value={effectiveTargetClassId}
                         onChange={(e) => setTargetClassId(e.target.value)}
                         className="w-full"
                     >
@@ -63,10 +75,10 @@ export const BulkMoveModal: React.FC<BulkMoveModalProps> = ({
                 </div>
 
                 <div className="flex justify-end gap-2 pt-4">
-                    <Button variant="ghost" onClick={onClose} disabled={isMoving}>Batal</Button>
+                    <Button variant="ghost" onClick={handleClose} disabled={isMoving}>Batal</Button>
                     <Button
                         onClick={handleConfirm}
-                        disabled={!targetClassId || isMoving}
+                        disabled={!effectiveTargetClassId || effectiveTargetClassId === currentClassId || isMoving}
                         className="bg-brand-600 text-white hover:bg-brand-700"
                     >
                         {isMoving ? 'Memindahkan...' : 'Pindahkan Siswa'}

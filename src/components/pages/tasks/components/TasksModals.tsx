@@ -29,6 +29,7 @@ export interface TasksModalsProps {
     taskToDeleteId: string | null;
     onCloseDeleteModal: () => void;
     onConfirmDelete: (id: string) => void;
+    isDeletePending?: boolean;
     isConfirmingClearAll: boolean;
     onCloseClearAllModal: () => void;
     onConfirmClearAll: () => void;
@@ -54,17 +55,33 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
     taskToDeleteId,
     onCloseDeleteModal,
     onConfirmDelete,
+    isDeletePending = false,
     isConfirmingClearAll,
     onCloseClearAllModal,
     onConfirmClearAll,
     isClearAllPending,
 }) => {
+    const handleCloseModal = () => {
+        if (isSavePending) return;
+        onCloseModal();
+    };
+
+    const handleCloseDeleteModal = () => {
+        if (isDeletePending) return;
+        onCloseDeleteModal();
+    };
+
+    const handleCloseClearAllModal = () => {
+        if (isClearAllPending) return;
+        onCloseClearAllModal();
+    };
+
     return (
         <>
             {/* Add/Edit Modal */}
             <Modal
                 isOpen={isModalOpen}
-                onClose={onCloseModal}
+                onClose={handleCloseModal}
                 title={editingTask ? 'Edit Tugas' : 'Tambah Tugas Baru'}
                 icon={<CheckSquareIcon className="w-5 h-5" />}
             >
@@ -118,18 +135,19 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                             />
                             {isPastDate && (
                                 <div className="mt-1.5 text-xs font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/20 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900/30">
-                                    <AlertTriangleIcon className="w-3.5 h-3.5" />
+                                    <AlertTriangleIcon className="w-3.5 h-3.5" aria-hidden="true" />
                                     Tenggat waktu berada di masa lalu.
                                 </div>
                             )}
                         </div>
                         <div>
-                            <label
-                                htmlFor="task-status-select"
-                                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                            <span
+                                id="task-status-label"
+                                onClick={() => document.getElementById('task-status-select')?.focus()}
+                                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5 cursor-pointer"
                             >
                                 Status
-                            </label>
+                            </span>
                             <CustomDropdown
                                 id="task-status-select"
                                 aria-label="Status tugas"
@@ -148,7 +166,8 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                         <Button
                             type="button"
                             variant="ghost"
-                            onClick={onCloseModal}
+                            onClick={handleCloseModal}
+                            disabled={isSavePending}
                             className="rounded-xl cursor-pointer active:scale-95 duration-150"
                         >
                             Batal
@@ -159,7 +178,7 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                             className="bg-brand-600 hover:bg-brand-700 rounded-xl cursor-pointer active:scale-95 duration-150 text-white shadow-sm"
                         >
                             {isSavePending && (
-                                <Loader2Icon className="w-4 h-4 mr-2 animate-spin" />
+                                <Loader2Icon className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
                             )}
                             {editingTask ? 'Simpan Perubahan' : 'Tambah Tugas'}
                         </Button>
@@ -170,7 +189,7 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
             {/* Delete Confirmation Modal */}
             <Modal
                 isOpen={!!taskToDeleteId}
-                onClose={onCloseDeleteModal}
+                onClose={handleCloseDeleteModal}
                 title="Konfirmasi Hapus Tugas"
                 icon={<AlertTriangleIcon className="w-5 h-5 text-red-500" />}
             >
@@ -181,7 +200,8 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                     <div className="flex justify-end gap-3 pt-4">
                         <Button
                             variant="ghost"
-                            onClick={onCloseDeleteModal}
+                            onClick={handleCloseDeleteModal}
+                            disabled={isDeletePending}
                             className="rounded-xl cursor-pointer active:scale-95 duration-150"
                         >
                             Batal
@@ -190,11 +210,14 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                             onClick={() => {
                                 if (taskToDeleteId) {
                                     onConfirmDelete(taskToDeleteId);
-                                    onCloseDeleteModal();
                                 }
                             }}
+                            disabled={isDeletePending}
                             className="bg-red-600 hover:bg-red-700 text-white rounded-xl cursor-pointer active:scale-95 duration-150"
                         >
+                            {isDeletePending && (
+                                <Loader2Icon className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
+                            )}
                             Ya, Hapus
                         </Button>
                     </div>
@@ -204,7 +227,7 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
             {/* Clear Completed Tasks Confirmation Modal */}
             <Modal
                 isOpen={isConfirmingClearAll}
-                onClose={onCloseClearAllModal}
+                onClose={handleCloseClearAllModal}
                 title="Bersihkan Tugas Selesai"
                 icon={<AlertTriangleIcon className="w-5 h-5 text-red-500" />}
             >
@@ -215,7 +238,8 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                     <div className="flex justify-end gap-3 pt-4">
                         <Button
                             variant="ghost"
-                            onClick={onCloseClearAllModal}
+                            onClick={handleCloseClearAllModal}
+                            disabled={isClearAllPending}
                             className="rounded-xl cursor-pointer active:scale-95 duration-150"
                         >
                             Batal
@@ -223,13 +247,12 @@ export const TasksModals: React.FC<TasksModalsProps> = ({
                         <Button
                             onClick={() => {
                                 onConfirmClearAll();
-                                onCloseClearAllModal();
                             }}
                             className="bg-red-600 hover:bg-red-700 text-white rounded-xl cursor-pointer active:scale-95 duration-150"
                             disabled={isClearAllPending}
                         >
                             {isClearAllPending && (
-                                <Loader2Icon className="w-4 h-4 mr-2 animate-spin" />
+                                <Loader2Icon className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
                             )}
                             Ya, Bersihkan
                         </Button>

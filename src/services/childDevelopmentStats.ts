@@ -78,14 +78,16 @@ const normalizeStatus = (status: string): string => status.trim().toLowerCase();
  * per mapel). Semua UI dan prompt AI wajib memakai fungsi ini.
  */
 export function averageScore(records: ScoredRecordLike[]): number {
-    if (records.length === 0) return 0;
-    const total = records.reduce((sum, record) => sum + record.score, 0);
-    return Math.round(total / records.length);
+    const valid = records.filter((record) => Number.isFinite(record.score));
+    if (valid.length === 0) return 0;
+    const total = valid.reduce((sum, record) => sum + record.score, 0);
+    return Math.round(total / valid.length);
 }
 
 export function computeSubjectAverages(records: Array<ScoredRecordLike & { subject?: string | null }>): SubjectAverageLike[] {
     const subjectMap: Record<string, { total: number; count: number }> = {};
     records.forEach((record) => {
+        if (!Number.isFinite(record.score)) return;
         const subject = record.subject || 'Lainnya';
         if (!subjectMap[subject]) subjectMap[subject] = { total: 0, count: 0 };
         subjectMap[subject].total += record.score;
@@ -112,7 +114,10 @@ export function characterScore(
     violations: ViolationLike[]
 ): number {
     const attRate = attendanceRate(attendanceRecords);
-    const totalViolationPoints = violations.reduce((sum, item) => sum + Math.max(0, item.points || 0), 0);
+    const totalViolationPoints = violations.reduce(
+        (sum, item) => sum + (Number.isFinite(item.points) ? Math.max(0, Number(item.points)) : 0),
+        0
+    );
     const penalty = Math.min(totalViolationPoints * 1.5, 50);
     return Math.max(0, Math.min(100, Math.round(attRate - penalty)));
 }
@@ -122,7 +127,10 @@ export function characterScore(
  * dipakai sebagai fallback ketika tidak ada poin.
  */
 export function engagementScore(quizPoints: QuizPointLike[]): number {
-    const total = quizPoints.reduce((sum, quiz) => sum + (quiz.points || 0), 0);
+    const total = quizPoints.reduce(
+        (sum, quiz) => sum + (Number.isFinite(quiz.points) ? Number(quiz.points) : 0),
+        0
+    );
     if (total > 0) return Math.min(total * 5, 100);
     return Math.min(quizPoints.length * 15, 100);
 }
@@ -157,7 +165,7 @@ export function getBehaviorTone(violationPoints: number): DevTone {
 export function computeTrendFromRecords(records: ScoredRecordLike[]): TrendResult {
     const dated = records
         .map((record) => ({ score: record.score, date: resolveDate(record) }))
-        .filter((record): record is { score: number; date: string } => Boolean(record.date));
+        .filter((record): record is { score: number; date: string } => Boolean(record.date) && Number.isFinite(record.score));
 
     const distinctDays = new Set(dated.map((record) => record.date.slice(0, 10)));
     if (dated.length < 4 || distinctDays.size < 2) {
@@ -250,8 +258,14 @@ export interface AnalysisFingerprintInput {
 export function buildAnalysisDataFingerprint(input: AnalysisFingerprintInput): string {
     const avg = averageScore(input.academicRecords);
     const attRate = attendanceRate(input.attendanceRecords);
-    const violationPoints = input.violations.reduce((sum, v) => sum + Math.max(0, v.points || 0), 0);
-    const quizPointsTotal = input.quizPoints.reduce((sum, q) => sum + (q.points || 0), 0);
+    const violationPoints = input.violations.reduce(
+        (sum, v) => sum + (Number.isFinite(v.points) ? Math.max(0, Number(v.points)) : 0),
+        0
+    );
+    const quizPointsTotal = input.quizPoints.reduce(
+        (sum, q) => sum + (Number.isFinite(q.points) ? Number(q.points) : 0),
+        0
+    );
     return [
         `a:${input.academicRecords.length}:${avg}`,
         `h:${input.attendanceRecords.length}:${attRate}`,

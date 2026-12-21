@@ -47,14 +47,14 @@ export const ModulAjarPreview: React.FC<ModulAjarPreviewProps> = ({
           className="w-full max-w-4xl min-h-full flex flex-col items-center"
         >
           {/* Subtle Live Edit Indicator Bar */}
-          <div className="w-full max-w-[850px] mb-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm px-3.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80 shadow-2xs">
+          <div className="w-full max-w-[850px] mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm px-3.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80 shadow-xs">
             <span className="flex items-center gap-1.5 font-medium text-brand-700 dark:text-brand-300">
-              <Edit3 className="w-3.5 h-3.5 text-brand-500" />
+              <Edit3 className="w-3.5 h-3.5 text-brand-500 shrink-0" aria-hidden="true" />
               {isEditable
                 ? 'Klik teks untuk mengubahnya. Perubahan tersimpan otomatis.'
                 : 'Lembar siswa disusun dari dokumen guru. Ubah isinya di tampilan Guru.'}
             </span>
-            <div className="flex items-center gap-2 text-[10px] text-slate-400">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
               {editStatus && (
                 <span
                   role="status"
@@ -69,7 +69,7 @@ export const ModulAjarPreview: React.FC<ModulAjarPreviewProps> = ({
                   {EDIT_STATUS_LABEL[editStatus]}
                 </span>
               )}
-              <span className="bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded font-bold text-slate-600 dark:text-slate-300">
+              <span className="bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded font-bold text-slate-700 dark:text-slate-200">
                 {paperSize === 'F4' ? 'Kertas: F4 / Folio' : 'Kertas: A4'}
               </span>
               <span>Skala: {zoomLevel}%</span>
@@ -86,7 +86,7 @@ export const ModulAjarPreview: React.FC<ModulAjarPreviewProps> = ({
           >
             <div
               ref={previewRef}
-              className="bg-white p-8 sm:p-12 md:p-14 lg:p-16 shadow-2xl rounded-xl border border-slate-300/80 dark:border-slate-800 w-full max-w-[850px] text-black focus:outline-none focus:ring-2 focus:ring-brand-400/40 ring-offset-2 transition-all min-h-[900px] [&_td[style*='justify']]:!text-left [&_td_[style*='justify']]:!text-left"
+              className="bg-white p-6 sm:p-12 md:p-14 lg:p-16 shadow-2xl rounded-xl border border-slate-300/80 dark:border-slate-800 w-full max-w-[850px] text-black focus:outline-none focus:ring-2 focus:ring-brand-400/40 ring-offset-2 transition-all min-h-[900px] [&_td[style*='justify']]:!text-left [&_td_[style*='justify']]:!text-left overflow-x-auto"
               style={{
                 fontFamily: "'Times New Roman', Times, serif",
                 boxShadow: '0 10px 30px rgba(0, 0, 0, 0.08), 0 1px 8px rgba(0, 0, 0, 0.04)',
@@ -100,7 +100,7 @@ export const ModulAjarPreview: React.FC<ModulAjarPreviewProps> = ({
           </div>
         </MotionDiv>
       ) : (
-        <div className="w-full max-w-4xl bg-white dark:bg-slate-900 shadow-sm border border-slate-200 dark:border-slate-800 rounded-2xl min-h-full flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 p-8 text-center space-y-4">
+        <div className="w-full max-w-4xl bg-white dark:bg-slate-900 shadow-sm border border-slate-200 dark:border-slate-800 rounded-2xl min-h-full flex flex-col items-center justify-center text-slate-600 dark:text-slate-300 p-8 text-center space-y-4">
           <div className="w-20 h-20 bg-brand-50 dark:bg-brand-950/40 rounded-full flex items-center justify-center mb-1 animate-pulse">
             <BookOpen className="w-9 h-9 text-brand-500" />
           </div>

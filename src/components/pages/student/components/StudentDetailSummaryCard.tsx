@@ -1,6 +1,6 @@
 import React from 'react';
 import { SemesterSelector } from '../../../ui/SemesterSelector';
-import { CheckCircle2, AlertCircle, XCircle, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, AlertCircle, XCircle, ShieldAlert, Lock } from 'lucide-react';
 
 export type AttendanceSummaryMap = Record<'Hadir' | 'Izin' | 'Sakit' | 'Alpha', number> & Record<string, number>;
 
@@ -17,6 +17,7 @@ interface StudentDetailSummaryCardProps {
     onSelectSemesterId: (semId: string | null) => void;
     attendanceSummary: AttendanceSummaryMap;
     totalViolationPoints: number;
+    isSemesterLocked?: boolean;
 }
 
 export const StudentDetailSummaryCard: React.FC<StudentDetailSummaryCardProps> = ({
@@ -25,6 +26,7 @@ export const StudentDetailSummaryCard: React.FC<StudentDetailSummaryCardProps> =
     onSelectSemesterId,
     attendanceSummary,
     totalViolationPoints,
+    isSemesterLocked = false,
 }) => {
     return (
         <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
@@ -46,6 +48,16 @@ export const StudentDetailSummaryCard: React.FC<StudentDetailSummaryCardProps> =
                     />
                 </div>
             </div>
+
+            {isSemesterLocked && (
+                <div
+                    role="alert"
+                    className="flex items-center gap-2.5 px-4 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 text-xs sm:text-sm font-medium"
+                >
+                    <Lock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    <span>Semester ini sedang terkunci. Data hanya dapat dilihat dan tidak dapat ditambah atau diubah.</span>
+                </div>
+            )}
 
             <section aria-label={`Ringkasan ${selectedSemesterLabel}`} className="p-3 sm:p-4">
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">

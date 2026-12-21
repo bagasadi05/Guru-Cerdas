@@ -17,6 +17,7 @@ export interface RateLimitConfig {
   windowMs: number;
   max: number;
   burst: number;
+  failClosedOnRedisError?: boolean;
 }
 
 export interface RateLimitResult {
@@ -125,9 +126,10 @@ function firstForwardedIp(header: string | string[] | undefined): string | undef
 
 export function getClientKey(req: ExtendedRequest): string {
   const vercelForwardedFor = firstForwardedIp(req.headers['x-vercel-forwarded-for']);
+  const socketIp = req.socket?.remoteAddress?.trim() || undefined;
   const xRealIp = typeof req.headers['x-real-ip'] === 'string' ? req.headers['x-real-ip'].trim() || undefined : undefined;
   const xForwardedFor = firstForwardedIp(req.headers['x-forwarded-for']);
-  const remoteAddress = vercelForwardedFor ?? xRealIp ?? xForwardedFor ?? req.socket?.remoteAddress;
+  const remoteAddress = vercelForwardedFor ?? socketIp ?? xRealIp ?? xForwardedFor;
   // Deliberately IP-only: a User-Agent in the key lets one caller mint unlimited
   // buckets by rotating the header.
   return remoteAddress || 'unknown';
@@ -202,7 +204,19 @@ export function createRateLimiter(config: RateLimitConfig) {
       }
       return { allowed: true, retryAfterMs: 0 };
     } catch (err) {
-      console.error('Redis Rate Limiter Error (falling back to in-memory):', err);
+      const failClosed = config.failClosedOnRedisError === true;
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          event: 'rate_limiter_redis_fallback',
+          prefix: config.prefix,
+          failClosed,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+      if (failClosed) {
+        return { allowed: false, retryAfterMs: Math.min(config.windowMs, 10_000) };
+      }
       return allowInMemory(key);
     }
   }

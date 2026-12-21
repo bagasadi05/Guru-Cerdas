@@ -79,9 +79,11 @@ export interface AnnouncementTemplate {
     icon: AnnouncementTemplateIcon;
 }
 
+export type SystemHealthStatus = 'healthy' | 'degraded' | 'down' | 'unknown' | 'checking';
+
 export interface SystemHealth {
-    database: 'healthy' | 'degraded' | 'down';
-    api: 'healthy' | 'degraded' | 'down';
+    database: SystemHealthStatus;
+    api: SystemHealthStatus;
     lastChecked: Date | null;
     databaseLatencyMs: number | null;
     apiLatencyMs: number | null;

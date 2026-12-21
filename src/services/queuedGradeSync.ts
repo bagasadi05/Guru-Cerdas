@@ -9,6 +9,7 @@
  * review in Input Massal.
  */
 import type { AppUser } from '../hooks/useAuth';
+import { supabase } from './supabase';
 import {
     executeSubjectGradeMutation,
     GradeConflictError,
@@ -68,6 +69,18 @@ async function sendQueued(user: AppUser): Promise<QueuedGradeSyncResult> {
         const queued = draft.queued!;
         const scores = filledOnly(queued.scores);
         try {
+            let isSemesterLocked = false;
+            if (draft.subjectGradeInfo.semester) {
+                const { data: semRows, error: semError } = await supabase
+                    .from('semesters')
+                    .select('id, is_locked')
+                    .eq('id', draft.subjectGradeInfo.semester);
+                if (semError) throw semError;
+                isSemesterLocked = Boolean((semRows as { is_locked?: boolean }[] | null)?.[0]?.is_locked);
+            }
+            if (isSemesterLocked) {
+                throw new Error('Semester ini sedang terkunci dan tidak dapat diubah.');
+            }
             await executeSubjectGradeMutation({
                 user,
                 subjectGradeInfo: draft.subjectGradeInfo,
@@ -76,6 +89,7 @@ async function sendQueued(user: AppUser): Promise<QueuedGradeSyncResult> {
                 gradedCount: Object.keys(scores).length,
                 existingGrades: undefined,
                 baselineScores: draft.baseline ?? null,
+                isSemesterLocked,
             });
         } catch (error) {
             if (isNetworkError(error)) {

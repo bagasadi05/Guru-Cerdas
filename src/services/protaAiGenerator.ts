@@ -61,7 +61,7 @@ function normalizeSemester(raw: unknown, semester: 1 | 2, codePrefix: string, of
       code: clean(entry.code),
       tp: clean(entry.tp),
       topic: clean(entry.topic),
-      weight: Number(entry.weight),
+      weight: typeof entry.weight === 'number' && Number.isFinite(entry.weight) && entry.weight > 0 ? entry.weight : 1,
     }))
     .filter((entry) => entry.tp || entry.topic)
     .slice(0, MAX_TOPICS);
@@ -75,7 +75,7 @@ function normalizeSemester(raw: unknown, semester: 1 | 2, codePrefix: string, of
     code: entry.code || `${codePrefix} ${offset + i + 1}`,
     tp: entry.tp || entry.topic,
     topic: entry.topic || entry.tp,
-    relativeWeight: Number.isFinite(entry.weight) ? Math.min(3, Math.max(0.5, entry.weight)) : 1,
+    relativeWeight: Math.min(3, Math.max(0.5, entry.weight)),
   }));
 }
 

@@ -106,7 +106,8 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
   const renderActions = (item: any, compact = false) => {
     const isExportingPdf = exportingKey === `${item.id}:pdf`;
     const isExportingWord = exportingKey === `${item.id}:docx`;
-    const iconClass = compact ? 'w-3 h-3' : 'w-3.5 h-3.5';
+    const iconClass = compact ? 'w-3.5 h-3.5' : 'w-4 h-4';
+    const btnSize = compact ? 'min-w-[36px] min-h-[36px] p-1.5' : 'min-w-[40px] min-h-[40px] p-2';
     return (
       <div className="flex items-center gap-1">
         {onDuplicate && !compact && (
@@ -116,7 +117,8 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
               e.stopPropagation();
               onDuplicate(item, e);
             }}
-            className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-brand-600 rounded-lg transition-colors cursor-pointer"
+            aria-label="Salin sebagai Draf Baru"
+            className={`${btnSize} flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-brand-600 rounded-lg transition-colors cursor-pointer`}
             title="Salin sebagai Draf Baru"
           >
             <Copy className={iconClass} />
@@ -132,7 +134,8 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
             }}
             disabled={exportingKey !== null}
             aria-busy={isExportingPdf}
-            className="p-1.5 hover:bg-red-50 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-600 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label="Unduh Dokumen PDF Langsung"
+            className={`${btnSize} flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/40 text-slate-600 dark:text-slate-300 hover:text-red-600 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50`}
             title="Unduh Dokumen PDF Langsung"
           >
             {isExportingPdf ? (
@@ -152,7 +155,8 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
             }}
             disabled={exportingKey !== null}
             aria-busy={isExportingWord}
-            className="p-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-400 hover:text-blue-600 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label="Unduh Dokumen Word"
+            className={`${btnSize} flex items-center justify-center hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-600 dark:text-slate-300 hover:text-blue-600 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50`}
             title="Unduh Dokumen Word"
           >
             {isExportingWord ? (
@@ -170,7 +174,7 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
             onDelete(item.id, e);
           }}
           aria-label={t.lessonPlan.rubricHapus}
-          className="p-1.5 hover:bg-red-50 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-500 rounded-lg transition-colors opacity-80 group-hover:opacity-100 cursor-pointer"
+          className={`${btnSize} flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/40 text-slate-600 dark:text-slate-300 hover:text-red-600 rounded-lg transition-colors cursor-pointer`}
           title="Hapus dari Riwayat"
         >
           <Trash2 className={iconClass} />
@@ -183,31 +187,34 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
     <div className="w-full max-w-4xl space-y-4">
       {/* Search and Filters Bar */}
       {history.length > 0 && !isLoading && !error && (
-        <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between shadow-2xs">
+        <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between shadow-xs">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
+              id="modul-ajar-history-search"
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              aria-label="Cari riwayat modul ajar"
               placeholder="Cari mata pelajaran, topik materi, kelas, atau model pembelajaran..."
-              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs bg-slate-50/50 dark:bg-slate-800/50 text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-brand-500 outline-none"
+              className="w-full min-h-[40px] pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs bg-slate-50/50 dark:bg-slate-800/50 text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-brand-500 outline-none"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
-            <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1 shrink-0">
-              <Filter className="w-3 h-3" /> Filter:
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1 shrink-0">
+              <Filter className="w-3 h-3" aria-hidden="true" /> Filter:
             </span>
             {(['all', 'Modul Ajar', 'RPP', 'KBC'] as const).map((type) => (
               <button
                 key={type}
                 type="button"
+                aria-pressed={filterType === type}
                 onClick={() => setFilterType(type)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors shrink-0 cursor-pointer ${
+                className={`min-h-[36px] px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors shrink-0 cursor-pointer ${
                   filterType === type
-                    ? 'bg-brand-600 text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                    ? 'bg-brand-600 text-white shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {type === 'all' ? 'Semua' : type === 'KBC' ? '❤️ KBC' : type}
@@ -309,7 +316,7 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
                   </p>
                 </div>
 
-                <div className="border-t border-slate-100 dark:border-slate-800/80 pt-3 flex justify-between items-center text-[10px] text-slate-400">
+                <div className="border-t border-slate-100 dark:border-slate-800/80 pt-3 flex justify-between items-center text-[11px] text-slate-600 dark:text-slate-300">
                   <span className="font-medium truncate max-w-[150px]">
                     {item.components?.model || 'Merdeka'}
                   </span>

@@ -13,6 +13,8 @@ import { resolveSubmitSemesterId } from '../studentDetailHelpers';
 import { useStudentMutations } from './useStudentMutations';
 import { normalizeStudentName } from '../../../../utils/textSanitizer';
 import { useConfetti } from '../../../../hooks/useConfetti';
+import { r2StorageService } from '../../../../services/r2StorageService';
+import { validateFile, ALLOWED_ALL_TYPES, SIZE_LIMITS } from '../../../../utils/fileValidation';
 
 import {
     ModalState,
@@ -35,6 +37,8 @@ import { useStudentViolationActions } from './detail/useStudentViolationActions'
 import { useStudentAiReport } from './detail/useStudentAiReport';
 import { useStudentProfileActions } from './detail/useStudentProfileActions';
 
+const LOCKED_SEMESTER_ERROR = 'Semester ini sedang terkunci dan tidak dapat diubah.';
+
 export const useStudentDetailPage = () => {
     const { studentId } = useParams<{ studentId: string }>();
     const navigate = useNavigate();
@@ -53,12 +57,15 @@ export const useStudentDetailPage = () => {
     const [tabScrollState, setTabScrollState] = useState({ left: false, right: false });
 
     const { kkm } = useUserSettings();
-    const { activeSemester, semesters } = useSemester();
+    const { activeSemester, semesters, isLocked } = useSemester();
 
     // Initialize with activeSemester ID, will update when data loads
     const [selectedSemesterId, setSelectedSemesterId] = useState<string | null>(() => activeSemester?.id || null);
     const targetSemesterId = resolveSubmitSemesterId(null, selectedSemesterId, activeSemester?.id);
     const selectedSemester = selectedSemesterId ? semesters.find(semester => semester.id === selectedSemesterId) : null;
+    const isSelectedSemesterLocked = selectedSemester
+        ? Boolean(selectedSemester.is_locked || isLocked(selectedSemester.id))
+        : false;
     const selectedSemesterLabel = selectedSemester
         ? `${selectedSemester.academic_years?.name || 'Tahun Ajaran'} - ${getSemesterDisplayName(selectedSemester.name, selectedSemester.start_date, 'full')}`
         : 'Semua Semester';
@@ -145,7 +152,7 @@ export const useStudentDetailPage = () => {
         deleteMutation,
         sendMessageMutation,
         applyPointsMutation,
-    } = useStudentMutations(studentId, () => setModalState({ type: 'closed' }));
+    } = useStudentMutations(studentId, () => setModalState({ type: 'closed' }), isLocked);
 
     // 3. Tab Filters & Selectors
     const {
@@ -193,6 +200,7 @@ export const useStudentDetailPage = () => {
         violationMutation,
         queryClient,
         toast,
+        isLocked,
     });
 
     // 5. AI Report Generation
@@ -249,36 +257,102 @@ export const useStudentDetailPage = () => {
         studentMutation.mutate(studentPayload);
     };
 
-    const handleReportSubmit = (data: ReportFormValues) => {
+    const isSemesterLockedByIdOrDate = (semesterId?: string | null, date?: string | null) => {
+        if (semesterId && isLocked(semesterId)) return true;
+        if (date && isLocked(date)) return true;
+        return false;
+    };
+
+    const handleReportSubmit = async (data: ReportFormValues & { attachment_file?: File }) => {
         if (!user || !studentId) return;
+        const existingReport = modalState.type === 'report' ? modalState.data : null;
+        if (
+            isSelectedSemesterLocked ||
+            isLocked(data.date) ||
+            (existingReport?.date && isLocked(existingReport.date))
+        ) {
+            toast.error(LOCKED_SEMESTER_ERROR);
+            return;
+        }
+
+        const oldAttachmentUrl = existingReport?.attachment_url || null;
+        let attachmentUrl = oldAttachmentUrl;
+        let shouldDeleteOldAttachment = false;
+
+        if (data.attachment_file) {
+            try {
+                const validation = await validateFile(data.attachment_file, {
+                    allowedTypes: ALLOWED_ALL_TYPES,
+                    maxSize: SIZE_LIMITS.document,
+                    checkSignature: true,
+                });
+                if (!validation.valid) {
+                    toast.error(validation.errors[0] || 'File lampiran tidak valid.');
+                    return;
+                }
+                const uploadResult = await r2StorageService.uploadFile(data.attachment_file, 'teaching_journals');
+                attachmentUrl = uploadResult.publicUrl;
+                shouldDeleteOldAttachment = !!oldAttachmentUrl && oldAttachmentUrl !== uploadResult.publicUrl;
+            } catch (error: unknown) {
+                toast.error(`Gagal unggah lampiran: ${error instanceof Error ? error.message : String(error)}`);
+                return;
+            }
+        }
+
+        // Note: `reports` table does not have a `semester_id` column in database.types.ts
         const reportPayload = {
             title: data.title,
             notes: data.notes || '',
             date: data.date,
             category: data.category || null,
             tags: data.tags || null,
+            attachment_url: attachmentUrl,
             student_id: studentId,
             user_id: user.id,
         };
-        if (modalState.type === 'report' && modalState.data?.id) {
-            reportMutation.mutate({ operation: 'edit', data: reportPayload, id: modalState.data.id });
-        } else {
-            reportMutation.mutate({ operation: 'add', data: reportPayload });
+
+        try {
+            if (modalState.type === 'report' && modalState.data?.id) {
+                await reportMutation.mutateAsync({ operation: 'edit', data: reportPayload, id: modalState.data.id });
+            } else {
+                await reportMutation.mutateAsync({ operation: 'add', data: reportPayload });
+            }
+            if (shouldDeleteOldAttachment && oldAttachmentUrl) {
+                try {
+                    await r2StorageService.deleteFile({ publicUrl: oldAttachmentUrl });
+                } catch (delErr) {
+                    console.warn('Gagal menghapus lampiran laporan lama:', delErr);
+                }
+            }
+        } catch {
+            // Mutation displays error toast; keep old attachment intact on DB failure
         }
     };
 
     const handleAcademicSubmit = (data: AcademicFormValues) => {
         if (!user || !studentId) return;
+        const existingRecord = modalState.type === 'academic' ? modalState.data : null;
+        const targetSemId = existingRecord?.id
+            ? resolveSubmitSemesterId(existingRecord.semester_id, selectedSemesterId, activeSemester?.id)
+            : targetSemesterId;
+
+        if (
+            isSelectedSemesterLocked ||
+            isSemesterLockedByIdOrDate(targetSemId, null) ||
+            (existingRecord && isSemesterLockedByIdOrDate(existingRecord.semester_id, null))
+        ) {
+            toast.error(LOCKED_SEMESTER_ERROR);
+            return;
+        }
+
         const academicPayload = {
-            subject: data.subject,
-            assessment_name: data.assessment_name,
+            subject: data.subject.trim(),
+            assessment_name: data.assessment_name.trim(),
             score: data.score,
             notes: data.notes || '',
             student_id: studentId,
             user_id: user.id,
-            semester_id: modalState.type === 'academic' && modalState.data?.id
-                ? resolveSubmitSemesterId(modalState.data.semester_id, selectedSemesterId, activeSemester?.id)
-                : targetSemesterId,
+            semester_id: targetSemId,
         };
         if (modalState.type === 'academic' && modalState.data?.id) {
             academicMutation.mutate({ operation: 'edit', data: academicPayload, id: modalState.data.id });
@@ -289,6 +363,20 @@ export const useStudentDetailPage = () => {
 
     const handleQuizSubmit = (data: QuizFormValues) => {
         if (!user || !studentId) return;
+        const existingRecord = modalState.type === 'quiz' ? modalState.data : null;
+        const targetSemId = existingRecord?.id
+            ? resolveSubmitSemesterId(existingRecord.semester_id, selectedSemesterId, activeSemester?.id)
+            : targetSemesterId;
+
+        if (
+            isSelectedSemesterLocked ||
+            isSemesterLockedByIdOrDate(targetSemId, data.quiz_date) ||
+            (existingRecord && isSemesterLockedByIdOrDate(existingRecord.semester_id, existingRecord.quiz_date))
+        ) {
+            toast.error(LOCKED_SEMESTER_ERROR);
+            return;
+        }
+
         const quizPayload = {
             quiz_date: data.quiz_date,
             subject: data.subject?.trim() || null,
@@ -298,9 +386,7 @@ export const useStudentDetailPage = () => {
             category: data.category || null,
             student_id: studentId,
             user_id: user.id,
-            semester_id: modalState.type === 'quiz' && modalState.data?.id
-                ? resolveSubmitSemesterId(modalState.data.semester_id, selectedSemesterId, activeSemester?.id)
-                : targetSemesterId,
+            semester_id: targetSemId,
         };
         if (modalState.type === 'quiz' && modalState.data?.id) {
             quizMutation.mutate({ operation: 'edit', data: quizPayload, id: String(modalState.data.id) });
@@ -316,6 +402,10 @@ export const useStudentDetailPage = () => {
     };
 
     const handleDelete = (table: keyof Database['public']['Tables'], id: string | number) => {
+        if (isSelectedSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_ERROR);
+            return;
+        }
         setModalState({
             type: 'confirmDelete',
             title: 'Konfirmasi Hapus',
@@ -369,6 +459,10 @@ export const useStudentDetailPage = () => {
     const { triggerConfetti } = useConfetti();
 
     const handleApplyPointsSubmit = () => {
+        if (isSelectedSemesterLocked || isSemesterLockedByIdOrDate(selectedSemesterId, null)) {
+            toast.error(LOCKED_SEMESTER_ERROR);
+            return;
+        }
         if (!subjectToApply) {
             toast.error('Silakan pilih mata pelajaran.');
             return;
@@ -416,6 +510,7 @@ export const useStudentDetailPage = () => {
         setSelectedSemesterId,
         selectedSemester,
         selectedSemesterLabel,
+        isSelectedSemesterLocked,
         studentProfile,
         isLoading,
         isError,

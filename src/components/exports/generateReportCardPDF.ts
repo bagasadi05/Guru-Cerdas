@@ -5,7 +5,11 @@ import { formatExportDate } from '../../utils/exportUtils';
 
 
 
-export const generateReportCardPDF = async (data: PortalData, semesterId?: string): Promise<void> => {
+export const generateReportCardPDF = async (
+    data: PortalData,
+    semesterId?: string,
+    teacherNote?: string,
+): Promise<void> => {
     const { default: jsPDF } = await getJsPDF();
     const { default: autoTable } = await getAutoTable();
     const doc = new jsPDF('p', 'mm', 'a4');
@@ -19,8 +23,10 @@ export const generateReportCardPDF = async (data: PortalData, semesterId?: strin
 
     const schoolName = data.schoolInfo?.school_name || 'Sekolah';
     const schoolAddress = data.schoolInfo?.school_address || '';
-    const semester = data.schoolInfo?.semester || 'Ganjil';
-    const academicYear = data.schoolInfo?.academic_year || '2024/2025';
+    const semester = data.schoolInfo?.semester || '-';
+    const academicYear = data.schoolInfo?.academic_year || '-';
+    const studentWithIds = data.student as typeof data.student & { nis?: string | null; nisn?: string | null };
+    const nisDisplay = [studentWithIds.nis, studentWithIds.nisn].filter(Boolean).join(' / ') || '-';
 
     await ensureLogosLoaded();
     const headerY = addPdfHeader(doc, { schoolName, schoolAddress, orientation: 'portrait' });
@@ -44,7 +50,7 @@ export const generateReportCardPDF = async (data: PortalData, semesterId?: strin
     doc.setFont('helvetica', 'bold');
     doc.text('NIS/NISN', leftCol, startY + 14);
     doc.setFont('helvetica', 'normal');
-    doc.text(`: ${data.student.id.slice(0, 10).toUpperCase()}`, leftCol + 45, startY + 14);
+    doc.text(`: ${nisDisplay}`, leftCol + 45, startY + 14);
 
     doc.setFont('helvetica', 'bold');
     doc.text('Semester', rightCol, startY);
@@ -152,21 +158,24 @@ export const generateReportCardPDF = async (data: PortalData, semesterId?: strin
     doc.setFont('helvetica', 'bold');
     doc.text('C. Catatan Wali Kelas', leftCol, finalY);
 
+    const noteText = (teacherNote || '').trim() || 'Tingkatkan terus prestasi belajarmu dan pertahankan semangatmu!';
+    const wrappedNote = doc.splitTextToSize(noteText, pageWidth - 40);
+    const noteBoxHeight = Math.max(25, wrappedNote.length * 5 + 10);
+
     doc.setLineWidth(0.1);
-    doc.rect(leftCol, finalY + 4, pageWidth - 30, 25);
+    doc.rect(leftCol, finalY + 4, pageWidth - 30, noteBoxHeight);
 
     doc.setFontSize(10);
     doc.setFont('helvetica', 'italic');
-    doc.text('Tingkatkan terus prestasi belajarmu dan pertahankan semangatmu!', leftCol + 5, finalY + 12);
+    doc.text(wrappedNote, leftCol + 5, finalY + 12);
 
     // Signature Section
-    const signY = finalY + 45;
+    let signY = finalY + noteBoxHeight + 20;
 
     // Check page break for signature
     if (signY > pageHeight - 40) {
         doc.addPage();
-        // signY would need recalculation if we were rigorous, but usually fitting on next page is fine.
-        // Simplified: just render at top of new page if needed.
+        signY = 25;
     }
 
     doc.setFontSize(10);
@@ -179,7 +188,7 @@ export const generateReportCardPDF = async (data: PortalData, semesterId?: strin
 
     // Teacher signature
     const today = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-    doc.text(`Madiun, ${today}`, rightCol, signY - 5);
+    doc.text(today, rightCol, signY - 5);
     doc.text('Wali Kelas', rightCol + 15, signY);
     doc.line(rightCol, signY + 25, rightCol + 50, signY + 25); // Signature line
     doc.text(data.teacher?.full_name || '....................', rightCol + 5, signY + 30);
@@ -189,6 +198,9 @@ export const generateReportCardPDF = async (data: PortalData, semesterId?: strin
     doc.setTextColor(150);
     doc.text('Dokumen ini dicetak secara otomatis melalui aplikasi Portal Guru.', pageWidth / 2, pageHeight - 10, { align: 'center' });
 
-    // Save PDF
-    doc.save(`Rapor_${data.student.name.replace(/\s+/g, '_')}_${semester}_${academicYear.replace('/', '-')}_${formatExportDate()}.pdf`);
+    // Save PDF with globally sanitized filename
+    const safeName = data.student.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeSemester = semester.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeYear = academicYear.replace(/[^a-zA-Z0-9_-]/g, '_');
+    doc.save(`Rapor_${safeName}_${safeSemester}_${safeYear}_${formatExportDate()}.pdf`);
 };

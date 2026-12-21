@@ -57,6 +57,9 @@ describe('massInputModeDraftStorage', () => {
     });
 
     it('tracks latest mode draft and falls back to remaining mode on remove', () => {
+        const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+        const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
         writeMassInputModeDraft('teacher-a', {
             mode: 'quiz',
             selectedClass: 'class-1',
@@ -68,7 +71,7 @@ describe('massInputModeDraftStorage', () => {
                 max_points: 1,
             },
             selectedStudentIds: ['s-1'],
-            savedAt: '2026-12-05T08:00:00.000Z',
+            savedAt: twoHoursAgo,
         });
 
         writeMassInputModeDraft('teacher-a', {
@@ -78,7 +81,7 @@ describe('massInputModeDraftStorage', () => {
             violationDate: '2026-12-05',
             violationNotes: 'Di lapangan',
             selectedStudentIds: ['s-3'],
-            savedAt: '2026-12-05T09:00:00.000Z',
+            savedAt: oneHourAgo,
         });
 
         expect(readLatestMassInputModeDraft('teacher-a')?.mode).toBe('violation');

@@ -52,6 +52,23 @@ export const Step4SummaryExecute: React.FC<Step4SummaryExecuteProps> = ({
 }) => {
     return (
         <div className="space-y-5">
+            {(periodValidation.isSourceSemesterLocked || periodValidation.isTargetSemesterLocked) && (
+                <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-700/70 flex items-start gap-2.5 text-sm text-rose-900 dark:text-rose-200">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="space-y-0.5">
+                        <p className="font-semibold">Semester sedang dikunci</p>
+                        <p className="text-xs text-rose-800 dark:text-rose-300">
+                            {periodValidation.isSourceSemesterLocked && periodValidation.isTargetSemesterLocked
+                                ? 'Semester sumber dan semester tujuan sedang dikunci.'
+                                : periodValidation.isSourceSemesterLocked
+                                    ? 'Semester sumber sedang dikunci.'
+                                    : 'Semester tujuan sedang dikunci.'}{' '}
+                            Buka kunci semester terlebih dahulu untuk mengeksekusi atau membatalkan kenaikan kelas.
+                        </p>
+                    </div>
+                </div>
+            )}
+
             {!periodValidation.isValid && (
                 <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-start gap-2.5 text-sm text-rose-900 dark:text-rose-200">
@@ -77,6 +94,35 @@ export const Step4SummaryExecute: React.FC<Step4SummaryExecuteProps> = ({
                             Buat Tahun Ajaran {periodValidation.suggestedNextYear?.name || 'Baru'}
                         </Button>
                     )}
+                </div>
+            )}
+
+            {planCoverage.invalidGradeTargets.length > 0 && (
+                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-200">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <div className="space-y-0.5">
+                            <p className="font-semibold">Peringatan tingkat kelas tujuan tidak sesuai</p>
+                            <p className="text-xs text-amber-800 dark:text-amber-300">
+                                {planCoverage.invalidGradeTargets
+                                    .map(
+                                        item =>
+                                            `${item.className} → ${item.targetClassName} (seharusnya Kelas ${item.expectedGrade})`
+                                    )
+                                    .join(', ')}
+                                .
+                            </p>
+                        </div>
+                    </div>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={onGoToStep2}
+                        className="shrink-0"
+                    >
+                        Periksa Kelas
+                    </Button>
                 </div>
             )}
 

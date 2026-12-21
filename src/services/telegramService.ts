@@ -56,16 +56,31 @@ export async function sendTelegram(params: TelegramSendParams): Promise<{ ok: bo
           status: response.status,
           detail: lastError,
         });
-      } else {
-        return { ok: true };
+        return { ok: false, error: lastError };
       }
+      return { ok: true };
     } else {
       lastError = detail || `HTTP ${response.status}`;
+      // Never bypass auth or rate-limit responses via fallback endpoint
+      if (response.status === 401 || response.status === 403 || response.status === 429) {
+        logger.warn('Telegram proxy rejected request without fallback', 'TelegramService', {
+          status: response.status,
+          detail: lastError,
+        });
+        return { ok: false, error: lastError };
+      }
+      // Only fall back on 404 (endpoint missing, e.g., local dev) or 5xx upstream errors
+      if (response.status !== 404 && response.status < 500) {
+        logger.warn('Telegram proxy client error without fallback', 'TelegramService', {
+          status: response.status,
+          detail: lastError,
+        });
+        return { ok: false, error: lastError };
+      }
       logger.warn('Telegram proxy failed, falling back to Edge Function', 'TelegramService', {
         status: response.status,
         detail: lastError,
       });
-      // Lanjut ke fallback untuk semua non-2xx
     }
   } catch (err: any) {
     lastError = err?.name === 'AbortError' ? 'Timeout menghubungi proxy Telegram' : (err?.message || 'Network error');

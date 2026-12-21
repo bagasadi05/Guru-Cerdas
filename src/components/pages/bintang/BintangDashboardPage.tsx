@@ -8,6 +8,9 @@ import { useToast } from '../../../hooks/useToast';
 import { useBintangEvaluation } from './hooks/useBintangEvaluation';
 import { useBulkSelection } from '../../advanced-features/useBulkSelection';
 import { useSemester } from '../../../contexts/SemesterContext';
+import { SemesterLockedBanner } from '../../ui/SemesterSelector';
+import { findSemesterForDate } from '../../../utils/semesterUtils';
+import { getMonthEndDate } from '../../../utils/dateHelpers';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../../ui/Tabs';
 import { PembinaanTab } from './tabs/PembinaanTab';
 
@@ -33,7 +36,7 @@ const LazyBintangRapotanGuideModal = React.lazy(
 export const BintangDashboardPage: React.FC = () => {
     const { user, isAdmin, userRole } = useAuth();
     const toast = useToast();
-    const { activeSemester, activeAcademicYear } = useSemester();
+    const { semesters, activeSemester, activeAcademicYear } = useSemester();
 
     // Confirmation Dialogs
     const { confirm: confirmPublish, Dialog: PublishConfirmDialog } = useConfirmation();
@@ -45,6 +48,25 @@ export const BintangDashboardPage: React.FC = () => {
 
     // Core Domain Data Hook
     const data = useBintangData();
+
+    // Resolve semester matching selected month for lock check and export labels
+    const selectedSemester = useMemo(() => {
+        if (data.selectedMonth) {
+            const monthStart = `${data.selectedMonth}-01`;
+            const monthEnd = getMonthEndDate(data.selectedMonth);
+            const matched =
+                findSemesterForDate(semesters, monthStart) ??
+                findSemesterForDate(semesters, monthEnd);
+            if (matched) return matched;
+        }
+        return activeSemester;
+    }, [semesters, data.selectedMonth, activeSemester]);
+
+    const isSemesterLocked = Boolean(selectedSemester?.is_locked);
+    const selectedSemesterName = selectedSemester?.name;
+    const selectedAcademicYear =
+        (selectedSemester as { academic_years?: { name?: string | null } | null } | null)?.academic_years?.name ||
+        activeAcademicYear?.name;
 
     // Access control
     const { data: teacherAssignments = [] } = useQuery({
@@ -89,6 +111,7 @@ export const BintangDashboardPage: React.FC = () => {
         confirmDeleteMentoring,
         toast,
         getStudentName: data.getStudentName,
+        isSemesterLocked,
     });
 
     // UI Local States
@@ -132,6 +155,9 @@ export const BintangDashboardPage: React.FC = () => {
         getStudentQuizPoints: (studentId: string) => data.studentQuizMap.get(studentId)?.totalPoints || 0,
         getStudentViolations: (studentId: string) => data.studentViolationsMap.get(studentId) || [],
         getStudentAttitude: (studentId: string) => data.studentAttitudeMap[studentId],
+        isSemesterLocked,
+        semesterName: selectedSemesterName,
+        academicYear: selectedAcademicYear,
     });
 
     return (
@@ -150,6 +176,8 @@ export const BintangDashboardPage: React.FC = () => {
                 studentCount={data.students.length}
                 isLoading={data.isLoading}
             />
+
+            <SemesterLockedBanner isLocked={isSemesterLocked} />
 
             {/* Empty state when no class selected */}
             {!data.selectedClass && (
@@ -210,6 +238,7 @@ export const BintangDashboardPage: React.FC = () => {
                             {/* 3. Action Bar */}
                             <BintangActionBar
                                 isWalas={isWalas}
+                                isSemesterLocked={isSemesterLocked}
                                 studentsCount={data.students.length}
                                 isLoading={data.isLoading}
                                 loadError={data.loadError}
@@ -233,6 +262,7 @@ export const BintangDashboardPage: React.FC = () => {
                             <BintangEvaluationTable
                                 students={data.students}
                                 isWalas={isWalas}
+                                isSemesterLocked={isSemesterLocked}
                                 bulkSelection={bulkSelection}
                                 evalHook={evalHook}
                                 getAspectSummary={data.getAspectSummary}
@@ -285,6 +315,7 @@ export const BintangDashboardPage: React.FC = () => {
                 selectedMonth={data.selectedMonth}
                 selectedPrintDate={data.selectedPrintDate}
                 isWalas={isWalas}
+                isSemesterLocked={isSemesterLocked}
                 userId={user?.id || ''}
                 semesterId={activeSemester?.id || null}
                 detailStudentId={detailStudentId}

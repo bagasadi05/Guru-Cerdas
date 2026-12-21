@@ -83,20 +83,29 @@ const ModulAjarCreatorPage: React.FC = () => {
   const [regenerateConfirmOpen, setRegenerateConfirmOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    fetch('/logo_sekolah.png')
+    const controller = new AbortController();
+    let active = true;
+    fetch('/logo_sekolah.png', { signal: controller.signal })
       .then((res) => {
         if (!res.ok) return null;
         return res.blob();
       })
       .then((blob) => {
-        if (!blob) return;
+        if (!blob || !active) return;
         const reader = new FileReader();
         reader.onloadend = () => {
-          setLogoBase64(reader.result as string);
+          if (active) setLogoBase64(reader.result as string);
         };
         reader.readAsDataURL(blob);
       })
-      .catch((err) => console.error('Failed to load logo_sekolah.png:', err));
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        console.error('Failed to load logo_sekolah.png:', err);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
 
   /** Loads one saved document's HTML; history rows are listed without it. */
@@ -159,7 +168,6 @@ const ModulAjarCreatorPage: React.FC = () => {
       } else {
         await generateManualModulAjar();
       }
-      fetchHistory();
     },
     (errMsg) => {
       console.warn(`[AI Queue] Job error: ${errMsg}`);
@@ -453,7 +461,7 @@ const ModulAjarCreatorPage: React.FC = () => {
           )}
 
           {/* Workspace Canvas Body */}
-          <div className="relative flex-1 overflow-y-auto p-4 md:p-8 flex justify-center bg-slate-200/50 dark:bg-slate-950/50 scrollbar-thin">
+          <div className="relative flex-1 overflow-y-auto p-4 md:p-8 flex justify-center bg-slate-200/50 dark:bg-slate-950/50">
             {activeTab === 'preview' ? (
               <>
                 {/* AI fallback inside the template path (no job to cancel) */}
@@ -532,6 +540,7 @@ const ModulAjarCreatorPage: React.FC = () => {
           onPersistEdits={exportActions.persistPreviewEdits}
           onMarkEdited={exportActions.markPreviewEdited}
           editStatus={exportActions.editStatus}
+          isSavingDraft={exportActions.isSavingDraft}
           labels={fullscreenLabels}
         />
       </div>

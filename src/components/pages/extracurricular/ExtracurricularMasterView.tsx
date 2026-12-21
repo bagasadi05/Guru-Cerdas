@@ -21,6 +21,7 @@ interface ExtracurricularMasterViewProps {
     onOpenModal: (extracurricular?: Extracurricular) => void;
     onDeleteExtracurricular: (extracurricular: Extracurricular) => void;
     canAdd?: boolean;
+    isSemesterLocked?: boolean;
 }
 
 export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps> = ({
@@ -31,6 +32,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
     onOpenModal,
     onDeleteExtracurricular,
     canAdd = true,
+    isSemesterLocked = false,
 }) => {
     const [searchTerm, setSearchTerm] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('all');
@@ -79,7 +81,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                             <Trophy className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                            <p className="text-xxs sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
                                 Total Ekskul
                             </p>
                             <p className="text-xl sm:text-3xl font-bold text-slate-800 dark:text-white leading-tight mt-0.5">
@@ -95,7 +97,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                             <GraduationCap className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                            <p className="text-xxs sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
                                 Ekskul Aktif
                             </p>
                             <p className="text-xl sm:text-3xl font-bold text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5">
@@ -111,7 +113,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                             <Users className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                            <p className="text-xxs sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
                                 Total Anggota
                             </p>
                             <p className="text-xl sm:text-3xl font-bold text-sky-600 dark:text-sky-400 leading-tight mt-0.5">
@@ -127,7 +129,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                             <Calendar className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                            <p className="text-xxs sm:text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
                                 Nonaktif
                             </p>
                             <p className="text-xl sm:text-3xl font-bold text-slate-600 dark:text-slate-400 leading-tight mt-0.5">
@@ -155,7 +157,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                             type="button"
                             onClick={() => setSearchTerm('')}
                             aria-label="Bersihkan pencarian"
-                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                            className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                         >
                             <X className="w-4 h-4" />
                         </button>
@@ -193,7 +195,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                                 setCategoryFilter('all');
                                 setStatusFilter('all');
                             }}
-                            className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 transition-colors"
+                            className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 transition-colors"
                         >
                             Reset Filter
                         </button>
@@ -231,7 +233,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                                     setCategoryFilter('all');
                                     setStatusFilter('all');
                                 }}
-                                className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-medium hover:bg-slate-200 dark:hover:bg-slate-600 transition-all"
+                                className="inline-flex items-center gap-2 px-5 min-h-[44px] sm:min-h-0 py-2.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-medium hover:bg-slate-200 dark:hover:bg-slate-600 transition-all"
                             >
                                 Reset Filter Pencarian
                             </button>
@@ -239,8 +241,10 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                             canAdd && (
                                 <button
                                     type="button"
+                                    disabled={isSemesterLocked}
+                                    title={isSemesterLocked ? 'Semester dikunci' : undefined}
                                     onClick={() => onOpenModal()}
-                                    className="inline-flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl hover:scale-105 transition-all"
+                                    className="inline-flex items-center gap-2 px-6 min-h-[44px] sm:min-h-0 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl hover:scale-105 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                 >
                                     <Plus className="w-5 h-5" />
                                     Tambah Ekskul
@@ -260,17 +264,7 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                         return (
                             <div
                                 key={extracurricular.id}
-                                role="button"
-                                tabIndex={0}
-                                aria-label={`Pilih ekstrakurikuler ${extracurricular.name}`}
-                                onClick={() => onSelectExtracurricular(extracurricular.id)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                        e.preventDefault();
-                                        onSelectExtracurricular(extracurricular.id);
-                                    }
-                                }}
-                                className={`group relative flex flex-col p-5 rounded-2xl bg-white dark:bg-slate-800 border shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all cursor-pointer overflow-hidden focus:outline-none focus:ring-2 focus:ring-amber-500 ${
+                                className={`group relative flex flex-col p-5 rounded-2xl bg-white dark:bg-slate-800 border shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all overflow-hidden ${
                                     isActive
                                         ? 'border-slate-200 dark:border-slate-700 hover:border-amber-300 dark:hover:border-amber-700/50'
                                         : 'border-slate-200/70 dark:border-slate-800 opacity-80'
@@ -287,14 +281,20 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                                         </div>
                                         <div className="min-w-0">
                                             <h3 className="font-bold text-slate-800 dark:text-white line-clamp-1">
-                                                {extracurricular.name}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onSelectExtracurricular(extracurricular.id)}
+                                                    className="text-left hover:text-amber-600 dark:hover:text-amber-400 transition-colors focus:outline-none focus-visible:underline"
+                                                >
+                                                    {extracurricular.name}
+                                                </button>
                                             </h3>
                                             <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
+                                                <span className="text-xxs font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
                                                     {extracurricular.category || 'Lainnya'}
                                                 </span>
                                                 {!isActive && (
-                                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                                    <span className="text-xxs font-semibold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
                                                         Nonaktif
                                                     </span>
                                                 )}
@@ -361,11 +361,9 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                                 <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-700/70 flex items-center gap-2 relative z-10">
                                     <button
                                         type="button"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            onSelectExtracurricular(extracurricular.id);
-                                        }}
-                                        className="flex-1 inline-flex items-center justify-center gap-1 px-3 min-h-[40px] py-2 text-xs font-semibold bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/40 active:scale-[0.98] transition-all"
+                                        onClick={() => onSelectExtracurricular(extracurricular.id)}
+                                        aria-label={`Kelola ${extracurricular.name}`}
+                                        className="flex-1 inline-flex items-center justify-center gap-1 px-3 min-h-[44px] sm:min-h-[40px] py-2 text-xs font-semibold bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/40 active:scale-[0.98] transition-all"
                                     >
                                         Kelola
                                         <ChevronRight className="w-3.5 h-3.5" />
@@ -374,24 +372,22 @@ export const ExtracurricularMasterView: React.FC<ExtracurricularMasterViewProps>
                                         <>
                                             <button
                                                 type="button"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    onOpenModal(extracurricular);
-                                                }}
+                                                disabled={isSemesterLocked}
+                                                title={isSemesterLocked ? 'Semester dikunci' : undefined}
+                                                onClick={() => onOpenModal(extracurricular)}
                                                 aria-label={`Edit ${extracurricular.name}`}
-                                                className="inline-flex items-center justify-center gap-1 px-3 min-h-[40px] py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/30 dark:hover:text-amber-400 active:scale-[0.98] transition-all"
+                                                className="inline-flex items-center justify-center gap-1 px-3 min-h-[44px] sm:min-h-[40px] py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/30 dark:hover:text-amber-400 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                                             >
                                                 <Pencil className="w-3.5 h-3.5" />
                                                 Edit
                                             </button>
                                             <button
                                                 type="button"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    onDeleteExtracurricular(extracurricular);
-                                                }}
+                                                disabled={isSemesterLocked}
+                                                title={isSemesterLocked ? 'Semester dikunci' : undefined}
+                                                onClick={() => onDeleteExtracurricular(extracurricular)}
                                                 aria-label={`Hapus ${extracurricular.name}`}
-                                                className="inline-flex items-center justify-center gap-1 px-3 min-h-[40px] py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400 active:scale-[0.98] transition-all"
+                                                className="inline-flex items-center justify-center gap-1 px-3 min-h-[44px] sm:min-h-[40px] py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                                             >
                                                 <Trash2 className="w-3.5 h-3.5" />
                                                 Hapus

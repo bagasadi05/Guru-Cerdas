@@ -4,10 +4,15 @@ import { supabase } from '../../../../services/supabase';
 import { useAuth } from '../../../../hooks/useAuth';
 import { useToast } from '../../../../hooks/useToast';
 import { triggerSubtleConfetti } from '../../../../utils/confetti';
+import { fetchAllPages } from '../../../../utils/fetchAllPages';
 import { useSemester } from '../../../../contexts/SemesterContext';
 import {
   Student,
   ClassItem,
+  AcademicRecord,
+  AttendanceRecord,
+  ViolationRecord,
+  QuizPointRecord,
   StudentHistoryData,
   StudentStats,
 } from '../types';
@@ -33,54 +38,67 @@ export const useBrankasData = () => {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [studentSearchQuery, setStudentSearchQuery] = useState('');
 
-  // 1. Fetch ALL classes
-  const { data: allClasses = [], isLoading: loadingClasses } = useQuery<ClassItem[]>({
+  // 1. Fetch ALL classes (paginated to avoid 1000-row cap)
+  const {
+    data: allClasses = [],
+    isLoading: loadingClasses,
+    error: classesError,
+    refetch: refetchClasses,
+  } = useQuery<ClassItem[]>({
     queryKey: ['classes', 'all_classes_brankas', user?.id, isAdmin],
     queryFn: async () => {
       if (!user) return [];
-      let query = supabase
-        .from('classes')
-        .select('*')
-        .is('deleted_at', null)
-        .order('name');
-        
-      if (!isAdmin) {
-        query = query.eq('user_id', user.id);
-      }
-      
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data || []) as unknown as ClassItem[];
+      return fetchAllPages<ClassItem>((from, to) => {
+        let query = supabase
+          .from('classes')
+          .select('*')
+          .is('deleted_at', null)
+          .order('name')
+          .order('id', { ascending: true })
+          .range(from, to);
+
+        if (!isAdmin) {
+          query = query.eq('user_id', user.id);
+        }
+
+        return query;
+      });
     },
     enabled: !!user,
   });
 
-  // 1b. Fetch student counts per class (lightweight)
+  const sortedClassIds = useMemo(() => {
+    return allClasses.map((c) => c.id).sort();
+  }, [allClasses]);
+
+  // 1b. Fetch student counts per class (paginated)
   const { data: studentCountMap = {} } = useQuery<Record<string, number>>({
-    queryKey: ['students', 'brankas_counts', user?.id],
+    queryKey: ['students', 'brankas_counts', user?.id, isAdmin, sortedClassIds],
     queryFn: async () => {
-      if (!user || allClasses.length === 0) return {};
-      const classIds = allClasses.map(c => c.id);
-      const { data, error } = await supabase
-        .from('students')
-        .select('class_id')
-        .in('class_id', classIds)
-        .is('deleted_at', null);
-      if (error) throw error;
+      if (!user || sortedClassIds.length === 0) return {};
+      const rows = await fetchAllPages<{ class_id: string | null }>((from, to) =>
+        supabase
+          .from('students')
+          .select('class_id')
+          .in('class_id', sortedClassIds)
+          .is('deleted_at', null)
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
       const counts: Record<string, number> = {};
-      (data || []).forEach(s => {
+      rows.forEach((s) => {
         if (s.class_id) {
           counts[s.class_id] = (counts[s.class_id] || 0) + 1;
         }
       });
       return counts;
     },
-    enabled: !!user && allClasses.length > 0,
+    enabled: !!user && sortedClassIds.length > 0,
   });
 
   // Filter classes by active/archived tabs
-  const activeClasses = useMemo(() => allClasses.filter(c => !c.is_archived), [allClasses]);
-  const archivedClasses = useMemo(() => allClasses.filter(c => c.is_archived), [allClasses]);
+  const activeClasses = useMemo(() => allClasses.filter((c) => !c.is_archived), [allClasses]);
+  const archivedClasses = useMemo(() => allClasses.filter((c) => c.is_archived), [allClasses]);
 
   const totalArchivedStudents = useMemo(() => {
     return archivedClasses.reduce((sum, cls) => sum + (studentCountMap[cls.id] || 0), 0);
@@ -88,8 +106,9 @@ export const useBrankasData = () => {
 
   const displayedClasses = useMemo(() => {
     const list = activeTab === 'active' ? activeClasses : archivedClasses;
-    if (!searchQuery) return list;
-    return list.filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase()));
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((c) => c.name.toLowerCase().includes(q));
   }, [activeTab, activeClasses, archivedClasses, searchQuery]);
 
   const handleTabSwitch = useCallback((tab: 'active' | 'archived') => {
@@ -97,99 +116,149 @@ export const useBrankasData = () => {
     setSearchQuery('');
   }, []);
 
-  // 2. Fetch students for the detailed class
-  const { data: classStudents = [], isLoading: loadingStudents } = useQuery<Student[]>({
+  // 2. Fetch students for the detailed class (paginated, including nis & nisn)
+  const {
+    data: classStudents = [],
+    isLoading: loadingStudents,
+    error: studentsError,
+    refetch: refetchStudents,
+  } = useQuery<Student[]>({
     queryKey: ['students', 'brankas_students', detailClass?.id],
     queryFn: async () => {
       if (!detailClass) return [];
-      const { data, error } = await supabase
-        .from('students')
-        .select('id, name, class_id, gender, avatar_url')
-        .eq('class_id', detailClass.id)
-        .is('deleted_at', null)
-        .order('name');
-
-      if (error) throw error;
-      return (data || []) as Student[];
+      return fetchAllPages<Student>((from, to) =>
+        supabase
+          .from('students')
+          .select('id, name, class_id, gender, avatar_url, nis, nisn')
+          .eq('class_id', detailClass.id)
+          .is('deleted_at', null)
+          .order('name')
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
     },
     enabled: !!detailClass,
   });
-  
+
   const displayedStudents = useMemo(() => {
-    if (!studentSearchQuery) return classStudents;
-    const q = studentSearchQuery.toLowerCase();
-    return classStudents.filter(s =>
+    const q = studentSearchQuery.trim().toLowerCase();
+    if (!q) return classStudents;
+    return classStudents.filter((s) =>
       s.name.toLowerCase().includes(q) ||
-      (s.nis && s.nis.includes(studentSearchQuery)) ||
-      (s.nisn && s.nisn.includes(studentSearchQuery))
+      (s.nis && s.nis.toLowerCase().includes(q)) ||
+      (s.nisn && s.nisn.toLowerCase().includes(q))
     );
   }, [classStudents, studentSearchQuery]);
 
-  // 3. Fetch academic, attendance, violations, and quiz points of the selected historical student
-  const { data: studentHistory, isLoading: loadingStudentHistory } = useQuery<StudentHistoryData | null>({
+  // 3. Fetch academic, attendance (active + archive), violations, and quiz points
+  const {
+    data: studentHistory,
+    isLoading: loadingStudentHistory,
+    error: historyError,
+    refetch: refetchHistory,
+  } = useQuery<StudentHistoryData | null>({
     queryKey: ['students', 'brankas_student_history', selectedStudent?.id],
     queryFn: async () => {
       if (!selectedStudent) return null;
 
-      const safeQuery = async <T,>(queryPromise: PromiseLike<{ data: T | null; error: unknown }>): Promise<T | []> => {
-        const { data, error } = await queryPromise;
-        if (error) console.error('Brankas query error:', error);
-        return (data || []) as T;
-      };
+      const studentId = selectedStudent.id;
 
-      const [academics, attendance, violations, quizPoints] = await Promise.all([
-        safeQuery(
+      const [academics, activeAttendance, archivedAttendance, violations, quizPoints] = await Promise.all([
+        fetchAllPages<AcademicRecord>((from, to) =>
           supabase
             .from('academic_records')
             .select('id, subject, score, assessment_name, notes, created_at')
-            .eq('student_id', selectedStudent.id)
+            .eq('student_id', studentId)
             .is('deleted_at', null)
             .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
         ),
-        safeQuery(
+        fetchAllPages<AttendanceRecord>((from, to) =>
           supabase
             .from('attendance')
             .select('id, date, status, notes')
-            .eq('student_id', selectedStudent.id)
+            .eq('student_id', studentId)
             .is('deleted_at', null)
+            .order('date', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
         ),
-        safeQuery(
+        fetchAllPages<AttendanceRecord>((from, to) =>
+          supabase
+            .from('attendance_archive')
+            .select('id, date, status, notes')
+            .eq('student_id', studentId)
+            .is('deleted_at', null)
+            .order('date', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllPages<ViolationRecord>((from, to) =>
           supabase
             .from('violations')
             .select('id, date, description, points, type')
-            .eq('student_id', selectedStudent.id)
+            .eq('student_id', studentId)
             .is('deleted_at', null)
+            .order('date', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
         ),
-        safeQuery(
+        fetchAllPages<QuizPointRecord>((from, to) =>
           supabase
             .from('quiz_points')
             .select('id, quiz_name, points, category, created_at')
-            .eq('student_id', selectedStudent.id)
+            .eq('student_id', studentId)
             .is('deleted_at', null)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
         ),
       ]);
 
-      return { academics, attendance, violations, quizPoints } as unknown as StudentHistoryData;
+      // Merge active and archived attendance, deduplicating by id (active takes precedence)
+      const attendanceById = new Map<string, AttendanceRecord>();
+      [...activeAttendance, ...archivedAttendance].forEach((row) => {
+        if (row?.id && !attendanceById.has(row.id)) {
+          attendanceById.set(row.id, row);
+        }
+      });
+      const attendance = Array.from(attendanceById.values()).sort((a, b) =>
+        String(b.date || '').localeCompare(String(a.date || ''))
+      );
+
+      return { academics, attendance, violations, quizPoints };
     },
     enabled: !!selectedStudent,
   });
 
+  const invalidateBrankasQueries = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['classes'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard_data'] });
+    queryClient.invalidateQueries({ queryKey: ['analytics_allowed_classes'] });
+    queryClient.invalidateQueries({ queryKey: ['attendanceData'] });
+    queryClient.invalidateQueries({ queryKey: ['classStudentCounts'] });
+    queryClient.invalidateQueries({ queryKey: ['attendance-stats'] });
+    queryClient.invalidateQueries({ queryKey: ['studentsForMassInput'] });
+    queryClient.invalidateQueries({ queryKey: ['students'] });
+  }, [queryClient]);
+
   // Mutation: Archive class (is_archived = true)
   const archiveMutation = useMutation({
     mutationFn: async (classId: string) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('classes')
         .update({ is_archived: true })
-        .eq('id', classId);
+        .eq('id', classId)
+        .is('deleted_at', null)
+        .select('id');
       if (error) throw error;
+      if (!data?.length) {
+        throw new Error('Kelas tidak ditemukan, sudah dihapus, atau Anda tidak memiliki izin untuk mengarsipkannya.');
+      }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['classes'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard_data'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics_allowed_classes'] });
-      queryClient.invalidateQueries({ queryKey: ['attendanceData'] });
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-      
+      invalidateBrankasQueries();
       toast.success(`Kelas berhasil diamankan di Brankas!`);
       setConfirmArchiveClass(null);
       setConfirmText('');
@@ -203,18 +272,19 @@ export const useBrankasData = () => {
   // Mutation: Restore class (is_archived = false)
   const restoreMutation = useMutation({
     mutationFn: async (classId: string) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('classes')
         .update({ is_archived: false })
-        .eq('id', classId);
+        .eq('id', classId)
+        .is('deleted_at', null)
+        .select('id');
       if (error) throw error;
+      if (!data?.length) {
+        throw new Error('Kelas tidak ditemukan, sudah dihapus, atau Anda tidak memiliki izin untuk memulihkannya.');
+      }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['classes'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard_data'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics_allowed_classes'] });
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-      
+      invalidateBrankasQueries();
       toast.success(`Kelas berhasil dipulihkan ke Dashboard Aktif!`);
       setConfirmRestoreClass(null);
       triggerSubtleConfetti();
@@ -225,8 +295,8 @@ export const useBrankasData = () => {
   });
 
   const handleArchive = () => {
-    if (!confirmArchiveClass) return;
-    if (confirmText !== 'ARSIP') {
+    if (!confirmArchiveClass || archiveMutation.isPending) return;
+    if (confirmText.trim() !== 'ARSIP') {
       toast.warning("Silakan ketik 'ARSIP' dengan benar untuk mengonfirmasi.");
       return;
     }
@@ -234,7 +304,7 @@ export const useBrankasData = () => {
   };
 
   const handleRestore = () => {
-    if (!confirmRestoreClass) return;
+    if (!confirmRestoreClass || restoreMutation.isPending) return;
     restoreMutation.mutate(confirmRestoreClass.id);
   };
 
@@ -244,16 +314,16 @@ export const useBrankasData = () => {
     const { academics, attendance, violations, quizPoints } = studentHistory;
 
     const avgScore = academics.length > 0
-      ? Math.round(academics.reduce((sum: number, r) => sum + r.score, 0) / academics.length)
+      ? Math.round(academics.reduce((sum: number, r) => sum + (Number(r.score) || 0), 0) / academics.length)
       : 0;
 
     const hadirCount = attendance.filter((a) => a.status === 'Hadir').length;
     const attendanceRate = attendance.length > 0
       ? Math.round((hadirCount / attendance.length) * 100)
-      : 100;
+      : null;
 
-    const totalViolations = violations.reduce((sum: number, v) => sum + (v.points || 0), 0);
-    const totalQuizPoints = quizPoints.reduce((sum: number, q) => sum + (q.points || 0), 0);
+    const totalViolations = violations.reduce((sum: number, v) => sum + (Number(v.points) || 0), 0);
+    const totalQuizPoints = quizPoints.reduce((sum: number, q) => sum + (Number(q.points) || 0), 0);
 
     return {
       avgScore,
@@ -287,6 +357,8 @@ export const useBrankasData = () => {
     studentSearchQuery,
     setStudentSearchQuery,
     loadingClasses,
+    classesError,
+    refetchClasses,
     allClasses,
     studentCountMap,
     activeClasses,
@@ -296,9 +368,13 @@ export const useBrankasData = () => {
     handleTabSwitch,
     classStudents,
     loadingStudents,
+    studentsError,
+    refetchStudents,
     displayedStudents,
     studentHistory,
     loadingStudentHistory,
+    historyError,
+    refetchHistory,
     studentStats,
     archiveMutation,
     restoreMutation,

@@ -27,7 +27,7 @@ beforeEach(() => {
 describe('reminder account settings UI', () => {
     it('uses calendar-day options and reports successful server persistence', async () => {
         render(<NotificationsSection />);
-        const control = screen.getByRole('checkbox', { name: 'Pengingat Tugas' });
+        const control = screen.getByRole('switch', { name: 'Pengingat Tugas' });
         await waitFor(() => expect(control).not.toBeDisabled());
         expect(screen.getByRole('option', { name: 'Hari ini' })).toBeInTheDocument();
         expect(screen.queryByRole('option', { name: '6 jam' })).not.toBeInTheDocument();
@@ -38,7 +38,7 @@ describe('reminder account settings UI', () => {
     it('preserves the previous setting and displays a failed save', async () => {
         f.save.mockRejectedValue(new Error('network failed'));
         render(<NotificationsSection />);
-        const control = screen.getByRole('checkbox', { name: 'Pengingat Tugas' });
+        const control = screen.getByRole('switch', { name: 'Pengingat Tugas' });
         await waitFor(() => expect(control).not.toBeDisabled());
         fireEvent.click(control);
         await waitFor(() => expect(f.error).toHaveBeenCalled());
@@ -49,7 +49,7 @@ describe('reminder account settings UI', () => {
         f.online = false;
         render(<NotificationsSection />);
         expect(screen.getByText('Hubungkan internet untuk menyimpan preferensi akun.')).toBeInTheDocument();
-        const control = screen.getByRole('checkbox', { name: 'Pengingat Tugas' });
+        const control = screen.getByRole('switch', { name: 'Pengingat Tugas' });
         await waitFor(() => expect(f.sync).toHaveBeenCalled());
         expect(control).toBeDisabled();
         expect(f.save).not.toHaveBeenCalled();

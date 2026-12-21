@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpenCheck, CheckCircle2, ChevronRight, ClipboardPenLine } from 'lucide-react';
 import type { TodayJournalStatus } from '../../hooks/useTodayJournalStatus';
+import { formatLocalDate } from '../../hooks/dashboard/dashboardHelpers';
 
 interface TodayJournalWidgetProps {
   status?: TodayJournalStatus;
@@ -17,7 +18,9 @@ export const TodayJournalWidget: React.FC<TodayJournalWidgetProps> = ({ status }
 
   const openJournal = (schedule: TodayJournalStatus['items'][number]['schedule']) => {
     const params = new URLSearchParams({
+      tab: 'jurnal',
       subject: schedule.subject,
+      date: formatLocalDate(new Date()),
       scheduleId: schedule.id,
       action: 'add',
     });
@@ -26,7 +29,7 @@ export const TodayJournalWidget: React.FC<TodayJournalWidgetProps> = ({ status }
       params.set('classId', schedule.class_id);
     }
 
-    navigate(`/jurnal?${params.toString()}`);
+    navigate(`/jadwal?${params.toString()}`);
   };
 
   return (
@@ -89,7 +92,7 @@ export const TodayJournalWidget: React.FC<TodayJournalWidgetProps> = ({ status }
             {unfilledItems.length > 2 && (
               <button
                 type="button"
-                onClick={() => navigate('/jurnal')}
+                onClick={() => navigate('/jadwal?tab=jurnal')}
                 className="flex min-h-11 w-full items-center justify-center gap-1 rounded-xl text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-950/20"
               >
                 Lihat {unfilledItems.length - 2} jurnal lainnya <ChevronRight className="h-3.5 w-3.5" />
@@ -107,7 +110,7 @@ export const TodayJournalWidget: React.FC<TodayJournalWidgetProps> = ({ status }
 
         <button
           type="button"
-          onClick={() => navigate('/jurnal')}
+          onClick={() => navigate('/jadwal?tab=jurnal')}
           className="inline-flex min-h-11 items-center gap-2 text-xs font-semibold text-slate-600 hover:text-brand-600 dark:text-slate-300 dark:hover:text-brand-400"
         >
           <ClipboardPenLine className="h-4 w-4" /> Buka semua jurnal

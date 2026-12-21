@@ -69,15 +69,16 @@ export const Step1Graduation: React.FC<Step1GraduationProps> = ({
                         onChange={e => onSearchChange(e.target.value)}
                         placeholder="Cari nama atau NIS siswa kelas 6..."
                         aria-label="Cari nama atau NIS siswa kelas 6"
-                        className="w-full min-h-[40px] pl-9 pr-4 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                        className="w-full min-h-[44px] sm:min-h-[40px] pl-9 pr-4 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                     />
                 </div>
 
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
                     <button
                         type="button"
+                        aria-pressed={grade6ClassFilter === 'ALL'}
                         onClick={() => onClassFilterChange('ALL')}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                        className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
                             grade6ClassFilter === 'ALL'
                                 ? 'bg-emerald-600 text-white'
                                 : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -91,8 +92,9 @@ export const Step1Graduation: React.FC<Step1GraduationProps> = ({
                             <button
                                 key={c.id}
                                 type="button"
+                                aria-pressed={grade6ClassFilter === c.id}
                                 onClick={() => onClassFilterChange(c.id)}
-                                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                                className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
                                     grade6ClassFilter === c.id
                                         ? 'bg-emerald-600 text-white'
                                         : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -146,8 +148,9 @@ export const Step1Graduation: React.FC<Step1GraduationProps> = ({
                                             <td className="py-2 px-4 text-right">
                                                 <button
                                                     type="button"
+                                                    aria-pressed={!isExcluded}
                                                     onClick={() => onToggleGraduateStudent(student.id)}
-                                                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                                                    className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
                                                         !isExcluded
                                                             ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                                                             : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'

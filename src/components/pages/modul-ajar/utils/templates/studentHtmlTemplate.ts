@@ -1,5 +1,7 @@
 import type { FormState } from '../../types';
 import {
+  escapeHtml,
+  sanitizeImageDataUrl,
   listToHtml,
   formatLkpdContent,
   formatEvaluasiContent,
@@ -7,6 +9,7 @@ import {
 } from './templateFormatters';
 
 export const buildStudentHtmlTemplate = (formState: FormState, data: any, logoBase64: string): string => {
+  const safeLogo = sanitizeImageDataUrl(logoBase64);
   return `
     <div style="font-family: 'Times New Roman', Times, serif; line-height: 1.5; color: #000000; max-width: 800px; margin: 0 auto; padding: 20px; background-color: #ffffff;">
 
@@ -15,13 +18,13 @@ export const buildStudentHtmlTemplate = (formState: FormState, data: any, logoBa
         <div style="padding-top: 30px;">
           <h1 style="font-size: 16pt; margin: 0; font-weight: bold; font-family: 'Times New Roman';">LEMBAR AKTIVITAS & EVALUASI SISWA</h1>
           <h1 style="font-size: 16pt; margin: 5px 0 0 0; font-weight: bold; font-family: 'Times New Roman';">KURIKULUM MERDEKA</h1>
-          <h2 style="font-size: 14pt; margin: 15px 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">${formState.mataPelajaran}</h2>
-          <h2 style="font-size: 12pt; margin: 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">KELAS ${formState.kelas} (FASE ${formState.fase})</h2>
+          <h2 style="font-size: 14pt; margin: 15px 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">${escapeHtml(formState.mataPelajaran)}</h2>
+          <h2 style="font-size: 12pt; margin: 0; font-weight: bold; text-transform: uppercase; font-family: 'Times New Roman';">KELAS ${escapeHtml(formState.kelas)} (FASE ${escapeHtml(formState.fase)})</h2>
         </div>
         
         <div style="margin: 35px auto; text-align: center;">
-          ${logoBase64 ? `
-            <img src="${logoBase64}" alt="Logo Sekolah" style="width: 120px; height: 120px; object-fit: contain;" />
+          ${safeLogo ? `
+            <img src="${escapeHtml(safeLogo)}" alt="Logo Sekolah" style="width: 120px; height: 120px; object-fit: contain;" />
           ` : `
             <div style="width: 120px; height: 120px; border: 4px double #000000; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0 auto; padding: 5px; box-sizing: border-box;">
               <div style="font-size: 11pt; font-weight: bold; color: #000000; text-align: center; font-family: 'Times New Roman'; line-height: 1.3;">
@@ -34,9 +37,9 @@ export const buildStudentHtmlTemplate = (formState: FormState, data: any, logoBa
 
         <div style="margin: 30px 0; font-size: 12pt; font-family: 'Times New Roman';">
           <table style="margin: 0 auto; text-align: left; font-size: 11pt; font-family: 'Times New Roman'; border: none;">
-            <tr style="border: none;"><td style="width: 36%; padding: 5px 10px; border: none; font-weight: bold;">Materi Pokok</td><td style="width: 64%; padding: 5px; border: none;">: ${formState.topik}</td></tr>
-            <tr style="border: none;"><td style="width: 36%; padding: 5px 10px; border: none; font-weight: bold;">Satuan Pendidikan</td><td style="width: 64%; padding: 5px; border: none;">: ${formState.satuanPendidikan}</td></tr>
-            <tr style="border: none;"><td style="width: 36%; padding: 5px 10px; border: none; font-weight: bold;">Tahun Ajaran</td><td style="width: 64%; padding: 5px; border: none;">: ${formState.tahunAjaran}</td></tr>
+            <tr style="border: none;"><td style="width: 36%; padding: 5px 10px; border: none; font-weight: bold;">Materi Pokok</td><td style="width: 64%; padding: 5px; border: none;">: ${escapeHtml(formState.topik)}</td></tr>
+            <tr style="border: none;"><td style="width: 36%; padding: 5px 10px; border: none; font-weight: bold;">Satuan Pendidikan</td><td style="width: 64%; padding: 5px; border: none;">: ${escapeHtml(formState.satuanPendidikan)}</td></tr>
+            <tr style="border: none;"><td style="width: 36%; padding: 5px 10px; border: none; font-weight: bold;">Tahun Ajaran</td><td style="width: 64%; padding: 5px; border: none;">: ${escapeHtml(formState.tahunAjaran)}</td></tr>
           </table>
         </div>
 
@@ -112,13 +115,13 @@ export const buildStudentHtmlTemplate = (formState: FormState, data: any, logoBa
           <tr style="border: none; page-break-inside: avoid; break-inside: avoid;">
             <td style="width: 50%; text-align: center; border: none; vertical-align: top; padding: 6px 10px;">
               Mengetahui,<br/>
-              Kepala ${formState.satuanPendidikan}<br/><br/><br/>
+              Kepala ${escapeHtml(formState.satuanPendidikan)}<br/><br/><br/>
               <strong><u>.......................................................</u></strong><br/>
               NIP. ...................................................
             </td>
             <td style="width: 50%; text-align: center; border: none; vertical-align: top; padding: 6px 10px;">
               Guru Mata Pelajaran,<br/><br/><br/>
-              <strong><u>${formState.guru || '...................................................'}</u></strong><br/>
+              <strong><u>${escapeHtml(formState.guru || '...................................................')}</u></strong><br/>
               NIP. ...................................................
             </td>
           </tr>

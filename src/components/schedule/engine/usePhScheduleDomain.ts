@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../../services/supabase';
 import { useAuth } from '../../../hooks/useAuth';
@@ -6,6 +6,7 @@ import { useToast } from '../../../hooks/useToast';
 import { useSemester } from '../../../contexts/SemesterContext';
 import { softDelete } from '../../../services/SoftDeleteService';
 import { exportPhScheduleIcs } from '../../../services/scheduleExportService';
+import { fetchAllPages } from '../../../utils/fetchAllPages';
 import {
     PhScheduleEngine,
     ExamStatus,
@@ -235,7 +236,7 @@ export function usePhScheduleDomain({
                 .select('subject')
                 .eq('class_id', effectiveClassId)
                 .is('deleted_at', null);
-            if (error) return [];
+            if (error) throw error;
             return data || [];
         },
         enabled: !!effectiveClassId,
@@ -253,11 +254,13 @@ export function usePhScheduleDomain({
         return Array.from(set);
     }, [classSchedules]);
 
-    const canManageAll = permissions.data === true && !permissions.isError;
-    const canAdd = canManageAll || (addPermission.data === true && !addPermission.isError);
+    const isSemesterLocked = Boolean(selectedSemester?.is_locked);
+    const canManageAll = !isSemesterLocked && permissions.data === true && !permissions.isError;
+    const canAdd = !isSemesterLocked && (canManageAll || (addPermission.data === true && !addPermission.isError));
     const canModify = useCallback(
-        (schedule: Pick<PhScheduleRow, 'created_by'>) => canManageAll || (canAdd && schedule.created_by === user?.id),
-        [canManageAll, canAdd, user?.id],
+        (schedule: Pick<PhScheduleRow, 'created_by'>) =>
+            !isSemesterLocked && (canManageAll || (canAdd && schedule.created_by === user?.id)),
+        [isSemesterLocked, canManageAll, canAdd, user?.id],
     );
 
     useEffect(() => {
@@ -341,7 +344,13 @@ export function usePhScheduleDomain({
         [newExternalScheduleIdSet]
     );
 
-    // Realtime subscription: notify Wali Kelas / teachers when another teacher adds an ASH
+    // Keep latest classes in a ref so realtime subscription does not churn on array reference changes
+    const classesRef = useRef(classes);
+    useEffect(() => {
+        classesRef.current = classes;
+    }, [classes]);
+
+    // Realtime subscription: notify Wali Kelas / teachers when another teacher modifies an ASH
     useEffect(() => {
         if (!user?.id || !effectiveClassId) return;
 
@@ -350,22 +359,23 @@ export function usePhScheduleDomain({
             .on(
                 'postgres_changes',
                 {
-                    event: 'INSERT',
+                    event: '*',
                     schema: 'public',
                     table: 'ph_schedules',
                     filter: `class_id=eq.${effectiveClassId}`,
                 },
                 (payload) => {
-                    const inserted = payload.new as Partial<PhScheduleRow> | undefined;
-                    if (!inserted) return;
                     void queryClient.invalidateQueries({ queryKey: ['ph-schedules'] });
                     void queryClient.invalidateQueries({ queryKey: ['dashboard-ph-schedules'] });
 
-                    if (inserted.created_by && inserted.created_by !== user.id) {
-                        const clsName = classes.find((c) => c.id === inserted.class_id)?.name || 'Kelas Anda';
-                        toast.info(
-                            `🔔 Guru mata pelajaran baru saja menambahkan jadwal ASH ${inserted.subject || ''} di ${clsName} (${inserted.date || ''}, Jam ke-${inserted.period_label || ''}).`
-                        );
+                    if (payload.eventType === 'INSERT') {
+                        const inserted = payload.new as Partial<PhScheduleRow> | undefined;
+                        if (inserted?.created_by && inserted.created_by !== user.id) {
+                            const clsName = classesRef.current.find((c) => c.id === inserted.class_id)?.name || 'Kelas Anda';
+                            toast.info(
+                                `🔔 Guru mata pelajaran baru saja menambahkan jadwal ASH ${inserted.subject || ''} di ${clsName} (${inserted.date || ''}, Jam ke-${inserted.period_label || ''}).`
+                            );
+                        }
                     }
                 }
             )
@@ -374,20 +384,23 @@ export function usePhScheduleDomain({
         return () => {
             void supabase.removeChannel(channel);
         };
-    }, [user?.id, effectiveClassId, classes, queryClient, toast]);
+    }, [user?.id, effectiveClassId, queryClient, toast]);
 
     // Active students in the selected class (for grade completion tracking)
     const { data: classStudentIds = [] } = useQuery<string[]>({
         queryKey: ['ph-class-students', effectiveClassId],
         queryFn: async () => {
             if (!effectiveClassId) return [];
-            const { data, error } = await supabase
-                .from('students')
-                .select('id')
-                .eq('class_id', effectiveClassId)
-                .is('deleted_at', null);
-            if (error) return [];
-            return (data || []).map((s: { id: string }) => s.id);
+            const rows = await fetchAllPages<{ id: string }>((from, to) =>
+                supabase
+                    .from('students')
+                    .select('id')
+                    .eq('class_id', effectiveClassId)
+                    .is('deleted_at', null)
+                    .order('id', { ascending: true })
+                    .range(from, to)
+            );
+            return rows.map((s) => s.id);
         },
         enabled: !!user && !!effectiveClassId,
         staleTime: 1000 * 60 * 5,
@@ -398,14 +411,16 @@ export function usePhScheduleDomain({
         queryKey: ['ph-academic-records', effectiveClassId, selectedSemesterId, classStudentIds.length],
         queryFn: async () => {
             if (!effectiveClassId || !selectedSemesterId || classStudentIds.length === 0) return [];
-            const { data, error } = await supabase
-                .from('academic_records')
-                .select('student_id, subject, assessment_name, score, notes')
-                .in('student_id', classStudentIds)
-                .eq('semester_id', selectedSemesterId)
-                .is('deleted_at', null);
-            if (error) return [];
-            return (data || []) as AcademicRecordSnapshot[];
+            return fetchAllPages<AcademicRecordSnapshot>((from, to) =>
+                supabase
+                    .from('academic_records')
+                    .select('student_id, subject, assessment_name, score, notes')
+                    .in('student_id', classStudentIds)
+                    .eq('semester_id', selectedSemesterId)
+                    .is('deleted_at', null)
+                    .order('id', { ascending: true })
+                    .range(from, to)
+            );
         },
         enabled: !!user && !!effectiveClassId && !!selectedSemesterId && classStudentIds.length > 0 && rawSchedules.length > 0,
         staleTime: 1000 * 60 * 2,
@@ -470,6 +485,7 @@ export function usePhScheduleDomain({
     // Mutations
     const createMutation = useMutation({
         mutationFn: async (data: { class_id: string; semester_id: string; subject: string; date: string; period_label: string }) => {
+            if (isSemesterLocked) throw new Error('Semester ini terkunci. Jadwal ASH tidak dapat diubah.');
             if (!user || !canAdd) throw new Error('Anda tidak memiliki izin menambah ASH di kelas ini.');
             const issue = validatePhDraft(data, selectedSemester, rawSchedules);
             if (issue) throw new Error(issue);
@@ -478,6 +494,7 @@ export function usePhScheduleDomain({
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['ph-schedules'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-ph-schedules'] });
             queryClient.invalidateQueries({ queryKey: ['ph-report-preview'] });
             setDialogOpen(false);
             setEditingSchedule(null);
@@ -488,6 +505,7 @@ export function usePhScheduleDomain({
 
     const updateMutation = useMutation({
         mutationFn: async ({ id, ...data }: { id: string; subject: string; date: string; period_label: string }) => {
+            if (isSemesterLocked) throw new Error('Semester ini terkunci. Jadwal ASH tidak dapat diubah.');
             const target = rawSchedules.find((s) => s.id === id);
             if (!target || !canModify(target)) throw new Error('Hanya pembuat jadwal, wali kelas, atau admin yang dapat mengubah ASH ini.');
             const issue = validatePhDraft({ ...data, id }, selectedSemester, rawSchedules);
@@ -498,6 +516,7 @@ export function usePhScheduleDomain({
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['ph-schedules'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-ph-schedules'] });
             queryClient.invalidateQueries({ queryKey: ['ph-report-preview'] });
             setDialogOpen(false);
             setEditingSchedule(null);
@@ -508,13 +527,15 @@ export function usePhScheduleDomain({
 
     const deleteMutation = useMutation({
         mutationFn: async (id: string) => {
+            if (isSemesterLocked) throw new Error('Semester ini terkunci. Jadwal ASH tidak dapat diubah.');
             const target = rawSchedules.find((s) => s.id === id);
             if (!target || !canModify(target)) throw new Error('Hanya pembuat jadwal, wali kelas, atau admin yang dapat mengubah ASH ini.');
             const result = await softDelete('ph_schedules', id);
-            if (!result.success) throw new Error(result.error || 'Gagal menghapus');
+            if (!result || !result.success) throw new Error(result?.error || 'Gagal menghapus jadwal ASH.');
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['ph-schedules'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-ph-schedules'] });
             queryClient.invalidateQueries({ queryKey: ['ph-report-preview'] });
             setDeleteConfirm(null);
             toast.success('Jadwal ASH berhasil dihapus.');
@@ -524,6 +545,7 @@ export function usePhScheduleDomain({
 
     const batchMutation = useMutation({
         mutationFn: async (drafts: PhDraft[]) => {
+            if (isSemesterLocked) throw new Error('Semester ini terkunci. Jadwal ASH tidak dapat diubah.');
             if (!user || !canAdd) throw new Error('Anda tidak memiliki izin menambah ASH di kelas ini.');
             if (!drafts.length || drafts.length > 20) throw new Error('Isi 1–20 jadwal dalam satu penyimpanan.');
             for (const [index, draft] of drafts.entries()) {
@@ -538,6 +560,7 @@ export function usePhScheduleDomain({
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['ph-schedules'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-ph-schedules'] });
             queryClient.invalidateQueries({ queryKey: ['ph-report-preview'] });
             setIsBatchOpen(false);
             toast.success('Semua jadwal ASH berhasil disimpan.');
@@ -546,6 +569,10 @@ export function usePhScheduleDomain({
     });
 
     const openAdd = useCallback((initialDate?: unknown) => {
+        if (isSemesterLocked) {
+            toast.warning('Semester ini terkunci. Jadwal ASH tidak dapat diubah.');
+            return;
+        }
         setEditingSchedule(null);
         let dateToUse = typeof initialDate === 'string' ? initialDate : todayStr;
         if (typeof initialDate !== 'string' && getSameDaySchedules(dateToUse, rawSchedules).length >= MAX_ASH_PER_DAY) {
@@ -553,16 +580,24 @@ export function usePhScheduleDomain({
         }
         setFormData({ subject: '', date: dateToUse, period_label: '1-2' });
         setDialogOpen(true);
-    }, [todayStr, rawSchedules, selectedSemester?.end_date]);
+    }, [isSemesterLocked, toast, todayStr, rawSchedules, selectedSemester?.end_date]);
 
     const openEdit = useCallback((s: PhScheduleRow) => {
+        if (isSemesterLocked) {
+            toast.warning('Semester ini terkunci. Jadwal ASH tidak dapat diubah.');
+            return;
+        }
         setEditingSchedule(s);
         setFormData({ subject: s.subject, date: s.date, period_label: s.period_label });
         setDialogOpen(true);
-    }, []);
+    }, [isSemesterLocked, toast]);
 
     const handleDuplicate = useCallback(
         (s: PhScheduleRow) => {
+            if (isSemesterLocked) {
+                toast.warning('Semester ini terkunci. Jadwal ASH tidak dapat diubah.');
+                return;
+            }
             setEditingSchedule(null);
             const targetDate =
                 getSameDaySchedules(s.date, rawSchedules).length >= MAX_ASH_PER_DAY
@@ -572,7 +607,7 @@ export function usePhScheduleDomain({
             setDialogOpen(true);
             toast.info('Data jadwal disalin ke formulir. Silakan sesuaikan lalu simpan.');
         },
-        [toast, rawSchedules, selectedSemester?.end_date]
+        [isSemesterLocked, toast, rawSchedules, selectedSemester?.end_date]
     );
 
     const closeModal = useCallback(() => {
@@ -586,6 +621,10 @@ export function usePhScheduleDomain({
         (e: React.FormEvent) => {
             e.preventDefault();
             if (createMutation.isPending || updateMutation.isPending) return;
+            if (isSemesterLocked) {
+                toast.warning('Semester ini terkunci. Jadwal ASH tidak dapat diubah.');
+                return;
+            }
             if (editingSchedule ? !canModify(editingSchedule) : !canAdd) {
                 toast.warning(editingSchedule ? 'Hanya pembuat jadwal, wali kelas, atau admin yang dapat mengubah ASH ini.' : 'Anda tidak memiliki izin menambah ASH di kelas ini.');
                 return;
@@ -611,7 +650,7 @@ export function usePhScheduleDomain({
                 });
             }
         },
-        [canAdd, canModify, selectedSemester, rawSchedules, formData, effectiveClassId, selectedSemesterId, editingSchedule, updateMutation, createMutation, toast]
+        [isSemesterLocked, canAdd, canModify, selectedSemester, rawSchedules, formData, effectiveClassId, selectedSemesterId, editingSchedule, updateMutation, createMutation, toast]
     );
 
     const handleCopyWhatsApp = useCallback(

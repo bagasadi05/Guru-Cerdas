@@ -6,7 +6,7 @@
  */
 
 import { supabase } from './supabase';
-import { ENTITY_KEY_COLUMN, restore, restoreBulk, SoftDeleteEntity } from './SoftDeleteService';
+import { ENTITY_KEY_COLUMN, ENTITY_OWNER_COLUMN, restore, restoreBulk, SoftDeleteEntity } from './SoftDeleteService';
 import { logger } from './logger';
 
 export type ActionType = 'create' | 'update' | 'delete' | 'bulk_delete';
@@ -20,8 +20,9 @@ const ALLOWED_ENTITIES: readonly SoftDeleteEntity[] = [
     'extracurriculars', 'student_extracurriculars',
     'extracurricular_attendance', 'extracurricular_grades',
     'extracurricular_students', 'student_achievements',
-    'student_development_analyses', 'school_info',
+    'student_development_analyses', 'attitude_records', 'school_info',
     'announcements', 'academic_years', 'semesters', 'user_settings',
+    'ph_schedules',
 ] as const;
 
 export interface UndoableAction {
@@ -171,11 +172,13 @@ function generateDescription(actionType: ActionType, entity: SoftDeleteEntity, c
         extracurricular_students: { singular: 'siswa ekskul', plural: 'siswa ekskul' },
         student_achievements: { singular: 'prestasi', plural: 'prestasi' },
         student_development_analyses: { singular: 'analisis perkembangan', plural: 'analisis perkembangan' },
+        attitude_records: { singular: 'catatan sikap', plural: 'catatan sikap' },
         school_info: { singular: 'info sekolah', plural: 'info sekolah' },
         announcements: { singular: 'pengumuman', plural: 'pengumuman' },
         academic_years: { singular: 'tahun ajaran', plural: 'tahun ajaran' },
         semesters: { singular: 'semester', plural: 'semester' },
         user_settings: { singular: 'pengaturan', plural: 'pengaturan' },
+        ph_schedules: { singular: 'jadwal PH', plural: 'jadwal PH' },
     };
 
     const entityName = entityNames[entity]
@@ -265,18 +268,19 @@ export async function undo(actionId: string, currentUserId?: string): Promise<{ 
     // Perform the undo based on action type
     try {
         const keyColumn = ENTITY_KEY_COLUMN[action.entity] || 'id';
+        const ownerColumn = ENTITY_OWNER_COLUMN[action.entity];
 
         switch (action.actionType) {
             case 'delete':
             case 'bulk_delete':
                 // Restore soft-deleted items
                 if (action.entityIds.length === 1) {
-                    const result = await restore(action.entity, action.entityIds[0]);
+                    const result = await restore(action.entity, action.entityIds[0], currentUserId);
                     if (!result.success) {
                         return { success: false, error: result.error };
                     }
                 } else {
-                    const result = await restoreBulk(action.entity, action.entityIds);
+                    const result = await restoreBulk(action.entity, action.entityIds, currentUserId);
                     if (!result.success) {
                         return { success: false, error: result.error };
                     }
@@ -290,10 +294,16 @@ export async function undo(actionId: string, currentUserId?: string): Promise<{ 
                         const id = action.entityIds[i];
                         const prevState = action.previousState[i];
                         if (prevState) {
-                            const { error } = await (supabase
+                            let updateQuery = (supabase
                                 .from(action.entity as any) as any)
                                 .update(prevState as never)
                                 .eq(keyColumn, id);
+
+                            if (ownerColumn && currentUserId) {
+                                updateQuery = updateQuery.eq(ownerColumn, currentUserId);
+                            }
+
+                            const { error } = await updateQuery;
                             if (error) {
                                 return {
                                     success: false,
@@ -308,10 +318,16 @@ export async function undo(actionId: string, currentUserId?: string): Promise<{ 
             case 'create':
                 // Delete created items (soft delete)
                 for (const id of action.entityIds) {
-                    const { error } = await (supabase
+                    let createUndoQuery = (supabase
                         .from(action.entity as any) as any)
                         .update({ deleted_at: new Date().toISOString() } as never)
                         .eq(keyColumn, id);
+
+                    if (ownerColumn && currentUserId) {
+                        createUndoQuery = createUndoQuery.eq(ownerColumn, currentUserId);
+                    }
+
+                    const { error } = await createUndoQuery;
                     if (error) {
                         return {
                             success: false,
@@ -327,10 +343,16 @@ export async function undo(actionId: string, currentUserId?: string): Promise<{ 
         recentActions.set(actionId, action);
 
         // Update database (can_undo = false means undone)
-        const { error: historyError } = await supabase
+        let historyUpdate = supabase
             .from('action_history')
             .update({ can_undo: false })
             .eq('id', actionId);
+
+        if (currentUserId) {
+            historyUpdate = historyUpdate.eq('user_id', currentUserId);
+        }
+
+        const { error: historyError } = await historyUpdate;
         if (historyError) {
             logger.warn('Failed to update action_history can_undo flag', 'UndoManager', historyError);
         }
@@ -365,118 +387,134 @@ export async function getActionHistory(
     offset: number = 0,
     filters: ActionHistoryFilters = {}
 ): Promise<{ items: ActionHistoryItem[]; total: number }> {
-    try {
-        const normalizedSearch = filters.search?.trim().toLowerCase();
+    const normalizedSearch = filters.search?.trim().toLowerCase();
+    // Escape/strip PostgREST filter metacharacters to prevent filter injection / 400 errors
+    const safeSearch = normalizedSearch
+        ? normalizedSearch.replace(/[(),.*%_\\]/g, ' ').replace(/\s+/g, ' ').trim()
+        : '';
 
-        let query = supabase
-            .from('action_history')
-            .select('*', { count: 'exact' })
-            .eq('user_id', userId)
-            .order('created_at', { ascending: false });
+    let query = supabase
+        .from('action_history')
+        .select('*', { count: 'exact' })
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
 
-        // Apply filters
-        if (filters.type && filters.type !== 'all') {
-            query = query.eq('action_type', filters.type);
-        }
+    // Apply filters
+    if (filters.type && filters.type !== 'all') {
+        query = query.eq('action_type', filters.type);
+    }
 
-        if (filters.entity && filters.entity !== 'all') {
-            query = query.eq('entity_type', filters.entity);
-        }
+    if (filters.entity && filters.entity !== 'all') {
+        query = query.eq('entity_type', filters.entity);
+    }
 
-        if (filters.startDate) {
+    if (filters.startDate) {
+        const startParts = filters.startDate.split('-').map(Number);
+        if (startParts.length === 3 && startParts.every(n => !Number.isNaN(n))) {
+            const localStart = new Date(startParts[0], startParts[1] - 1, startParts[2], 0, 0, 0, 0);
+            query = query.gte('created_at', localStart.toISOString());
+        } else {
             query = query.gte('created_at', filters.startDate);
         }
+    }
 
-        if (filters.endDate) {
-            // Add 1 day to include the end date fully
+    if (filters.endDate) {
+        // Parse YYYY-MM-DD in local timezone and add 1 day (exclusive upper bound)
+        const endParts = filters.endDate.split('-').map(Number);
+        if (endParts.length === 3 && endParts.every(n => !Number.isNaN(n))) {
+            const localNextDay = new Date(endParts[0], endParts[1] - 1, endParts[2] + 1, 0, 0, 0, 0);
+            query = query.lt('created_at', localNextDay.toISOString());
+        } else {
             const nextDay = new Date(filters.endDate);
             nextDay.setDate(nextDay.getDate() + 1);
             query = query.lt('created_at', nextDay.toISOString());
         }
+    }
 
-        const now = new Date();
+    const now = new Date();
 
-        // Server-side text search with fallbacks for older records
-        if (normalizedSearch) {
-            const orConditions: string[] = [`description.ilike.%${normalizedSearch}%`];
-            
-            // Map common Indonesian terms to database entity types
-            const entityMap: Record<string, string> = {
-                siswa: 'students', murid: 'students', student: 'students',
-                kelas: 'classes', class: 'classes',
-                absen: 'attendance', kehadiran: 'attendance', attendance: 'attendance',
-                tugas: 'tasks', task: 'tasks',
-                pelanggaran: 'violations', violation: 'violations',
-                poin: 'quiz_points', keaktifan: 'quiz_points', quiz: 'quiz_points',
-                nilai: 'academic_records', academic: 'academic_records',
-                laporan: 'reports', report: 'reports',
-                jadwal: 'schedules', schedule: 'schedules',
-                komunikasi: 'communications', communication: 'communications',
-                pr: 'homework', homework: 'homework',
-                ekskul: 'extracurriculars', extracurricular: 'extracurriculars',
-                prestasi: 'student_achievements', achievement: 'student_achievements',
-                'analisis perkembangan': 'student_development_analyses',
-                pengumuman: 'announcements', announcement: 'announcements',
-                'tahun ajaran': 'academic_years', semester: 'semesters',
-                pengaturan: 'user_settings',
-            };
-            
-            // Map common Indonesian terms to database action types
-            const actionMap: Record<string, string[]> = {
-                hapus: ['delete', 'bulk_delete'],
-                delete: ['delete', 'bulk_delete'],
-                ubah: ['update'],
-                perbarui: ['update'],
-                edit: ['update'],
-                update: ['update'],
-                buat: ['create'],
-                tambah: ['create'],
-                create: ['create']
-            };
+    // Server-side text search with fallbacks for older records
+    if (safeSearch) {
+        const orConditions: string[] = [`description.ilike.%${safeSearch}%`];
 
-            for (const [key, val] of Object.entries(entityMap)) {
-                if (key.includes(normalizedSearch) || normalizedSearch.includes(key)) {
-                    orConditions.push(`entity_type.eq.${val}`);
-                }
+        // Map common Indonesian terms to database entity types
+        const entityMap: Record<string, string> = {
+            siswa: 'students', murid: 'students', student: 'students',
+            kelas: 'classes', class: 'classes',
+            absen: 'attendance', kehadiran: 'attendance', attendance: 'attendance',
+            tugas: 'tasks', task: 'tasks',
+            pelanggaran: 'violations', violation: 'violations',
+            poin: 'quiz_points', keaktifan: 'quiz_points', quiz: 'quiz_points',
+            nilai: 'academic_records', academic: 'academic_records',
+            laporan: 'reports', report: 'reports',
+            jadwal: 'schedules', schedule: 'schedules',
+            komunikasi: 'communications', communication: 'communications',
+            pr: 'homework', homework: 'homework',
+            ekskul: 'extracurriculars', extracurricular: 'extracurriculars',
+            prestasi: 'student_achievements', achievement: 'student_achievements',
+            'analisis perkembangan': 'student_development_analyses',
+            sikap: 'attitude_records', attitude: 'attitude_records',
+            pengumuman: 'announcements', announcement: 'announcements',
+            'tahun ajaran': 'academic_years', semester: 'semesters',
+            pengaturan: 'user_settings',
+            ph: 'ph_schedules', 'jadwal ph': 'ph_schedules',
+        };
+
+        // Map common Indonesian terms to database action types
+        const actionMap: Record<string, string[]> = {
+            hapus: ['delete', 'bulk_delete'],
+            delete: ['delete', 'bulk_delete'],
+            ubah: ['update'],
+            perbarui: ['update'],
+            edit: ['update'],
+            update: ['update'],
+            buat: ['create'],
+            tambah: ['create'],
+            create: ['create'],
+        };
+
+        for (const [key, val] of Object.entries(entityMap)) {
+            if (key.includes(safeSearch) || safeSearch.includes(key)) {
+                orConditions.push(`entity_type.eq.${val}`);
             }
-
-            for (const [key, val] of Object.entries(actionMap)) {
-                if (key.includes(normalizedSearch) || normalizedSearch.includes(key)) {
-                    val.forEach(act => {
-                        orConditions.push(`action_type.eq.${act}`);
-                    });
-                }
-            }
-
-            query = query.or(orConditions.join(','));
         }
 
-        // Fetch paginated range directly from Supabase (efficient, no client-side truncation)
-        query = query.range(offset, offset + limit - 1);
-        const { data, error, count } = await query;
+        for (const [key, val] of Object.entries(actionMap)) {
+            if (key.includes(safeSearch) || safeSearch.includes(key)) {
+                val.forEach(act => {
+                    orConditions.push(`action_type.eq.${act}`);
+                });
+            }
+        }
 
-        if (error) throw error;
-
-        const items = (data || []).map(item => ({
-            id: item.id,
-            actionType: item.action_type as ActionType,
-            entity: item.entity_type as SoftDeleteEntity,
-            entityIds: item.affected_ids || [],
-            description: item.description || generateDescription(
-                item.action_type as ActionType,
-                item.entity_type as SoftDeleteEntity,
-                (item.affected_ids || []).length
-            ),
-            createdAt: new Date(item.created_at || 0),
-            canUndo: (item.can_undo || false) && new Date(item.expires_at ?? 0) > now,
-            previousState: (item.previous_state as StateRecord[]) || undefined,
-        }));
-
-        return { items, total: count || 0 };
-    } catch (error) {
-        logger.error('Failed to get action history', error instanceof Error ? error : 'UndoManager', error);
-        return { items: [], total: 0 };
+        query = query.or(orConditions.join(','));
     }
+
+    // Fetch paginated range directly from Supabase (efficient, no client-side truncation)
+    query = query.range(offset, offset + limit - 1);
+    const { data, error, count } = await query;
+
+    if (error) {
+        logger.error('Failed to get action history', new Error(error.message), error);
+        throw new Error(`Gagal memuat riwayat aksi: ${error.message}`);
+    }
+
+    const items = (data || []).map(item => ({
+        id: item.id,
+        actionType: item.action_type as ActionType,
+        entity: item.entity_type as SoftDeleteEntity,
+        entityIds: item.affected_ids || [],
+        description: item.description || generateDescription(
+            item.action_type as ActionType,
+            item.entity_type as SoftDeleteEntity,
+            (item.affected_ids || []).length
+        ),
+        createdAt: new Date(item.created_at || 0),
+        canUndo: (item.can_undo || false) && new Date(item.expires_at ?? 0) > now,
+        previousState: (item.previous_state as StateRecord[]) || undefined,
+    }));
+
+    return { items, total: count || 0 };
 }
 
 /**
@@ -548,10 +586,15 @@ export async function clearHistory(userId: string): Promise<{ success: boolean; 
 
         if (error) throw error;
 
-        // Clear from memory too
+        // Clear from memory and cancel pending expiration timers too
         for (const [id, action] of recentActions) {
             if (action.userId === userId) {
                 recentActions.delete(id);
+                const timer = actionTimers.get(id);
+                if (timer) {
+                    clearTimeout(timer);
+                    actionTimers.delete(id);
+                }
             }
         }
 
@@ -567,22 +610,36 @@ export async function clearHistory(userId: string): Promise<{ success: boolean; 
 /**
  * Clean up expired actions from database
  */
-export async function cleanupExpiredActions(): Promise<{ success: boolean; deleted: number; error?: string }> {
+export async function cleanupExpiredActions(userId?: string): Promise<{ success: boolean; deleted: number; error?: string }> {
     try {
         const cutoffDate = new Date();
         cutoffDate.setDate(cutoffDate.getDate() - 7); // Keep for 7 days
+        const cutoffISO = cutoffDate.toISOString();
 
         // First get count
-        const { count } = await supabase
+        let countQuery = supabase
             .from('action_history')
             .select('*', { count: 'exact', head: true })
-            .lt('expires_at', cutoffDate.toISOString());
+            .lt('expires_at', cutoffISO);
+
+        if (userId) {
+            countQuery = countQuery.eq('user_id', userId);
+        }
+
+        const { count, error: countError } = await countQuery;
+        if (countError) throw countError;
 
         // Then delete
-        const { error } = await supabase
+        let deleteQuery = supabase
             .from('action_history')
             .delete()
-            .lt('expires_at', cutoffDate.toISOString());
+            .lt('expires_at', cutoffISO);
+
+        if (userId) {
+            deleteQuery = deleteQuery.eq('user_id', userId);
+        }
+
+        const { error } = await deleteQuery;
 
         if (error) throw error;
 

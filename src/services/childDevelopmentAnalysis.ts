@@ -651,7 +651,7 @@ export async function generateQuickInsights(
     const averageScore = childStats.averageScore(validAcademicRecords);
 
     const _attendanceRate = validAttendanceRecords.length > 0
-      ? Math.round((validAttendanceRecords.filter(r => r.status === 'Hadir').length / validAttendanceRecords.length) * 100)
+      ? Math.round((validAttendanceRecords.filter(r => r.status.trim().toLowerCase() === 'hadir').length / validAttendanceRecords.length) * 100)
       : 100;
 
     return {
@@ -704,7 +704,7 @@ export async function getLatestAnalysisFromDb(
     };
   } catch (error) {
     logger.error('Gagal mengambil analisis dari database', undefined, error);
-    return null;
+    throw error;
   }
 }
 
@@ -738,7 +738,8 @@ export async function saveAnalysisToDb(
       ? lookupQuery.eq('semester_id', semesterId)
       : lookupQuery.is('semester_id', null);
 
-    const { data: existing } = await lookupQuery.limit(1).maybeSingle();
+    const { data: existing, error: lookupError } = await lookupQuery.limit(1).maybeSingle();
+    if (lookupError) throw lookupError;
 
     if (existing?.id) {
       const { error } = await supabase
@@ -834,7 +835,7 @@ export async function getAnalysisForSemesterFromDb(
     };
   } catch (error) {
     logger.error('Gagal mengambil analisis semester dari database', undefined, error);
-    return null;
+    throw error;
   }
 }
 
@@ -866,7 +867,7 @@ export async function getComparativeAnalysisFromDb(
     };
   } catch (error) {
     logger.error('Gagal mengambil analisis komparatif dari database', undefined, error);
-    return null;
+    throw error;
   }
 }
 
@@ -886,7 +887,7 @@ export async function saveComparativeAnalysisToDb(
       isComparative: true,
     };
 
-    const { data: existing } = await supabase
+    const { data: existing, error: lookupError } = await supabase
       .from('student_development_analyses')
       .select('id')
       .eq('student_id', studentId)
@@ -897,6 +898,7 @@ export async function saveComparativeAnalysisToDb(
       .is('deleted_at', null)
       .limit(1)
       .maybeSingle();
+    if (lookupError) throw lookupError;
 
     if (existing?.id) {
       const { error } = await supabase

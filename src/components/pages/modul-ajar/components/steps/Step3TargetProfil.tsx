@@ -35,9 +35,9 @@ export const Step3TargetProfil: React.FC<Step3TargetProfilProps> = ({
       <div className="space-y-4">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               {t.lessonPlan?.profilPancasila || 'Profil Pelajar Pancasila'}
-            </label>
+            </span>
             <span
               className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                 formState.profilPelajar.length > 0
@@ -59,10 +59,10 @@ export const Step3TargetProfil: React.FC<Step3TargetProfilProps> = ({
                   type="button"
                   onClick={() => onProfilToggle(profil)}
                   aria-pressed={isSelected}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-1.5 min-h-[38px] rounded-full text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
                     isSelected
                       ? 'bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-900/40 dark:border-amber-700/60 dark:text-amber-200 shadow-xs'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
                   }`}
                 >
                   {isSelected && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
@@ -74,10 +74,11 @@ export const Step3TargetProfil: React.FC<Step3TargetProfilProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label htmlFor="step3-target-peserta" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
             {t.lessonPlan?.targetPeserta || 'Target Peserta Didik'}
           </label>
           <input
+            id="step3-target-peserta"
             type="text"
             value={formState.targetPeserta}
             onChange={(e) => onChange('targetPeserta', e.target.value)}
@@ -88,12 +89,13 @@ export const Step3TargetProfil: React.FC<Step3TargetProfilProps> = ({
 
         <div>
           <div className="flex flex-wrap justify-between items-end gap-2 mb-1">
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label htmlFor="step3-kompetensi-awal" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               {t.lessonPlan?.kompetensiAwal || 'Kompetensi Awal'}
             </label>
             <AiButton field="kompetensiAwal" label="Bantu Tulis AI" {...aiProps} />
           </div>
           <textarea
+            id="step3-kompetensi-awal"
             value={formState.kompetensiAwal}
             onChange={(e) => onChange('kompetensiAwal', e.target.value)}
             rows={3}
@@ -103,10 +105,11 @@ export const Step3TargetProfil: React.FC<Step3TargetProfilProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          <label htmlFor="step3-sarana-prasarana" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
             {t.lessonPlan?.saranaPrasarana || 'Sarana dan Prasarana'}
           </label>
           <textarea
+            id="step3-sarana-prasarana"
             value={formState.saranaPrasarana}
             onChange={(e) => onChange('saranaPrasarana', e.target.value)}
             rows={3}

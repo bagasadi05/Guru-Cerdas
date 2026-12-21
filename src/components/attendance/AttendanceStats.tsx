@@ -8,7 +8,7 @@ interface AttendanceStatsProps {
 
 export const AttendanceStats: React.FC<AttendanceStatsProps> = ({ summary }) => {
     return (
-        <div className="grid grid-cols-4 gap-2 mb-6">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-6">
             {statusOptions.map((opt) => (
                 <div
                     key={opt.value}
@@ -19,7 +19,7 @@ export const AttendanceStats: React.FC<AttendanceStatsProps> = ({ summary }) => 
                         <opt.icon className="w-5 h-5 text-white" />
                     </div>
                     <span className="text-3xl font-extrabold leading-none text-slate-800 dark:text-white">{summary[opt.value]}</span>
-                    <span className="text-xxs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mt-1">{opt.label}</span>
+                    <span className="text-xxs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mt-1">{opt.label}</span>
                 </div>
             ))}
         </div>

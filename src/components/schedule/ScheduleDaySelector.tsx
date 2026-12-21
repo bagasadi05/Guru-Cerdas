@@ -39,13 +39,13 @@ export const ScheduleDaySelector: React.FC<ScheduleDaySelectorProps> = ({
               min-w-[62px] sm:min-w-0 flex-1 h-[68px] sm:h-[72px] lg:h-[80px] flex-shrink-0 snap-center rounded-2xl transition-all duration-200
               ${
                 isSelected
-                  ? 'bg-[#10B981] text-white shadow-lg shadow-green-500/30'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 bg-white dark:bg-slate-800/30 border border-slate-200 dark:border-slate-700/50'
+                  ? 'bg-emerald-700 text-white shadow-lg shadow-emerald-700/30'
+                  : 'text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-white dark:bg-slate-800/30 border border-slate-200 dark:border-slate-700/50'
               }
             `}
           >
             <span
-              className={`text-[11px] sm:text-xs font-bold uppercase tracking-widest ${isSelected ? 'text-green-100' : 'text-slate-400 dark:text-slate-500'}`}
+              className={`text-[11px] sm:text-xs font-bold uppercase tracking-widest ${isSelected ? 'text-emerald-50' : 'text-slate-600 dark:text-slate-300'}`}
             >
               {day.substring(0, 3)}
             </span>

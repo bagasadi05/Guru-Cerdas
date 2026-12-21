@@ -10,27 +10,49 @@ export interface StoredBintangDraft {
   savedAt: number;
 }
 
-export function getBintangDraftKey(month: string, studentId: string): string {
-  return `${DRAFT_PREFIX}${month}:${studentId}`;
+export interface BintangDraftScope {
+  classId?: string | null;
+  userId?: string | null;
+}
+
+export function getBintangDraftKey(
+  month: string,
+  studentId: string,
+  scope?: BintangDraftScope
+): string {
+  const userPart = scope?.userId ? `:u:${scope.userId}` : '';
+  const classPart = scope?.classId ? `:c:${scope.classId}` : '';
+  return `${DRAFT_PREFIX}${month}:${studentId}${userPart}${classPart}`;
 }
 
 function isValidGrade(value: unknown): value is BintangGrade {
   return typeof value === 'string' && VALID_GRADES.has(value as BintangGrade);
 }
 
-export function loadBintangDraft(month: string, studentId: string): StoredBintangDraft | null {
+export function loadBintangDraft(
+  month: string,
+  studentId: string,
+  scope?: BintangDraftScope
+): StoredBintangDraft | null {
   if (!month || !studentId || typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(getBintangDraftKey(month, studentId));
+    const key = getBintangDraftKey(month, studentId, scope);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
 
     const parsed = JSON.parse(raw) as Partial<StoredBintangDraft> | null;
-    if (!parsed || typeof parsed !== 'object' || !parsed.data || typeof parsed.savedAt !== 'number') {
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      !parsed.data ||
+      typeof parsed.savedAt !== 'number' ||
+      !Number.isFinite(parsed.savedAt)
+    ) {
       return null;
     }
 
     if (Date.now() - parsed.savedAt > MAX_DRAFT_AGE_MS) {
-      window.localStorage.removeItem(getBintangDraftKey(month, studentId));
+      window.localStorage.removeItem(key);
       return null;
     }
 
@@ -59,25 +81,41 @@ export function loadBintangDraft(month: string, studentId: string): StoredBintan
   }
 }
 
-export function saveBintangDraft(month: string, studentId: string, data: EvaluationFormData): number | null {
+export function saveBintangDraft(
+  month: string,
+  studentId: string,
+  data: EvaluationFormData,
+  scope?: BintangDraftScope
+): number | null {
   if (!month || !studentId || typeof window === 'undefined') return null;
   try {
     const savedAt = Date.now();
     const payload: StoredBintangDraft = { data, savedAt };
-    window.localStorage.setItem(getBintangDraftKey(month, studentId), JSON.stringify(payload));
+    window.localStorage.setItem(getBintangDraftKey(month, studentId, scope), JSON.stringify(payload));
     return savedAt;
   } catch {
     return null;
   }
 }
 
-export function clearBintangDraft(month: string, studentId: string): void {
+export function clearBintangDraft(
+  month: string,
+  studentId: string,
+  scope?: BintangDraftScope
+): void {
   if (!month || !studentId || typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(getBintangDraftKey(month, studentId));
+    window.localStorage.removeItem(getBintangDraftKey(month, studentId, scope));
   } catch {
     // Ignore storage cleanup failures
   }
+}
+
+function areStringArraysEqual(a?: string[], b?: string[]): boolean {
+  const normA = Array.from(new Set(Array.isArray(a) ? a : [])).sort();
+  const normB = Array.from(new Set(Array.isArray(b) ? b : [])).sort();
+  if (normA.length !== normB.length) return false;
+  return normA.every((val, idx) => val === normB[idx]);
 }
 
 export function isDraftDifferentFromBase(draft: EvaluationFormData, base: EvaluationFormData): boolean {
@@ -88,6 +126,7 @@ export function isDraftDifferentFromBase(draft: EvaluationFormData, base: Evalua
     draft.adab_notes !== base.adab_notes ||
     draft.kedisiplinan_notes !== base.kedisiplinan_notes ||
     draft.kerapian_notes !== base.kerapian_notes ||
-    draft.catatan_wali !== base.catatan_wali
+    draft.catatan_wali !== base.catatan_wali ||
+    !areStringArraysEqual(draft.manual_aspects, base.manual_aspects)
   );
 }

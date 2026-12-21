@@ -9,6 +9,7 @@
 
 import { getJsPDF, getAutoTable } from './dynamicImports';
 import { addOfficialMadrasahKop, ensureLogosLoaded } from './pdfHeaderUtils';
+import { toSafeFileName } from './perangkatAjarPackage';
 import type {
   DocumentIdentity,
   ProtaItem,
@@ -237,6 +238,8 @@ export async function exportPromesToPdf({
     },
   ];
 
+  const filteredItemIds = new Set(currentPromesItems.map((it) => it.id));
+
   monthNames.forEach((_, mIdx) => {
     [1, 2, 3, 4, 5].forEach((w) => {
       const kaldikMonth = semesterNumber === 1 ? mIdx + 7 : mIdx + 1;
@@ -245,8 +248,8 @@ export async function exportPromesToPdf({
       );
       const isLocked = matchedWeek && matchedWeek.type !== 'KBM';
       const colSum = cells
-        .filter((c) => c.monthIndex === mIdx && c.weekNumber === w)
-        .reduce((sum, c) => sum + (c.allocatedJp || 0), 0);
+        .filter((c) => filteredItemIds.has(c.rowId) && c.monthIndex === mIdx && c.weekNumber === w)
+        .reduce((sum, c) => sum + (Number.isFinite(c.allocatedJp) && c.allocatedJp > 0 ? c.allocatedJp : 0), 0);
 
       summaryRow.push({
         content: !isLocked && colSum > 0 ? String(colSum) : '',
@@ -316,7 +319,7 @@ export async function exportPromesToPdf({
 
   // ── 6. Save ──
   const cleanGrade = (identity.gradeLevel || '').replace(/\s+/g, '_');
-  const filename = `Promes_Sem${semesterNumber}_${identity.subject.replace(/\s+/g, '_')}_${cleanGrade}.pdf`;
+  const filename = toSafeFileName(`Promes_Sem${semesterNumber}_${(identity.subject || '').replace(/\s+/g, '_')}_${cleanGrade}.pdf`);
   doc.save(filename);
 }
 
@@ -342,10 +345,12 @@ function drawSignatures(
   doc.text(identity.principalRole || 'Kepala Madrasah', leftX, y);
   y += 12; // Standard space for signature / stamp
   doc.setFont('helvetica', 'bold');
-  const principalName = identity.principalName || 'H. Masturi, S.Pd.I.';
-  doc.text(principalName, leftX, y);
+  const principalName = identity.principalName || '';
+  if (principalName) {
+    doc.text(principalName, leftX, y);
+  }
   doc.setLineWidth(0.3);
-  doc.line(leftX, y + 0.5, leftX + doc.getTextWidth(principalName), y + 0.5);
+  doc.line(leftX, y + 0.5, leftX + Math.max(doc.getTextWidth(principalName), 35), y + 0.5);
   y += 3.5;
   doc.setFont('helvetica', 'normal');
   doc.text(
@@ -365,9 +370,11 @@ function drawSignatures(
   doc.text(identity.teacherRole || 'Guru Mata Pelajaran', rightX, y);
   y += 12; // Standard space for signature
   doc.setFont('helvetica', 'bold');
-  const teacherName = identity.teacherName || 'Bagas Riyadi, S.Pd';
-  doc.text(teacherName, rightX, y);
-  doc.line(rightX, y + 0.5, rightX + doc.getTextWidth(teacherName), y + 0.5);
+  const teacherName = identity.teacherName || '';
+  if (teacherName) {
+    doc.text(teacherName, rightX, y);
+  }
+  doc.line(rightX, y + 0.5, rightX + Math.max(doc.getTextWidth(teacherName), 35), y + 0.5);
   y += 3.5;
   doc.setFont('helvetica', 'normal');
   doc.text(

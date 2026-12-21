@@ -96,7 +96,7 @@ interface StudentDetailModalsProps {
     copiedAiReport: boolean;
     setCopiedAiReport: (val: boolean) => void;
     handleGenerateAiReport: () => void;
-    toast: { success: (message: string) => void };
+    toast: { success: (message: string) => void; error?: (message: string) => void };
 }
 
 export const StudentDetailModals: React.FC<StudentDetailModalsProps> = ({
@@ -415,20 +415,31 @@ export const StudentDetailModals: React.FC<StudentDetailModalsProps> = ({
                                     Laporan perkembangan anak telah berhasil dibuat berdasarkan data riil semester ini. Anda dapat menyunting atau langsung menyalin laporan ini untuk WhatsApp orang tua.
                                 </p>
 
-                                <textarea
-                                    value={aiReport}
-                                    onChange={(e) => setAiReport(e.target.value)}
-                                    rows={12}
-                                    className="w-full rounded-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm focus:border-fuchsia-500 focus:ring-fuchsia-500 text-sm p-4 transition-all resize-y min-h-[250px] overflow-y-auto leading-relaxed"
-                                />
+                                <div>
+                                    <label htmlFor="ai-report-textarea" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                                        Isi Laporan Perkembangan (WhatsApp)
+                                    </label>
+                                    <textarea
+                                        id="ai-report-textarea"
+                                        aria-label="Isi laporan perkembangan siswa untuk WhatsApp"
+                                        value={aiReport}
+                                        onChange={(e) => setAiReport(e.target.value)}
+                                        rows={12}
+                                        className="w-full rounded-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm focus:border-fuchsia-500 focus:ring-fuchsia-500 text-sm p-4 transition-all resize-y min-h-[250px] overflow-y-auto leading-relaxed"
+                                    />
+                                </div>
 
                                 <div className="flex flex-col sm:flex-row gap-3 pt-2">
                                     <Button
-                                        onClick={() => {
-                                            navigator.clipboard.writeText(aiReport);
-                                            setCopiedAiReport(true);
-                                            toast.success('Laporan WhatsApp berhasil disalin ke clipboard!');
-                                            setTimeout(() => setCopiedAiReport(false), 2000);
+                                        onClick={async () => {
+                                            try {
+                                                await navigator.clipboard.writeText(aiReport);
+                                                setCopiedAiReport(true);
+                                                toast.success('Laporan WhatsApp berhasil disalin ke clipboard!');
+                                                setTimeout(() => setCopiedAiReport(false), 2000);
+                                            } catch {
+                                                toast.error?.('Gagal menyalin laporan ke clipboard');
+                                            }
                                         }}
                                         className="flex-1 bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-700 hover:to-pink-700 text-white shadow-lg shadow-fuchsia-500/20 transition-all font-semibold h-11"
                                     >

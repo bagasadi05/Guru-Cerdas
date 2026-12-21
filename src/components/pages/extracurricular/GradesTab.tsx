@@ -32,6 +32,7 @@ interface GradesTabProps {
     onAutoFillDescriptions?: () => void;
     isSavingBulk?: boolean;
     canEdit?: boolean;
+    isSemesterLocked?: boolean;
     onExportPDF: () => void;
     onExportExcel: () => void;
 }
@@ -55,9 +56,11 @@ export const GradesTab: React.FC<GradesTabProps> = ({
     onAutoFillDescriptions,
     isSavingBulk = false,
     canEdit = true,
+    isSemesterLocked = false,
     onExportPDF,
     onExportExcel,
 }) => {
+    const isInputDisabled = !canEdit || isSemesterLocked || isSavingBulk;
     const [searchTerm, setSearchTerm] = useState('');
     const [classFilter, setClassFilter] = useState('all');
     const [gradeFilter, setGradeFilter] = useState<'all' | 'graded' | 'ungraded'>('all');
@@ -157,11 +160,15 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                     {canEdit && onAutoFillDescriptions && summaryStats.missingDescWithGrade > 0 && (
                         <button
                             type="button"
-                            disabled={isSavingBulk}
+                            disabled={isInputDisabled}
                             onClick={onAutoFillDescriptions}
                             aria-label={`Isi deskripsi otomatis untuk ${summaryStats.missingDescWithGrade} siswa`}
-                            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 bg-amber-50 dark:bg-amber-900/20 hover:bg-amber-100 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
-                            title="Isi deskripsi otomatis sesuai predikat untuk siswa yang belum memiliki deskripsi"
+                            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 bg-amber-50 dark:bg-amber-900/20 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            title={
+                                isSemesterLocked
+                                    ? 'Semester dikunci'
+                                    : 'Isi deskripsi otomatis sesuai predikat untuk siswa yang belum memiliki deskripsi'
+                            }
                         >
                             <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
                             <span>
@@ -198,16 +205,16 @@ export const GradesTab: React.FC<GradesTabProps> = ({
             {enrollments.length > 0 && (
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                     <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3 sm:p-3.5 border border-slate-200 dark:border-slate-700">
-                        <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
+                        <p className="text-xxs sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
                             Progres Penilaian
                         </p>
                         <p className="text-lg sm:text-2xl font-bold text-slate-800 dark:text-white mt-0.5 sm:mt-1">
                             {summaryStats.gradedCount} / {enrollments.length}{' '}
-                            <span className="text-xs font-normal text-slate-500">siswa</span>
+                            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">siswa</span>
                         </p>
                     </div>
                     <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3 sm:p-3.5 border border-slate-200 dark:border-slate-700">
-                        <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
+                        <p className="text-xxs sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
                             Rata-rata Nilai
                         </p>
                         <p className="text-lg sm:text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5 sm:mt-1">
@@ -215,7 +222,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                         </p>
                     </div>
                     <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3 sm:p-3.5 border border-slate-200 dark:border-slate-700 col-span-2">
-                        <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1.5">
+                        <p className="text-xxs sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1.5">
                             Sebaran Predikat
                         </p>
                         <div className="grid grid-cols-4 gap-1.5 sm:gap-2 text-center">
@@ -377,7 +384,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                     return (
                                         <tr
                                             key={key}
-                                            className="block lg:table-row p-3.5 sm:p-4 lg:p-0 hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-colors group border-b border-dashed border-slate-200 lg:border-none dark:border-slate-700"
+                                            className="block lg:table-row p-3.5 sm:p-4 lg:p-0 hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors group border-b border-dashed border-slate-200 lg:border-none dark:border-slate-700"
                                         >
                                             <td className="block lg:table-cell lg:px-6 lg:py-4 align-top mb-3 lg:mb-0">
                                                 <div className="flex items-start justify-between gap-2">
@@ -401,10 +408,11 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                         {isDirty ? (
                                                             <button
                                                                 type="button"
-                                                                disabled={isScoreInvalid}
+                                                                disabled={isScoreInvalid || isInputDisabled}
+                                                                title={isSemesterLocked ? 'Semester dikunci' : undefined}
                                                                 onClick={() => onSaveGrade(enrollment)}
                                                                 aria-label={`Simpan nilai untuk ${enrollment.name}`}
-                                                                className="inline-flex items-center gap-1 px-3 min-h-[44px] lg:min-h-[36px] py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors disabled:opacity-50"
+                                                                className="inline-flex items-center gap-1 px-3 min-h-[44px] lg:min-h-[36px] py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 text-white shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                                             >
                                                                 <Save className="w-3.5 h-3.5" />
                                                                 Simpan
@@ -420,7 +428,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                             </td>
 
                                             <td className="block lg:table-cell lg:px-6 lg:py-4 align-top mb-3 lg:mb-0">
-                                                <span className="lg:hidden block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                                                <span className="lg:hidden block text-xxs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
                                                     Predikat {currentGrade ? `• ${GRADE_LABELS[currentGrade] || ''}` : ''}
                                                 </span>
                                                 <div className="grid grid-cols-4 lg:flex lg:justify-center gap-1.5 lg:gap-2">
@@ -430,15 +438,22 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                             <button
                                                                 key={grade}
                                                                 type="button"
-                                                                disabled={!canEdit}
-                                                                title={`Predikat ${grade} (${GRADE_LABELS[grade]})`}
+                                                                disabled={isInputDisabled || isScoreInvalid}
+                                                                title={
+                                                                    isSemesterLocked
+                                                                        ? 'Semester dikunci'
+                                                                        : isScoreInvalid
+                                                                            ? 'Perbaiki nilai angka (0–100) terlebih dahulu'
+                                                                            : `Predikat ${grade} (${GRADE_LABELS[grade]})`
+                                                                }
                                                                 aria-label={`Pilih predikat ${grade} (${GRADE_LABELS[grade]}) untuk ${enrollment.name}`}
                                                                 aria-pressed={isSelected}
                                                                 onClick={() => {
+                                                                    if (isInputDisabled || isScoreInvalid) return;
                                                                     onUpdateDraft(key, { grade });
                                                                     onSaveGrade(enrollment, { grade });
                                                                 }}
-                                                                className={`w-full min-h-[44px] py-2 lg:min-h-0 lg:w-9 lg:h-9 lg:py-0 rounded-xl text-sm font-bold transition-all active:scale-95 disabled:opacity-60 ${
+                                                                className={`w-full min-h-[44px] py-2 lg:min-h-0 lg:w-9 lg:h-9 lg:py-0 rounded-xl text-sm font-bold transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed ${
                                                                     isSelected
                                                                         ? grade === 'A'
                                                                             ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/30 ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-800'
@@ -447,7 +462,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                                                 : grade === 'C'
                                                                                     ? 'bg-amber-500 text-white shadow-lg shadow-amber-500/30 ring-2 ring-amber-500 ring-offset-2 dark:ring-offset-slate-800'
                                                                                     : 'bg-rose-500 text-white shadow-lg shadow-rose-500/30 ring-2 ring-rose-500 ring-offset-2 dark:ring-offset-slate-800'
-                                                                        : 'bg-white dark:bg-slate-700 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600'
+                                                                        : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600 dark:hover:text-white'
                                                                 }`}
                                                             >
                                                                 {grade}
@@ -456,14 +471,14 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                     })}
                                                 </div>
                                                 {currentGrade && (
-                                                    <p className="hidden lg:block text-[11px] text-center text-slate-500 dark:text-slate-400 mt-1 font-medium">
+                                                    <p className="hidden lg:block text-xxs text-center text-slate-500 dark:text-slate-400 mt-1 font-medium">
                                                         {GRADE_LABELS[currentGrade] || ''}
                                                     </p>
                                                 )}
                                             </td>
 
                                             <td className="block lg:table-cell lg:px-6 lg:py-4 align-top mb-3 lg:mb-0">
-                                                <span className="lg:hidden block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                                                <span className="lg:hidden block text-xxs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                                                     Nilai Angka (0–100)
                                                 </span>
                                                 <input
@@ -471,44 +486,49 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                     min="0"
                                                     max="100"
                                                     step="0.01"
-                                                    disabled={!canEdit}
+                                                    disabled={isInputDisabled}
                                                     inputMode="decimal"
                                                     aria-label={`Nilai angka untuk ${enrollment.name}`}
                                                     value={currentScore}
                                                     onChange={(e) => {
                                                         const nextScore = e.target.value;
                                                         const trimmed = nextScore.trim();
-                                                        if (trimmed !== '') {
-                                                            const num = Number(trimmed);
-                                                            if (
-                                                                Number.isFinite(num) &&
-                                                                num >= 0 &&
-                                                                num <= 100
-                                                            ) {
-                                                                const autoPred = getGradeFromScore(num);
-                                                                onUpdateDraft(key, {
-                                                                    score: nextScore,
-                                                                    grade: autoPred,
-                                                                });
-                                                                return;
-                                                            }
+                                                        if (trimmed === '') {
+                                                            onUpdateDraft(key, {
+                                                                score: '',
+                                                                grade: null,
+                                                            });
+                                                            return;
+                                                        }
+                                                        const num = Number(trimmed);
+                                                        if (
+                                                            Number.isFinite(num) &&
+                                                            num >= 0 &&
+                                                            num <= 100
+                                                        ) {
+                                                            const autoPred = getGradeFromScore(num);
+                                                            onUpdateDraft(key, {
+                                                                score: nextScore,
+                                                                grade: autoPred,
+                                                            });
+                                                            return;
                                                         }
                                                         onUpdateDraft(key, { score: nextScore });
                                                     }}
                                                     onBlur={() => {
-                                                        if (isDirty && !isScoreInvalid) {
+                                                        if (!isInputDisabled && isDirty && !isScoreInvalid) {
                                                             onSaveGrade(enrollment);
                                                         }
                                                     }}
                                                     placeholder="0-100"
-                                                    className={`w-full min-h-[44px] lg:min-h-0 px-3 py-2 text-sm rounded-xl border bg-white/80 dark:bg-slate-900/60 text-slate-800 dark:text-white focus:ring-2 transition-all shadow-sm ${
+                                                    className={`w-full min-h-[44px] lg:min-h-0 px-3 py-2 text-sm rounded-xl border bg-white/80 dark:bg-slate-900/60 text-slate-800 dark:text-white focus:ring-2 transition-all shadow-sm disabled:opacity-60 disabled:cursor-not-allowed ${
                                                         isScoreInvalid
                                                             ? 'border-rose-500 focus:ring-rose-500'
                                                             : 'border-slate-200 dark:border-slate-600 focus:ring-amber-500 focus:border-transparent'
                                                     }`}
                                                 />
                                                 {isScoreInvalid && (
-                                                    <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1 flex items-center gap-1">
+                                                    <p className="text-xxs text-rose-600 dark:text-rose-400 mt-1 flex items-center gap-1">
                                                         <AlertCircle className="w-3 h-3 shrink-0" />
                                                         Rentang nilai 0–100
                                                     </p>
@@ -516,11 +536,11 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                             </td>
 
                                             <td className="block lg:table-cell lg:px-6 lg:py-4 align-top">
-                                                <span className="lg:hidden block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                                                <span className="lg:hidden block text-xxs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                                                     Deskripsi / Catatan
                                                 </span>
                                                 <textarea
-                                                    disabled={!canEdit}
+                                                    disabled={isInputDisabled}
                                                     aria-label={`Deskripsi evaluasi untuk ${enrollment.name}`}
                                                     placeholder="Tulis deskripsi / evaluasi perkembangan kemampuan siswa..."
                                                     value={currentDescription}
@@ -530,18 +550,21 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                         })
                                                     }
                                                     onBlur={() => {
-                                                        if (isDirty && !isScoreInvalid) {
+                                                        if (!isInputDisabled && isDirty && !isScoreInvalid) {
                                                             onSaveGrade(enrollment);
                                                         }
                                                     }}
                                                     rows={2}
-                                                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-600 bg-white/80 dark:bg-slate-900/60 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all shadow-sm resize-y min-h-[60px]"
+                                                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-600 bg-white/80 dark:bg-slate-900/60 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all shadow-sm resize-y min-h-[60px] disabled:opacity-60 disabled:cursor-not-allowed"
                                                 />
                                                 {canEdit && currentGrade && !currentDescription.trim() && (
                                                     <button
                                                         type="button"
+                                                        disabled={isInputDisabled || isScoreInvalid}
+                                                        title={isSemesterLocked ? 'Semester dikunci' : undefined}
                                                         aria-label={`Gunakan template deskripsi predikat ${currentGrade} untuk ${enrollment.name}`}
                                                         onClick={() => {
+                                                            if (isInputDisabled || isScoreInvalid) return;
                                                             const template =
                                                                 DEFAULT_GRADE_DESCRIPTIONS[currentGrade] ||
                                                                 '';
@@ -554,7 +577,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({
                                                                 });
                                                             }
                                                         }}
-                                                        className="mt-1.5 inline-flex items-center gap-1 min-h-[44px] lg:min-h-0 py-2 lg:py-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline"
+                                                        className="mt-1.5 inline-flex items-center gap-1 min-h-[44px] lg:min-h-0 py-2 lg:py-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
                                                     >
                                                         <Sparkles className="w-3.5 h-3.5 shrink-0" />
                                                         Gunakan template deskripsi Predikat {currentGrade}

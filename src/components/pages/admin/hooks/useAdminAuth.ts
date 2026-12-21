@@ -19,11 +19,11 @@ export const useAdminAuth = () => {
             try {
                 const { data, error } = await supabase
                     .from('user_roles')
-                    .select('role')
+                    .select('role, is_approved, deleted_at')
                     .eq('user_id', user.id)
                     .single();
                 if (!isMounted) return;
-                if (error || !data || data.role !== 'admin') {
+                if (error || !data || data.role !== 'admin' || data.is_approved !== true || data.deleted_at) {
                     navigate('/');
                     return;
                 }

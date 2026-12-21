@@ -1,9 +1,35 @@
 import { addPdfHeader, ensureLogosLoaded } from '../utils/pdfHeaderUtils';
 import { getJsPDF, getAutoTable } from '../utils/dynamicImports';
 import type { RowInput } from 'jspdf-autotable';
-import { daysOfWeek, resolveClassName } from '../utils/scheduleUtils';
+import { daysOfWeek, resolveClassName, getAcademicYearLabel } from '../utils/scheduleUtils';
 import { ScheduleRow, PhScheduleRow } from '../types';
-import { formatExportDate } from '../utils/exportUtils';
+import { formatExportDate, sanitizeExportFileName } from '../utils/exportUtils';
+import { parsePhPeriod } from '../components/schedule/engine/phScheduleValidation';
+
+const VTIMEZONE_ASIA_JAKARTA: string[] = [
+    'BEGIN:VTIMEZONE',
+    'TZID:Asia/Jakarta',
+    'BEGIN:STANDARD',
+    'TZOFFSETFROM:+0700',
+    'TZOFFSETTO:+0700',
+    'TZNAME:WIB',
+    'DTSTART:19700101T000000',
+    'END:STANDARD',
+    'END:VTIMEZONE',
+];
+
+function escapeIcsText(value: string): string {
+    return (value || '')
+        .replace(/[\r\n]+/g, ' ')
+        .replace(/\\/g, '\\\\')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,')
+        .trim();
+}
+
+function formatIcsUtcTimestamp(date: Date): string {
+    return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
 
 // ─── PDF Export ──────────────────────────────────────────────────────────────
 
@@ -29,20 +55,20 @@ export async function exportSchedulePdf(
     const margin = 15;
 
     let startY = addPdfHeader(doc, { orientation: 'portrait' });
-    
+
     // Draw Title and Info
     doc.setFont("helvetica", "bold");
     doc.setFontSize(16);
     doc.setTextColor(31, 41, 55);
     doc.text("Jadwal Mengajar", pageWidth / 2, startY, { align: 'center' });
-    
+
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
     doc.setTextColor(107, 114, 128);
     const teacherNameDisplay = teacherName || 'Guru';
     doc.text(`Guru: ${teacherNameDisplay}`, margin, startY + 8);
-    doc.text(`Tahun Ajaran: ${new Date().getFullYear()}/${new Date().getFullYear() + 1}`, pageWidth - margin, startY + 8, { align: 'right' });
-    
+    doc.text(`Tahun Ajaran: ${getAcademicYearLabel()}`, pageWidth - margin, startY + 8, { align: 'right' });
+
     startY += 15;
 
     // Helper to format time (remove seconds if present, e.g., 07:30:00 -> 07:30)
@@ -53,7 +79,7 @@ export async function exportSchedulePdf(
         return time;
     };
 
-    // Prepare table data
+    // Prepare table data using canonical daysOfWeek
     const tableBody: RowInput[] = [];
 
     daysOfWeek.forEach((day) => {
@@ -63,12 +89,12 @@ export async function exportSchedulePdf(
         itemsForDay.forEach((item, index) => {
             const timeStr = `${formatTime(item.start_time)} - ${formatTime(item.end_time)}`;
             const className = resolveClassName(item.class_id ? classNameMap?.get(item.class_id) : undefined, item.class_id);
-            
+
             // Add a separator/header row for the day if it's the first item
             if (index === 0) {
                 tableBody.push([{ content: day.toUpperCase(), colSpan: 3, styles: { fillColor: [243, 244, 246], fontStyle: 'bold', textColor: [31, 41, 55] } }]);
             }
-            
+
             tableBody.push([
                 timeStr,
                 item.subject,
@@ -98,6 +124,7 @@ export async function exportSchedulePdf(
         },
         columnStyles: {
             0: { halign: 'center', cellWidth: 35 },
+            1: { overflow: 'linebreak' },
             2: { halign: 'center', cellWidth: 40 },
         },
         alternateRowStyles: {
@@ -113,7 +140,7 @@ export async function exportSchedulePdf(
         }
     });
 
-    doc.save(`Jadwal_Mengajar_${formatExportDate()}.pdf`);
+    doc.save(`${sanitizeExportFileName(`Jadwal_Mengajar_${formatExportDate()}`)}.pdf`);
     toast.success("Jadwal PDF berhasil diunduh!");
 }
 
@@ -145,6 +172,9 @@ export function exportScheduleIcs(
         return [parts[0] || 0, parts[1] || 0];
     };
 
+    const now = new Date();
+    const stamp = formatIcsUtcTimestamp(now);
+
     // Build VCALENDAR manually for maximum compatibility
     const lines: string[] = [
         'BEGIN:VCALENDAR',
@@ -152,8 +182,9 @@ export function exportScheduleIcs(
         'PRODID:-//Guru Cerdas//Jadwal Mengajar//ID',
         'CALSCALE:GREGORIAN',
         'METHOD:PUBLISH',
-        'X-WR-CALNAME:Jadwal Mengajar',
+        `X-WR-CALNAME:${escapeIcsText('Jadwal Mengajar')}`,
         'X-WR-TIMEZONE:Asia/Jakarta',
+        ...VTIMEZONE_ASIA_JAKARTA,
     ];
 
     schedule.forEach(item => {
@@ -164,7 +195,6 @@ export function exportScheduleIcs(
         if (!icalDay) return; // Skip if day not mapped (e.g., Minggu)
 
         const targetDayIndex = dayNameToIndex[item.day];
-        const now = new Date();
         const currentDayIndex = now.getDay();
         let dayDifference = targetDayIndex - currentDayIndex;
         if (dayDifference < 0) dayDifference += 7;
@@ -187,7 +217,6 @@ export function exportScheduleIcs(
         );
 
         const uid = `guru-cerdas-${item.id}@gurucerdas.app`;
-        const stamp = `${y}${m}${d}T${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
 
         lines.push('BEGIN:VEVENT');
         lines.push(`UID:${uid}`);
@@ -195,13 +224,13 @@ export function exportScheduleIcs(
         lines.push(`DTSTART;TZID=Asia/Jakarta:${dtStart}`);
         lines.push(`DTEND;TZID=Asia/Jakarta:${dtEnd}`);
         lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${icalDay}`);
-        lines.push(`SUMMARY:${item.subject} (${className})`);
-        lines.push(`DESCRIPTION:Jadwal mengajar ${item.subject} untuk ${className}`);
+        lines.push(`SUMMARY:${escapeIcsText(`${item.subject} (${className})`)}`);
+        lines.push(`DESCRIPTION:${escapeIcsText(`Jadwal mengajar ${item.subject} untuk ${className}`)}`);
         lines.push(`LOCATION:Sekolah`);
         lines.push('BEGIN:VALARM');
         lines.push('TRIGGER:-PT10M');
         lines.push('ACTION:DISPLAY');
-        lines.push(`DESCRIPTION:Pengingat ${item.subject}`);
+        lines.push(`DESCRIPTION:${escapeIcsText(`Pengingat ${item.subject}`)}`);
         lines.push('END:VALARM');
         lines.push('END:VEVENT');
     });
@@ -212,7 +241,7 @@ export function exportScheduleIcs(
     const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `Jadwal_Mengajar_${formatExportDate()}.ics`;
+    link.download = `${sanitizeExportFileName(`Jadwal_Mengajar_${formatExportDate()}`)}.ics`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -232,7 +261,7 @@ export function exportPhScheduleIcs(
 
     const pad = (n: number) => n.toString().padStart(2, '0');
     const now = new Date();
-    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}T${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const stamp = formatIcsUtcTimestamp(now);
 
     const lines: string[] = [
         'BEGIN:VCALENDAR',
@@ -240,8 +269,9 @@ export function exportPhScheduleIcs(
         'PRODID:-//Guru Cerdas//Jadwal PH//ID',
         'CALSCALE:GREGORIAN',
         'METHOD:PUBLISH',
-        `X-WR-CALNAME:Jadwal ASH ${className}`,
+        `X-WR-CALNAME:${escapeIcsText(`Jadwal ASH ${className}`)}`,
         'X-WR-TIMEZONE:Asia/Jakarta',
+        ...VTIMEZONE_ASIA_JAKARTA,
     ];
 
     schedules.forEach(item => {
@@ -250,12 +280,25 @@ export function exportPhScheduleIcs(
 
         let startH = 7, startM = 30, endH = 9, endM = 0;
         const p = item.period_label.trim();
-        if (p === '3-4') {
+        const parsed = parsePhPeriod(item.period_label);
+        if (p === '1-2') {
+            startH = 7; startM = 30; endH = 9; endM = 0;
+        } else if (p === '3-4') {
             startH = 9; startM = 15; endH = 10; endM = 45;
         } else if (p === '5-6') {
             startH = 11; startM = 0; endH = 12; endM = 30;
         } else if (p === '7-8') {
             startH = 13; startM = 0; endH = 14; endM = 30;
+        } else if (parsed) {
+            const [startPeriod, endPeriod] = parsed;
+            const baseMinutes = 7 * 60 + 30;
+            const periodDuration = 45;
+            const startTotal = Math.min(23 * 60 + 59, baseMinutes + (startPeriod - 1) * periodDuration);
+            const endTotal = Math.min(23 * 60 + 59, baseMinutes + endPeriod * periodDuration);
+            startH = Math.floor(startTotal / 60);
+            startM = startTotal % 60;
+            endH = Math.floor(endTotal / 60);
+            endM = endTotal % 60;
         }
 
         const dtStart = `${year}${pad(month)}${pad(day)}T${pad(startH)}${pad(startM)}00`;
@@ -267,18 +310,18 @@ export function exportPhScheduleIcs(
         lines.push(`DTSTAMP:${stamp}`);
         lines.push(`DTSTART;TZID=Asia/Jakarta:${dtStart}`);
         lines.push(`DTEND;TZID=Asia/Jakarta:${dtEnd}`);
-        lines.push(`SUMMARY:ASH ${item.subject} (${className})`);
-        lines.push(`DESCRIPTION:Asesmen Sumatif Harian (ASH) ${item.subject} untuk ${className}, Jam Ke-${item.period_label}`);
+        lines.push(`SUMMARY:${escapeIcsText(`ASH ${item.subject} (${className})`)}`);
+        lines.push(`DESCRIPTION:${escapeIcsText(`Asesmen Sumatif Harian (ASH) ${item.subject} untuk ${className}, Jam Ke-${item.period_label}`)}`);
         lines.push(`LOCATION:Sekolah`);
         lines.push('BEGIN:VALARM');
         lines.push('TRIGGER:-P1D');
         lines.push('ACTION:DISPLAY');
-        lines.push(`DESCRIPTION:Pengingat: Besok Asesmen Sumatif Harian (ASH) ${item.subject}`);
+        lines.push(`DESCRIPTION:${escapeIcsText(`Pengingat: Besok Asesmen Sumatif Harian (ASH) ${item.subject}`)}`);
         lines.push('END:VALARM');
         lines.push('BEGIN:VALARM');
         lines.push('TRIGGER:-PT1H');
         lines.push('ACTION:DISPLAY');
-        lines.push(`DESCRIPTION:Pengingat: 1 jam lagi ASH ${item.subject}`);
+        lines.push(`DESCRIPTION:${escapeIcsText(`Pengingat: 1 jam lagi ASH ${item.subject}`)}`);
         lines.push('END:VALARM');
         lines.push('END:VEVENT');
     });
@@ -289,7 +332,8 @@ export function exportPhScheduleIcs(
     const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `Jadwal_ASH_${className.replace(/\s+/g, '_')}_${formatExportDate()}.ics`;
+    const safeClassName = className.replace(/\s+/g, '_');
+    link.download = `${sanitizeExportFileName(`Jadwal_ASH_${safeClassName}_${formatExportDate()}`)}.ics`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

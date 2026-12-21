@@ -106,7 +106,7 @@ export async function runModulAiRequest<T>(
   }
   throwIfAborted(options.signal);
   const fingerprint = await modulAiFingerprint(operation, context);
-  const key = `${owner ?? 'anonymous'}:${operation}:${fingerprint}:${options.cachePolicy ?? 'reuse'}`;
+  const key = `${owner ?? 'anonymous'}:${operation}:${fingerprint}`;
   let flight = flights.get(key);
   if (flight?.controller.signal.aborted) {
     flights.delete(key);
@@ -188,10 +188,10 @@ async function execute<T>(
   let cacheHit = false;
   let status: ModulAiUsage['status'] = 'completed';
   let cacheWarned = false;
-  const warn = () => {
+  const warn = (message = 'Cache pribadi belum tersedia. Hasil tetap dapat digunakan.') => {
     if (!cacheWarned && !options.signal?.aborted) {
       cacheWarned = true;
-      options.onWarning?.('Cache pribadi belum tersedia. Hasil tetap dapat digunakan.');
+      options.onWarning?.(message);
     }
   };
   const summary = (): ModulAiUsage => ({
@@ -224,8 +224,10 @@ async function execute<T>(
           options.signal,
         );
         throwIfAborted(options.signal);
-        if (error) warn();
-        if (
+        if (error) {
+          console.warn('[modulAjarAiCache] Cache read error:', error);
+          warn('Cache pribadi gagal dibaca karena kendala koneksi/database. Hasil tetap dapat digunakan.');
+        } else if (
           data &&
           data.prompt_version === MODUL_AI_PROMPT_VERSION &&
           data.contract_version === MODUL_AI_CONTRACT_VERSION &&
@@ -235,9 +237,10 @@ async function execute<T>(
           cacheHit = true;
           return { value: data.content, usage: summary() };
         }
-      } catch {
+      } catch (err) {
         throwIfAborted(options.signal);
-        warn();
+        console.warn('[modulAjarAiCache] Cache read exception:', err);
+        warn('Cache pribadi belum tersedia. Hasil tetap dapat digunakan.');
       }
     }
     throwIfAborted(options.signal);

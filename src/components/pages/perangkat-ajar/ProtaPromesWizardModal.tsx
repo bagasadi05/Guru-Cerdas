@@ -72,15 +72,20 @@ export const ProtaPromesWizardModal: React.FC<ProtaPromesWizardModalProps> = (pr
 
   if (!isOpen || typeof document === 'undefined') return null;
 
+  const handleClose = () => {
+    if (aiStatus === 'loading') return;
+    onClose();
+  };
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 backdrop-blur-sm overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="wizard-modal-title"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
-          onClose();
+          handleClose();
         }
       }}
     >
@@ -92,7 +97,7 @@ export const ProtaPromesWizardModal: React.FC<ProtaPromesWizardModalProps> = (pr
         <WizardHeader
           step={step}
           onSetStep={setStep}
-          onClose={onClose}
+          onClose={handleClose}
         />
 
         {/* Modal Scrollable Body */}

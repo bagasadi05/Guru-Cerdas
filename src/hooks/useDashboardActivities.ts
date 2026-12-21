@@ -22,6 +22,8 @@ export interface DashboardActivityData {
   academicRecords: Pick<AcademicRecord, 'student_id' | 'subject' | 'score' | 'assessment_name' | 'created_at'>[];
   dailyAttendanceSummary: { present: number; total: number };
   todayAttendanceRecords: AttendanceRecord[];
+  /** Optional flag indicating attendance data finished loading without error */
+  isAttendanceLoaded?: boolean;
 }
 
 export interface UseDashboardActivitiesReturn {
@@ -48,17 +50,19 @@ const generateActivities = (data: DashboardActivityData | null): ActivityItem[] 
 
   const activities: ActivityItem[] = [];
 
-  // 1. Attendance activities from today
+  // 1. Attendance activities from today (omit if real timestamp is unavailable)
   if (data.dailyAttendanceSummary?.total && data.dailyAttendanceSummary.total > 0) {
     const latestAttendance = data.todayAttendanceRecords?.[0];
-    activities.push({
-      id: 'activity-attendance-today',
-      type: 'attendance',
-      title: 'Absensi Tercatat',
-      description: `${data.dailyAttendanceSummary.present} dari ${data.students?.length || 0} siswa hadir hari ini`,
-      timestamp: latestAttendance?.created_at ? new Date(latestAttendance.created_at) : new Date(),
-      link: '/absensi',
-    });
+    if (latestAttendance?.created_at) {
+      activities.push({
+        id: 'activity-attendance-today',
+        type: 'attendance',
+        title: 'Absensi Tercatat',
+        description: `${data.dailyAttendanceSummary.present} dari ${data.students?.length || 0} siswa hadir hari ini`,
+        timestamp: new Date(latestAttendance.created_at),
+        link: '/absensi',
+      });
+    }
   }
 
   // 2. Recent grades/academic records
@@ -108,11 +112,11 @@ export const generateReminders = (data: DashboardActivityData | null): Reminder[
 
   const reminders: Reminder[] = [];
 
-  // Check for unrecorded attendance today
-  const { students = [], dailyAttendanceSummary } = data;
+  // Check for unrecorded attendance today (only when attendance has loaded)
+  const { students = [], dailyAttendanceSummary, isAttendanceLoaded } = data;
   const attendanceRecorded = dailyAttendanceSummary?.total || 0;
   
-  if (students.length > 0 && attendanceRecorded < students.length) {
+  if (isAttendanceLoaded !== false && students.length > 0 && attendanceRecorded < students.length) {
     reminders.push({
       id: 'attendance-incomplete',
       type: 'warning',

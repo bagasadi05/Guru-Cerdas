@@ -6,10 +6,21 @@ interface StudentPortalPrintSlipProps {
 }
 
 export const StudentPortalPrintSlip: React.FC<StudentPortalPrintSlipProps> = ({ student }) => {
+    const accessCode = student.access_code?.trim();
+
     return (
         <div className="hidden print:block">
+            <style>{`
+                @media print {
+                    #printable-slip > .portal-slip-card {
+                        width: 12cm;
+                        max-width: 100%;
+                        margin: 0 auto;
+                    }
+                }
+            `}</style>
             <div id="printable-slip">
-                <div className="p-8 text-black" style={{ width: '12cm', fontFamily: 'sans-serif' }}>
+                <div className="portal-slip-card w-full max-w-[12cm] mx-auto p-4 sm:p-8 text-black font-sans">
                     <h3 className="text-lg font-bold">Informasi Akses Portal Siswa</h3>
                     <p className="text-sm mb-4">Harap simpan informasi ini dengan baik.</p>
                     <div className="border-t border-b border-gray-300 py-4 my-4">
@@ -20,9 +31,13 @@ export const StudentPortalPrintSlip: React.FC<StudentPortalPrintSlipProps> = ({ 
                     </div>
                     <p className="text-center text-sm">Gunakan kode berikut untuk masuk:</p>
                     <div className="text-center my-2 p-3 bg-gray-100 rounded-md">
-                        <p className="text-3xl font-mono font-bold tracking-widest">{student.access_code}</p>
+                        {accessCode ? (
+                            <p className="text-3xl font-mono font-bold tracking-widest break-all">{accessCode}</p>
+                        ) : (
+                            <p className="text-sm font-medium text-gray-600">Kode akses belum dibuat</p>
+                        )}
                     </div>
-                    <p className="text-center text-xs mt-4">
+                    <p className="text-center text-xs mt-4 break-all">
                         Masuk melalui: <span className="font-mono">{window.location.origin}</span>
                     </p>
                 </div>

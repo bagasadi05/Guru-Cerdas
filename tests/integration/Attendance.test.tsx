@@ -142,8 +142,8 @@ describe('AttendancePage Integration', () => {
         expect(await screen.findByText('Siti')).toBeInTheDocument();
 
         // Use aria-label to target the first student's Hadir button deterministically.
-        // aria-label="Hadir" is set on every attendance button in AttendanceList.
-        const hadirButtons = await screen.findAllByRole('button', { name: /^Hadir$/i });
+        // aria-label="Hadir untuk <name>" is set on every attendance button in AttendanceList.
+        const hadirButtons = await screen.findAllByRole('button', { name: /^Hadir untuk /i });
         expect(hadirButtons.length).toBeGreaterThan(0);
         fireEvent.click(hadirButtons[0]);
 

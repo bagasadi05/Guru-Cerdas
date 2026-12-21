@@ -20,8 +20,12 @@ interface SaveInput {
 }
 
 const ATTENDANCE_CONFLICT_KEY = 'student_id,date';
+const STUDENT_ID_CHUNK_SIZE = 150;
 
 const SUNDAY_BLOCK_MESSAGE = 'Hari Minggu bukan hari sekolah. Pilih tanggal lain, atau tandai semua siswa Libur.';
+const LOCKED_SEMESTER_MESSAGE = 'Semester ini sedang terkunci dan tidak dapat diubah.';
+const OUT_OF_SEMESTER_MESSAGE = 'Tanggal berada di luar rentang semester yang terdaftar.';
+const OFFLINE_RESET_MESSAGE = 'Reset absensi membutuhkan koneksi internet.';
 
 /** True when a YYYY-MM-DD date falls on a Sunday (calendar date, no timezone shift). */
 export const isSundayDate = (date: string): boolean => {
@@ -49,6 +53,7 @@ interface UseAttendanceActionsProps {
     getSemesterByDate: (date: string) => SemesterRow | null | undefined;
     selectedSemesterId: string | null;
     activeSemester: SemesterRow | null;
+    isSelectedSemesterLocked?: boolean;
     setIsResetModalOpen: (isOpen: boolean) => void;
     setIsSaveConfirmOpen: (isOpen: boolean) => void;
     setIsDirty: (dirty: boolean) => void;
@@ -74,6 +79,7 @@ export const useAttendanceActions = ({
     getSemesterByDate,
     selectedSemesterId,
     activeSemester,
+    isSelectedSemesterLocked = false,
     setIsResetModalOpen,
     setIsSaveConfirmOpen,
     setIsDirty,
@@ -86,6 +92,32 @@ export const useAttendanceActions = ({
     const activeContext = useRef('');
     activeContext.current = `${user?.id}:${selectedClass}:${selectedDate}`;
     useEffect(() => () => { confirmation.current?.resolve(null); confirmation.current = null; }, [user?.id, selectedClass, selectedDate]);
+
+    const invalidateAttendanceRelatedQueries = useCallback((extraKeys: readonly (readonly unknown[])[] = []) => {
+        const keys: readonly (readonly unknown[])[] = [
+            ['attendanceCalendar'],
+            ['attendanceHistory'],
+            queryKeys.attendance.all,
+            [...queryKeys.dashboard.all, 'attendance'],
+            queryKeys.dashboard.attendanceWidget(),
+            ['analyticsData'],
+            ['analytics_missing_weekdays'],
+            ['class-analytics-rpc-attendance'],
+            ['class-analytics-fallback-attendance'],
+            ['portalData'],
+            ...extraKeys,
+        ];
+        keys.forEach((queryKey) => {
+            queryClient.invalidateQueries({ queryKey });
+        });
+    }, [queryClient]);
+
+    const isLocked = useCallback(() => {
+        if (isSelectedSemesterLocked) return true;
+        const dateSem = getSemesterByDate(selectedDate);
+        const semId = dateSem?.id || selectedSemesterId || activeSemester?.id || null;
+        return Boolean(dateSem?.is_locked || (activeSemester?.id === semId && activeSemester?.is_locked));
+    }, [isSelectedSemesterLocked, getSemesterByDate, selectedDate, selectedSemesterId, activeSemester]);
 
     const { mutate: saveAttendance, mutateAsync: saveAsync, isPending: isSaving } = useMutation<{ synced: boolean }, Error, SaveInput, { previousAttendance: Record<string, AttendanceRecord> | undefined }>({
         networkMode: 'always',
@@ -105,7 +137,17 @@ export const useAttendanceActions = ({
             await queryClient.cancelQueries({ queryKey });
             const prev = queryClient.getQueryData<Record<string, AttendanceRecord>>(queryKey);
             queryClient.setQueryData(queryKey, (old: Record<string, AttendanceRecord> = {}) => {
-                const n = { ...old }; records.forEach(r => { if (r.student_id) n[r.student_id] = { status: r.status as AttendanceStatus, note: r.notes || '' }; });
+                const n = { ...old };
+                records.forEach(r => {
+                    if (r.student_id) {
+                        n[r.student_id] = {
+                            ...old[r.student_id],
+                            id: old[r.student_id]?.id,
+                            status: r.status as AttendanceStatus,
+                            note: r.notes || '',
+                        };
+                    }
+                });
                 return n;
             });
             return { previousAttendance: prev };
@@ -125,14 +167,13 @@ export const useAttendanceActions = ({
                 setIsDirty(false);
             }
         },
-        onSettled: () => { 
-            queryClient.invalidateQueries({ queryKey: ['attendanceCalendar'] }); 
-            queryClient.invalidateQueries({ queryKey: [...queryKeys.dashboard.all, 'attendance'] });
-            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.attendanceWidget() });
+        onSettled: () => {
+            invalidateAttendanceRelatedQueries();
         },
     });
 
     const handleSaveNote = () => {
+        if (isLocked()) { toast.error(LOCKED_SEMESTER_MESSAGE); return; }
         if (selectedStudents.size === 0) return;
         if (isSaving) { toast.warning('Tunggu sampai proses simpan selesai.'); return; }
         localDirtyRef.current = true;
@@ -144,13 +185,15 @@ export const useAttendanceActions = ({
     };
 
     const handleStatusChange = useCallback((studentId: string, status: AttendanceStatus) => {
+        if (isLocked()) { toast.error(LOCKED_SEMESTER_MESSAGE); return; }
         if (isSaving) { toast.warning('Tunggu sampai proses simpan selesai.'); return; }
         localDirtyRef.current = true;
         setIsDirty(true);
         setAttendanceRecords(prev => ({ ...prev, [studentId]: { ...prev[studentId], status, note: prev[studentId]?.note || '' } }));
-    }, [isSaving, toast, localDirtyRef, setIsDirty, setAttendanceRecords]);
+    }, [isLocked, isSaving, toast, localDirtyRef, setIsDirty, setAttendanceRecords]);
 
     const markRestAsPresent = () => {
+        if (isLocked()) { toast.error(LOCKED_SEMESTER_MESSAGE); return; }
         if (isSaving) { toast.warning('Tunggu sampai proses simpan selesai.'); return; }
         if (isSundayDate(selectedDate)) { toast.error(SUNDAY_BLOCK_MESSAGE); return; }
         localDirtyRef.current = true; initialSyncRef.current = true;
@@ -161,6 +204,7 @@ export const useAttendanceActions = ({
     };
 
     const handleApplyTemplate = (template: { defaultStatus: AttendanceStatus; applyToAll: boolean }) => {
+        if (isLocked()) { toast.error(LOCKED_SEMESTER_MESSAGE); return; }
         if (!students.length) return;
         if (isSaving) { toast.warning('Tunggu sampai proses simpan selesai.'); return; }
         localDirtyRef.current = true; initialSyncRef.current = true;
@@ -176,20 +220,44 @@ export const useAttendanceActions = ({
 
     const { mutate: resetAttendance, isPending: isResetting } = useMutation<void, Error, void>({
         mutationFn: async () => {
+            if (isLocked()) throw new Error(LOCKED_SEMESTER_MESSAGE);
+            if (!isOnline) throw new Error(OFFLINE_RESET_MESSAGE);
             if (!user || !students.length) throw new Error('Data tidak valid');
             const ids = students.map(s => s.id);
-            const { error } = await supabase.from('attendance').update({ deleted_at: new Date().toISOString() } as never).eq('date', selectedDate).in('student_id', ids);
-            if (error) throw error;
+            const semId = getSemesterByDate(selectedDate)?.id || selectedSemesterId || activeSemester?.id || null;
+            const deletedAt = new Date().toISOString();
+            for (let i = 0; i < ids.length; i += STUDENT_ID_CHUNK_SIZE) {
+                const chunk = ids.slice(i, i + STUDENT_ID_CHUNK_SIZE);
+                let query: any = supabase
+                    .from('attendance')
+                    .update({ deleted_at: deletedAt } as never)
+                    .eq('date', selectedDate)
+                    .in('student_id', chunk);
+                if (typeof query?.is === 'function') {
+                    query = query.is('deleted_at', null);
+                }
+                if (semId && typeof query?.eq === 'function') {
+                    query = query.eq('semester_id', semId);
+                }
+                const { error } = await query;
+                if (error) throw error;
+            }
         },
         onSuccess: () => {
             localDirtyRef.current = false; setIsDirty(false); setAttendanceRecords({}); setIsResetModalOpen(false);
             toast.success('Absensi berhasil direset!');
-            ['attendanceData', 'attendanceCalendar', 'dashboardData', 'deleted-items', 'deleted-items-all'].forEach(k => queryClient.invalidateQueries({ queryKey: [k] }));
+            invalidateAttendanceRelatedQueries([
+                ['attendanceData'],
+                ['deleted-items'],
+                ['deleted-items-all'],
+            ]);
         },
         onError: (err) => toast.error(`Gagal mereset: ${err.message}`),
     });
 
     const handleResetAttendance = () => {
+        if (isLocked()) { toast.error(LOCKED_SEMESTER_MESSAGE); return; }
+        if (!isOnline) { toast.error(OFFLINE_RESET_MESSAGE); return; }
         if (isSaving) { toast.warning('Tunggu sampai proses simpan selesai.'); return; }
         if (!Object.values(attendanceRecords).some(r => r.status)) { toast.warning('Tidak ada data absensi.'); return; }
         setIsResetModalOpen(true);
@@ -199,11 +267,26 @@ export const useAttendanceActions = ({
 
     const performSave = async (recordsOverride?: Record<string, AttendanceRecord>): Promise<AttendanceSaveResult> => {
         if (!user || !students.length || isSaving || saveLock.current) return 'failed';
+        if (isLocked()) {
+            toast.error(LOCKED_SEMESTER_MESSAGE);
+            return 'failed';
+        }
+
+        const targetSemester = getSemesterByDate(selectedDate);
+        if (!targetSemester) {
+            toast.error(OUT_OF_SEMESTER_MESSAGE);
+            return 'failed';
+        }
+        if (targetSemester.is_locked) {
+            toast.error(LOCKED_SEMESTER_MESSAGE);
+            return 'failed';
+        }
+
         const records = { ...(recordsOverride || attendanceRecords) };
         if (!recordsOverride) {
             unmarkedStudents.forEach(s => { records[s.id] = { status: AttendanceStatus.Hadir, note: '' }; });
         }
-        
+
         // Sunday attendance inflates presence stats; only an all-"Libur" day is allowed.
         if (isSundayDate(selectedDate) && Object.values(records).some(r => r.status && r.status !== AttendanceStatus.Libur)) {
             toast.error(SUNDAY_BLOCK_MESSAGE);
@@ -211,20 +294,21 @@ export const useAttendanceActions = ({
         }
 
         const withIds = Object.fromEntries(Object.entries(records).map(([id, r]) => [id, { ...r, id: r.id || crypto.randomUUID() }])) as Record<string, AttendanceRecord>;
-        localDirtyRef.current = true;
-        setIsDirty(true);
-        setAttendanceRecords(withIds);
-        
         const validIds = new Set(students.map(s => s.id));
-        const semId = getSemesterByDate(selectedDate)?.id || selectedSemesterId || activeSemester?.id || null;
-        
+        const semId = targetSemester.id;
+
         // No id in the payload: existing rows keep theirs, new rows get the DB default.
         const toUpsert = Object.entries(withIds).filter(([sid]) => validIds.has(sid)).map(([sid, r]) => ({
             student_id: sid, date: selectedDate, status: r.status, teacher_status: r.status,
             teacher_id: user.id, notes: r.note, user_id: user.id, semester_id: semId, deleted_at: null,
         }));
-        
+
         if (toUpsert.length === 0) { toast.warning('Tidak ada siswa valid.'); return 'failed'; }
+
+        localDirtyRef.current = true;
+        setIsDirty(true);
+        setAttendanceRecords(withIds);
+
         saveLock.current = true;
         try {
             const result = await saveAsync({ records: toUpsert, queryKey: ['attendanceData', user.id, selectedClass, selectedDate] });
@@ -239,6 +323,9 @@ export const useAttendanceActions = ({
     const handleSave = (): Promise<AttendanceSaveResult | null> => {
         if (confirmation.current) return confirmation.current.promise;
         if (!user || !students.length || isSaving || saveLock.current) return Promise.resolve('failed');
+        if (isLocked()) { toast.error(LOCKED_SEMESTER_MESSAGE); return Promise.resolve('failed'); }
+        const targetSemester = getSemesterByDate(selectedDate);
+        if (!targetSemester) { toast.error(OUT_OF_SEMESTER_MESSAGE); return Promise.resolve('failed'); }
         if (isSundayDate(selectedDate) && unmarkedStudents.length > 0) { toast.error(SUNDAY_BLOCK_MESSAGE); return Promise.resolve('failed'); }
         if (unmarkedStudents.length > 0) {
             let resolve!: (result: AttendanceSaveResult | null) => void;

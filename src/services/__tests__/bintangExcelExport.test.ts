@@ -42,9 +42,10 @@ describe('bintangExcelExport', () => {
         // Anchor click triggers jsdom's unimplemented navigation otherwise.
         // Capture the original first so non-'a' tags don't recurse into the spy.
         const originalCreateElement = document.createElement.bind(document);
-        const fakeAnchor = { href: '', download: '', click: vi.fn() };
+        const fakeAnchor = originalCreateElement('a');
+        fakeAnchor.click = vi.fn();
         vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
-            if (tag.toLowerCase() === 'a') return fakeAnchor as unknown as HTMLElement;
+            if (tag.toLowerCase() === 'a') return fakeAnchor;
             return originalCreateElement(tag);
         });
     });

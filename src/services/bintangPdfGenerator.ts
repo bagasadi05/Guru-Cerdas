@@ -9,8 +9,62 @@ import { generateContextualHomeroomNote } from '../components/pages/bintang/bint
 import { violationList } from './violations.data';
 import { normalizeTextForPdf } from '../utils/textSanitizer';
 import { dedupeViolations, dedupeQuizPoints } from '../utils/academicRecordUtils';
+import { fetchAllPages, SUPABASE_PAGE_SIZE } from '../utils/fetchAllPages';
 
+const PDF_CHUNK_SIZE = 100;
 
+function chunkArray<T>(items: T[], size: number = PDF_CHUNK_SIZE): T[][] {
+    const out: T[][] = [];
+    for (let i = 0; i < items.length; i += size) {
+        out.push(items.slice(i, i + size));
+    }
+    return out;
+}
+
+function parseLocalDate(dateStr?: string | null): Date | null {
+    if (!dateStr) return null;
+    const clean = String(dateStr).trim().split('T')[0];
+    const parts = clean.split('-').map(n => parseInt(n, 10));
+    if (parts.length === 3 && parts.every(Number.isFinite)) {
+        return new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+    const fallback = new Date(dateStr);
+    return isNaN(fallback.getTime()) ? null : fallback;
+}
+
+function sanitizePdfFilenamePart(raw?: string | null, fallback = 'File'): string {
+    const cleaned = String(raw || '')
+        .trim()
+        .replace(/\s+/g, '_')
+        .replace(/[^a-zA-Z0-9_-]/g, '');
+    return cleaned || fallback;
+}
+
+function fitTextWithEllipsis(targetDoc: jsPDF, text: string, maxWidth: number): string {
+    if (!text) return '';
+    if (targetDoc.getTextWidth(text) <= maxWidth) return text;
+    const ellipsis = '...';
+    let trimmed = text;
+    while (trimmed.length > 0 && targetDoc.getTextWidth(trimmed + ellipsis) > maxWidth) {
+        trimmed = trimmed.slice(0, -1);
+    }
+    return trimmed ? trimmed + ellipsis : ellipsis;
+}
+
+async function fetchChunkedPdfRows<T>(
+    ids: string[],
+    buildQuery: (chunk: string[]) => any
+): Promise<T[]> {
+    const results: T[] = [];
+    for (const chunk of chunkArray(ids, PDF_CHUNK_SIZE)) {
+        const paged = await fetchAllPages<T>(
+            (from, to) => buildQuery(chunk).order('id', { ascending: true }).range(from, to),
+            SUPABASE_PAGE_SIZE
+        );
+        results.push(...paged);
+    }
+    return results;
+}
 
 type AppUser = {
     id: string;
@@ -58,7 +112,7 @@ export const generateBintangReportPdf = async (
     monthName: string,
     printDate: string,
     user: AppUser | null,
-    options?: { schoolName?: string; academicYear?: string; semesterName?: string },
+    options?: { schoolName?: string; academicYear?: string; semesterName?: string; city?: string },
     onProgress?: (current: number, total: number) => void
 ) => {
     await ensureBintangLogosLoaded();
@@ -89,6 +143,7 @@ export const generateBintangReportPdf = async (
         resolvedSchoolName: string;
         resolvedAcademicYear: string;
         resolvedSemester: string;
+        resolvedCity: string;
         monthName: string;
         printDate: string;
         user: AppUser | null;
@@ -101,7 +156,7 @@ export const generateBintangReportPdf = async (
         ctx: SingleReportRenderContext
     ): { finalY: number; pageCount: number; p1ContentFinalY: number } => {
         const { isTwoPageReport, expansionFactor, p1Expansion, skipLogos = false } = layoutConfig;
-        const { autoTable, pageWidth, margin, resolvedSchoolName, resolvedAcademicYear, resolvedSemester, monthName, printDate, user } = ctx;
+        const { autoTable, pageWidth, margin, resolvedSchoolName, resolvedAcademicYear, resolvedSemester, resolvedCity, monthName, printDate, user } = ctx;
 
         const reportStartPage = targetDoc.getNumberOfPages();
         addPdfHeader(targetDoc, { schoolName: resolvedSchoolName, skipLogos });
@@ -146,7 +201,11 @@ export const generateBintangReportPdf = async (
         const cleanNote = (n: string | undefined) => n && !formalTemplates.includes(n.trim()) ? n : '-';
 
         const notesWidth = pageWidth - (margin * 2) - 8;
-        targetDoc.setFontSize(8.5);
+        const notesFontSize = isTwoPageReport ? 9.0 : (8.5 + (expansionFactor * 0.5));
+        const notesLineHeightFactor = isTwoPageReport ? 1.45 : (1.15 + (expansionFactor * 0.15));
+        const notesTopPadding = isTwoPageReport ? 5.0 : (3.8 + (expansionFactor * 0.8));
+        targetDoc.setFont('helvetica', 'normal');
+        targetDoc.setFontSize(notesFontSize);
 
         const catatanWaliStr = report.evaluation?.catatan_wali ? String(report.evaluation.catatan_wali) : '';
         let generalNotes = (catatanWaliStr.trim() !== '')
@@ -166,12 +225,12 @@ export const generateBintangReportPdf = async (
                 adabGrade: adabScore as BintangGrade,
                 kedisGrade: kedisiplinanScore as BintangGrade,
                 kerapianGrade: kerapianScore as BintangGrade,
-                activePoints: report.quizPoints?.reduce((s, q) => s + (q.points || 0), 0) || 0,
+                activePoints: report.quizPoints?.reduce((s, q) => s + (Number(q.points) || 0), 0) || 0,
                 violations: report.violations?.map(v => {
                     const item = violationList.find(i => i.description === v.description);
                     return {
                         description: v.description,
-                        points: v.points,
+                        points: Number(v.points) || 0,
                         bintangAspect: item?.bintangAspect,
                         category: v.severity,
                     };
@@ -190,13 +249,14 @@ export const generateBintangReportPdf = async (
         const groupedQP = new Map<string, { activity: string; count: number; totalPoints: number }>();
         if (hasQuiz && report.quizPoints) {
             report.quizPoints.forEach((item: { quiz_name?: string | null; category?: string | null; points: number }) => {
-                const activity = item.quiz_name || item.category || 'Aktivitas';
+                const activity = normalizeTextForPdf(item.quiz_name || item.category || 'Aktivitas');
+                const safePts = Number(item.points) || 0;
                 const current = groupedQP.get(activity);
                 if (current) {
                     current.count += 1;
-                    current.totalPoints += item.points;
+                    current.totalPoints += safePts;
                 } else {
-                    groupedQP.set(activity, { activity, count: 1, totalPoints: item.points });
+                    groupedQP.set(activity, { activity, count: 1, totalPoints: safePts });
                 }
             });
         }
@@ -220,13 +280,15 @@ export const generateBintangReportPdf = async (
             : { top: 1.5 + (expansionFactor * 0.5), bottom: 1.5 + (expansionFactor * 0.5), left: 2.0, right: 2.0 };
         const tableBFontSize = isTwoPageReport ? 8.5 : (8.0 + (expansionFactor * 0.4));
 
-        const notesLineH = isTwoPageReport ? 4.8 : (3.4 + (expansionFactor * 0.5));
-        const notesBasePadding = isTwoPageReport ? 8.0 : (3.5 + (expansionFactor * 2.0));
+        // Exact jsPDF pt->mm line height matching the rendered font size & lineHeightFactor
+        const notesLineH = notesFontSize * 0.352778 * notesLineHeightFactor;
+        const notesBottomPadding = isTwoPageReport ? 4.0 : (3.0 + (expansionFactor * 1.2));
+        const measuredNotesHeight = notesTopPadding + (notesLinesCount * notesLineH) + notesBottomPadding;
         const notesBoxHeight = isTwoPageReport
             ? (hasQuiz
-                ? Math.max(36.0, notesBasePadding + (notesLinesCount * notesLineH))
-                : Math.max(46.0, notesBasePadding + (notesLinesCount * notesLineH)))
-            : Math.max(12.0, notesBasePadding + (notesLinesCount * notesLineH) + (expansionFactor * 3.5));
+                ? Math.max(36.0, measuredNotesHeight)
+                : Math.max(46.0, measuredNotesHeight))
+            : Math.max(12.0, measuredNotesHeight);
 
         const signatureBoxHeight = isTwoPageReport ? 55.0 : (35.0 + (expansionFactor * 5.0));
         const p2SectionGap = isTwoPageReport ? (hasQuiz ? 10.0 : 16.0) : sectionGap;
@@ -283,7 +345,7 @@ export const generateBintangReportPdf = async (
         targetDoc.setTextColor(PRIMARY_DARK[0], PRIMARY_DARK[1], PRIMARY_DARK[2]);
         const rawStudentName = normalizeTextForPdf(report.student.name || '').toUpperCase();
         const maxNameWidth = col2X - (col1X + valueOffset) - 3;
-        const fittedName = targetDoc.splitTextToSize(rawStudentName, maxNameWidth)[0] || rawStudentName;
+        const fittedName = fitTextWithEllipsis(targetDoc, rawStudentName, maxNameWidth);
         targetDoc.text(fittedName, col1X + valueOffset, lineY);
 
         targetDoc.setFont('helvetica', 'bold');
@@ -325,7 +387,8 @@ export const generateBintangReportPdf = async (
             targetDoc.text(":", col1X + colonOffset, lineY);
             targetDoc.setFont('helvetica', 'normal');
             targetDoc.setTextColor(PRIMARY_DARK[0], PRIMARY_DARK[1], PRIMARY_DARK[2]);
-            targetDoc.text(idValue.toUpperCase(), col1X + valueOffset, lineY);
+            const fittedIdValue = fitTextWithEllipsis(targetDoc, normalizeTextForPdf(idValue).toUpperCase(), maxNameWidth);
+            targetDoc.text(fittedIdValue, col1X + valueOffset, lineY);
 
             targetDoc.setFont('helvetica', 'bold');
             targetDoc.setTextColor(MUTED[0], MUTED[1], MUTED[2]);
@@ -433,30 +496,31 @@ export const generateBintangReportPdf = async (
 
             currentY += noVioBoxHeight + sectionGap;
         } else {
-            const totalPoin = report.violations.reduce((sum, v) => sum + (v.points || 0), 0);
+            const totalPoin = report.violations.reduce((sum, v) => sum + (Number(v.points) || 0), 0);
             const viosData = report.violations.map((v: any, idx: number) => {
-                const parsed = v.date ? new Date(v.date) : null;
-                const vDate = parsed && !isNaN(parsed.getTime())
+                const parsed = parseLocalDate(v.date);
+                const vDate = parsed
                     ? parsed.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
                     : '-';
-                    
-                let rincian = v.description || '-';
+
+                let rincian = normalizeTextForPdf(v.description || '-');
                 const notes: string[] = [];
                 if (v.context_notes && v.context_notes.trim()) {
-                    notes.push(`• Kronologi: ${v.context_notes.trim()}`);
+                    notes.push(`• Kronologi: ${normalizeTextForPdf(v.context_notes.trim())}`);
                 }
                 if (v.follow_up_notes && v.follow_up_notes.trim()) {
-                    notes.push(`• Tindak Lanjut: ${v.follow_up_notes.trim()}`);
+                    notes.push(`• Tindak Lanjut: ${normalizeTextForPdf(v.follow_up_notes.trim())}`);
                 }
                 if (notes.length > 0) {
                     rincian += '\n' + notes.join('\n');
                 }
-                
+
+                const safePoints = Number(v.points) || 0;
                 return [
                     (idx + 1).toString(),
                     vDate,
                     rincian,
-                    (v.points !== undefined && v.points !== null) ? v.points.toString().trim() : '0'
+                    safePoints.toString()
                 ];
             });
 
@@ -597,12 +661,12 @@ export const generateBintangReportPdf = async (
         targetDoc.rect(margin, currentY, pageWidth - (margin * 2), notesBoxHeight, 'FD');
 
         targetDoc.setFont('helvetica', 'normal');
-        targetDoc.setFontSize(isTwoPageReport ? 9.0 : (8.5 + (expansionFactor * 0.5)));
+        targetDoc.setFontSize(notesFontSize);
         targetDoc.setTextColor(PRIMARY_DARK[0], PRIMARY_DARK[1], PRIMARY_DARK[2]);
-        targetDoc.text(generalNotes, margin + 4, currentY + (isTwoPageReport ? 5.0 : (3.8 + (expansionFactor * 0.8))), {
+        targetDoc.text(generalNotes, margin + 4, currentY + notesTopPadding, {
             align: 'justify',
             maxWidth: notesWidth,
-            lineHeightFactor: isTwoPageReport ? 1.45 : (1.15 + (expansionFactor * 0.15))
+            lineHeightFactor: notesLineHeightFactor
         });
 
         currentY += notesBoxHeight + (targetDoc.getCurrentPageInfo().pageNumber > reportStartPage ? p2SectionGap : sectionGap);
@@ -648,7 +712,7 @@ export const generateBintangReportPdf = async (
         targetDoc.setFontSize(isTwoPageReport ? 8.0 : (7.5 + (expansionFactor * 0.5)));
         targetDoc.setTextColor(MUTED[0], MUTED[1], MUTED[2]);
         targetDoc.text("Mengetahui,", leftCenterX, subtitleY, { align: 'center' });
-        targetDoc.text(`Madiun, ${printDate}`, rightCenterX, subtitleY, { align: 'center' });
+        targetDoc.text(`${resolvedCity}, ${printDate}`, rightCenterX, subtitleY, { align: 'center' });
 
         // Signer names & lines
         const signerLineY = currentY + signatureBoxHeight - (isTwoPageReport ? 7.5 : (4.5 + (expansionFactor * 1.0)));
@@ -664,10 +728,11 @@ export const generateBintangReportPdf = async (
 
         const resolvedTeacherName = report.teacherName || (user?.name && user.name.trim() !== '' && user.name.trim().toLowerCase() !== 'wali kelas' ? user.name.trim() : '');
         const hasValidTeacherName = Boolean(resolvedTeacherName);
-        const teacherName = hasValidTeacherName ? normalizeTextForPdf(formatDegreeProperly(resolvedTeacherName)) : "...................................";
+        const rawTeacherName = hasValidTeacherName ? normalizeTextForPdf(formatDegreeProperly(resolvedTeacherName)) : "...................................";
         targetDoc.setFont('helvetica', 'bold');
         targetDoc.setFontSize(isTwoPageReport ? 8.5 : (8.0 + (expansionFactor * 0.5)));
         targetDoc.setTextColor(PRIMARY_DARK[0], PRIMARY_DARK[1], PRIMARY_DARK[2]);
+        const teacherName = fitTextWithEllipsis(targetDoc, rawTeacherName, halfBoxWidth - 8);
         targetDoc.text(teacherName, rightCenterX, signerLineY, { align: 'center' });
 
         const textWidth = targetDoc.getTextWidth(teacherName);
@@ -688,6 +753,7 @@ export const generateBintangReportPdf = async (
     const resolvedSchoolName = options?.schoolName || 'MI AL IRSYAD AL ISLAMIYYAH KOTA MADIUN';
     const resolvedAcademicYear = options?.academicYear || '2026/2027';
     const resolvedSemester = options?.semesterName || 'Ganjil';
+    const resolvedCity = options?.city?.trim() || 'Madiun';
 
     const renderCtx: SingleReportRenderContext = {
         autoTable: autoTable as (d: jsPDF, opts: Record<string, unknown>) => void,
@@ -697,6 +763,7 @@ export const generateBintangReportPdf = async (
         resolvedSchoolName,
         resolvedAcademicYear,
         resolvedSemester,
+        resolvedCity,
         monthName,
         printDate,
         user
@@ -808,24 +875,32 @@ export const downloadBintangReportAction = async ({
     const classMap = new Map<string, { id: string; name: string; user_id?: string | null; wali_kelas_id?: string | null }>();
     
     if (targetStudentIds && targetStudentIds.length > 0) {
-        const { data: sData, error: sError } = await supabase
-            .from('students')
-            .select('id, name, access_code, class_id, nis, nisn')
-            .in('id', targetStudentIds)
-            .is('deleted_at', null)
-            .order('name', { ascending: true });
-        if (sError) throw sError;
+        const sData = await fetchChunkedPdfRows<{ id: string; name?: string | null; access_code?: string | null; class_id?: string | null; nis?: string | null; nisn?: string | null }>(
+            targetStudentIds,
+            (ids) => supabase
+                .from('students')
+                .select('id, name, access_code, class_id, nis, nisn')
+                .in('id', ids)
+                .is('deleted_at', null)
+        );
+        sData.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'id'));
 
-        const distinctClassIds = [...new Set((sData || []).map(s => s.class_id).filter(Boolean) as string[])];
+        const distinctClassIds = [...new Set(sData.map(s => s.class_id).filter(Boolean) as string[])];
         if (distinctClassIds.length > 0) {
-            const { data: cData } = await supabase
-                .from('classes')
-                .select('id, name, user_id, wali_kelas_id')
-                .in('id', distinctClassIds);
-            (cData || []).forEach(c => classMap.set(c.id, c));
+            for (const chunk of chunkArray(distinctClassIds)) {
+                const { data: cData, error: cError } = await supabase
+                    .from('classes')
+                    .select('id, name, user_id, wali_kelas_id')
+                    .in('id', chunk);
+                if (cError) {
+                    console.warn('Failed to fetch classes for PDF bulk export', cError);
+                } else {
+                    (cData || []).forEach(c => classMap.set(c.id, c));
+                }
+            }
         }
 
-        studentsToFetch = (sData || []).map(s => ({
+        studentsToFetch = sData.map(s => ({
             ...s,
             classes: { name: (s.class_id && classMap.get(s.class_id)?.name) || '-' }
         }));
@@ -834,29 +909,34 @@ export const downloadBintangReportAction = async ({
             .from('students')
             .select('id, name, access_code, class_id, nis, nisn')
             .eq('id', studentId)
+            .is('deleted_at', null)
             .single();
         if (sError) throw sError;
-        
+
         let className = '-';
         if (sData.class_id) {
-            const { data: cData } = await supabase
+            const { data: cData, error: cError } = await supabase
                 .from('classes')
                 .select('id, name, user_id, wali_kelas_id')
                 .eq('id', sData.class_id)
                 .maybeSingle();
-            if (cData) {
+            if (cError) {
+                console.warn('Failed to fetch class for single student PDF export', cError);
+            } else if (cData) {
                 className = cData.name;
                 classMap.set(cData.id, cData);
             }
         }
         studentsToFetch = [{ ...sData, classes: { name: className } }];
     } else if (classId) {
-        const { data: cData } = await supabase
+        const { data: cData, error: cError } = await supabase
             .from('classes')
             .select('id, name, user_id, wali_kelas_id')
             .eq('id', classId)
             .maybeSingle();
-        if (cData) {
+        if (cError) {
+            console.warn('Failed to fetch class metadata for class PDF export', cError);
+        } else if (cData) {
             classMap.set(cData.id, cData);
         }
         const className = cData?.name || '-';
@@ -880,17 +960,23 @@ export const downloadBintangReportAction = async ({
     const homeroomByClassId = new Map<string, string>();
     if (allClassIds.length > 0) {
         try {
-            const { data: tcaRows } = await supabase
-                .from('teacher_class_assignments')
-                .select('class_id, teacher_user_id')
-                .in('class_id', allClassIds)
-                .eq('assignment_role', 'homeroom')
-                .is('deleted_at', null);
-            (tcaRows || []).forEach((row: { class_id?: string | null; teacher_user_id?: string | null }) => {
-                if (row.class_id && row.teacher_user_id && !homeroomByClassId.has(row.class_id)) {
-                    homeroomByClassId.set(row.class_id, row.teacher_user_id);
+            for (const chunk of chunkArray(allClassIds)) {
+                const { data: tcaRows, error: tcaError } = await supabase
+                    .from('teacher_class_assignments')
+                    .select('class_id, teacher_user_id')
+                    .in('class_id', chunk)
+                    .eq('assignment_role', 'homeroom')
+                    .is('deleted_at', null);
+                if (tcaError) {
+                    console.warn('Failed to fetch teacher_class_assignments for homeroom', tcaError);
+                } else {
+                    (tcaRows || []).forEach((row: { class_id?: string | null; teacher_user_id?: string | null }) => {
+                        if (row.class_id && row.teacher_user_id && !homeroomByClassId.has(row.class_id)) {
+                            homeroomByClassId.set(row.class_id, row.teacher_user_id);
+                        }
+                    });
                 }
-            });
+            }
         } catch (e) {
             console.warn('Failed to fetch teacher_class_assignments for homeroom', e);
         }
@@ -908,15 +994,21 @@ export const downloadBintangReportAction = async ({
     const teacherNameByUser = new Map<string, string>();
     if (teacherUserIds.length > 0) {
         try {
-            const { data: roleRows } = await supabase
-                .from('user_roles')
-                .select('user_id, full_name')
-                .in('user_id', teacherUserIds);
-            (roleRows || []).forEach(r => {
-                if (r.user_id && r.full_name?.trim()) {
-                    teacherNameByUser.set(r.user_id, r.full_name.trim());
+            for (const chunk of chunkArray(teacherUserIds)) {
+                const { data: roleRows, error: roleError } = await supabase
+                    .from('user_roles')
+                    .select('user_id, full_name')
+                    .in('user_id', chunk);
+                if (roleError) {
+                    console.warn('Failed to fetch homeroom teacher names from user_roles', roleError);
+                } else {
+                    (roleRows || []).forEach(r => {
+                        if (r.user_id && r.full_name?.trim()) {
+                            teacherNameByUser.set(r.user_id, r.full_name.trim());
+                        }
+                    });
                 }
-            });
+            }
         } catch (e) {
             console.warn('Failed to fetch homeroom teacher names from user_roles', e);
         }
@@ -945,7 +1037,7 @@ export const downloadBintangReportAction = async ({
 
     const reports = [];
 
-    // Batch fetch untuk seluruh siswa (hindari N+1): 4 query, bukan 4×siswa
+    // Batch fetch untuk seluruh siswa (chunked & paginated untuk menghindari batas URL/1000 row)
     const studentIds = studentsToFetch.map(s => s.id);
     const [year, monthNum] = month.split('-');
     const nextMonthNum = parseInt(monthNum) === 12 ? 1 : parseInt(monthNum) + 1;
@@ -953,28 +1045,50 @@ export const downloadBintangReportAction = async ({
     const monthStart = `${month}-01`;
     const monthEnd = `${nextYear}-${nextMonthNum.toString().padStart(2, '0')}-01`;
 
-    const [evalsBatch, viosBatch, qpBatch, attitudeMap] = await Promise.all([
+    const [allEvals, rawVios, rawQuiz, attitudeMap] = await Promise.all([
         studentIds.length > 0
-            ? supabase.from('bintang_monthly_evaluations').select('*').in('student_id', studentIds).eq('month', month)
-            : Promise.resolve({ data: [], error: null }),
+            ? fetchChunkedPdfRows<any>(
+                studentIds,
+                (ids) => supabase
+                    .from('bintang_monthly_evaluations')
+                    .select('*')
+                    .in('student_id', ids)
+                    .eq('month', month)
+            )
+            : Promise.resolve([] as any[]),
         studentIds.length > 0
-            ? supabase.from('violations').select('id, student_id, description, points, date, created_at, severity, context_notes, follow_up_notes, follow_up_status').in('student_id', studentIds).gte('date', monthStart).lt('date', monthEnd).is('deleted_at', null).order('date', { ascending: true })
-            : Promise.resolve({ data: [], error: null }),
+            ? fetchChunkedPdfRows<any>(
+                studentIds,
+                (ids) => supabase
+                    .from('violations')
+                    .select('id, student_id, description, points, date, created_at, severity, context_notes, follow_up_notes, follow_up_status')
+                    .in('student_id', ids)
+                    .gte('date', monthStart)
+                    .lt('date', monthEnd)
+                    .is('deleted_at', null)
+                    .order('date', { ascending: true })
+            )
+            : Promise.resolve([] as any[]),
         studentIds.length > 0
-            ? supabase.from('quiz_points').select('id, student_id, quiz_name, subject, points, category, quiz_date, created_at, semester_id').in('student_id', studentIds).is('deleted_at', null).gte('quiz_date', monthStart).lt('quiz_date', monthEnd).order('quiz_date', { ascending: true }).limit(2000)
-            : Promise.resolve({ data: [], error: null }),
+            ? fetchChunkedPdfRows<any>(
+                studentIds,
+                (ids) => supabase
+                    .from('quiz_points')
+                    .select('id, student_id, quiz_name, subject, points, category, quiz_date, created_at, semester_id')
+                    .in('student_id', ids)
+                    .is('deleted_at', null)
+                    .gte('quiz_date', monthStart)
+                    .lt('quiz_date', monthEnd)
+                    .order('quiz_date', { ascending: true })
+            )
+            : Promise.resolve([] as any[]),
         studentIds.length > 0
             ? bintangService.getAttitudeMapForStudentsInMonth(studentIds, month)
             : Promise.resolve({} as Record<string, { spiritual?: string; social?: string }>),
     ]);
 
-    if (evalsBatch.error) throw evalsBatch.error;
-    if (viosBatch.error) throw viosBatch.error;
-    if (qpBatch.error) throw qpBatch.error;
-
-    const allEvals = (evalsBatch.data || []) as any[];
-    const allVios = dedupeViolations((viosBatch.data || []) as any[]);
-    const allQuiz = dedupeQuizPoints((qpBatch.data || []) as any[]);
+    const allVios = dedupeViolations(rawVios);
+    const allQuiz = dedupeQuizPoints(rawQuiz);
 
     const viosByStudent = new Map<string, any[]>();
     for (const v of allVios) {
@@ -984,7 +1098,7 @@ export const downloadBintangReportAction = async ({
     }
     const quizByStudent = new Map<string, number>();
     for (const q of allQuiz) {
-        quizByStudent.set(q.student_id, (quizByStudent.get(q.student_id) || 0) + (q.points || 0));
+        quizByStudent.set(q.student_id, (quizByStudent.get(q.student_id) || 0) + (Number(q.points) || 0));
     }
 
     for (const student of studentsToFetch) {
@@ -1010,7 +1124,7 @@ export const downloadBintangReportAction = async ({
 
     const { default: jsPDF } = await import('jspdf');
     const doc = new jsPDF();
-    
+
     const [yearStr, monthStr] = month.split('-');
     const parsedYear = parseInt(yearStr, 10) || new Date().getFullYear();
     const parsedMonthNum = parseInt(monthStr, 10) || (new Date().getMonth() + 1);
@@ -1019,8 +1133,8 @@ export const downloadBintangReportAction = async ({
     let printDate = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
     if (customPrintDate && customPrintDate.trim()) {
         const rawDate = customPrintDate.trim();
-        const parsed = new Date(rawDate.includes('T') ? rawDate : `${rawDate}T00:00:00`);
-        if (!isNaN(parsed.getTime())) {
+        const parsed = parseLocalDate(rawDate);
+        if (parsed) {
             printDate = parsed.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
         } else {
             printDate = rawDate;
@@ -1038,18 +1152,21 @@ export const downloadBintangReportAction = async ({
         academicYear,
         semesterName
     }, onProgress);
-    
+
     const exportDate = formatExportDate();
-    let fileName = `Bintang_${monthName.replace(/\s+/g, '_')}_${exportDate}.pdf`;
+    const safeMonth = sanitizePdfFilenamePart(monthName);
+    let fileName = `Bintang_${safeMonth}_${exportDate}.pdf`;
     if (targetStudentIds && targetStudentIds.length > 0) {
         const className = reports[0]?.student?.classes?.name;
-        fileName = `Bintang_Bulk_${className ? `${className.replace(/\s+/g, '_')}_` : ''}${targetStudentIds.length}Siswa_${monthName.replace(/\s+/g, '_')}_${exportDate}.pdf`;
+        const safeClassPart = className ? `${sanitizePdfFilenamePart(className)}_` : '';
+        fileName = `Bintang_Bulk_${safeClassPart}${targetStudentIds.length}Siswa_${safeMonth}_${exportDate}.pdf`;
     } else if (classId) {
-        const safeClass = (reports[0]?.student?.classes?.name || classId).replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_-]/g, '');
-        fileName = `Bintang_Kelas_${safeClass}_${monthName.replace(/\s+/g, '_')}_${exportDate}.pdf`;
+        const safeClass = sanitizePdfFilenamePart(reports[0]?.student?.classes?.name || classId);
+        fileName = `Bintang_Kelas_${safeClass}_${safeMonth}_${exportDate}.pdf`;
     } else if (reports[0]?.student?.name) {
-        fileName = `Bintang_${reports[0].student.name.replace(/\s+/g, '_')}_${monthName.replace(/\s+/g, '_')}_${exportDate}.pdf`;
+        const safeStudentName = sanitizePdfFilenamePart(reports[0].student.name);
+        fileName = `Bintang_${safeStudentName}_${safeMonth}_${exportDate}.pdf`;
     }
-        
+
     doc.save(fileName);
 };

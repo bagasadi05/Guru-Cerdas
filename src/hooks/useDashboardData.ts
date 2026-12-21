@@ -15,6 +15,7 @@
 import { useMemo, useCallback, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from './useAuth';
+import { useOptionalSemester } from '../contexts/SemesterContext';
 import { queryKeys } from '../lib/queryKeys';
 import type { DashboardQueryData } from '../types';
 import {
@@ -31,7 +32,7 @@ import {
 } from './dashboard/dashboardHelpers';
 import { fetchDashboardCore } from './dashboard/fetchDashboardCore';
 import { fetchDashboardAgenda } from './dashboard/fetchDashboardAgenda';
-import { fetchDashboardAttendance } from './dashboard/fetchDashboardAttendance';
+import { fetchDashboardAttendance, type DashboardAttendanceRow } from './dashboard/fetchDashboardAttendance';
 import { fetchDashboardAcademic } from './dashboard/fetchDashboardAcademic';
 import { fetchDashboardCommunications } from './dashboard/fetchDashboardCommunications';
 
@@ -44,6 +45,12 @@ export {
     INDONESIAN_DAY_NAMES,
 };
 
+export interface DashboardPartialErrors {
+    attendance: Error | null;
+    academic: Error | null;
+    communications: Error | null;
+}
+
 // TYPES
 export interface UseDashboardDataReturn {
     /** Dashboard data when loaded successfully or hydrated from offline cache */
@@ -52,8 +59,18 @@ export interface UseDashboardDataReturn {
     isLoading: boolean;
     /** Error object if the core query failed */
     error: Error | null;
-    /** Whether the query encountered an error */
+    /** Whether the core/agenda query encountered an error */
     isError: boolean;
+    /** Non-core domain errors surfaced instead of being silently swallowed */
+    partialErrors: DashboardPartialErrors;
+    /** True when any secondary domain query (attendance, academic, communications) failed */
+    hasPartialError: boolean;
+    /** True when the attendance query has loaded successfully */
+    isAttendanceLoaded: boolean;
+    /** Active-student 5-day attendance rows for gamification calculations */
+    attendanceRecords: DashboardAttendanceRow[];
+    /** Per-student attendance rate (0-100) computed from fetched attendance rows */
+    studentAttendanceRates: Record<string, number>;
     /** Function to refetch all dashboard data */
     refetch: () => void;
     /** Whether a refetch is in progress */
@@ -70,17 +87,22 @@ export interface UseDashboardDataReturn {
  * 
  * @param userId - The authenticated user's ID
  * @param userRole - The authenticated user's role
+ * @param semesterId - Optional active semester ID for scoping semester-bound tables
  * @returns Promise resolving to complete dashboard data
  */
-export const fetchDashboardData = async (userId: string, userRole: string): Promise<DashboardQueryData> => {
+export const fetchDashboardData = async (
+    userId: string,
+    userRole: string,
+    semesterId?: string | null
+): Promise<DashboardQueryData> => {
     const today = formatLocalDate(new Date());
     const last5Days = getLastNDays(5);
 
     const core = await fetchDashboardCore(userId, userRole);
     const [agenda, attendance, academic, communications] = await Promise.all([
         fetchDashboardAgenda(userId),
-        fetchDashboardAttendance(today, last5Days, core.activeStudentIds, core.students.length),
-        fetchDashboardAcademic(core.activeStudentIds),
+        fetchDashboardAttendance(today, last5Days, core.activeStudentIds, core.students.length, semesterId),
+        fetchDashboardAcademic(core.activeStudentIds, semesterId),
         fetchDashboardCommunications(core.activeStudentIds),
     ]);
 
@@ -108,19 +130,24 @@ export const fetchDashboardData = async (userId: string, userRole: string): Prom
  * - Core (Students, Classes): 10 min cache
  * - Agenda (Tasks, Schedules): 3 min cache
  * - Attendance: 2 min cache
- * - Academic (Grades, Violations, Achievements): 10 min cache (heavy query, up to 3000 rows)
+ * - Academic (Grades, Violations, Achievements): 10 min cache
  * - Communications: 2 min cache
  * 
  * @returns Dashboard data, loading state, error, refetch function, and offline cache metadata
  */
 export function useDashboardData(): UseDashboardDataReturn {
     const { user, userRole, loading: authLoading } = useAuth();
+    const semesterContext = useOptionalSemester();
+    const semesterId = semesterContext?.currentSemesterId ?? null;
     const isAuthReady = !!user && !authLoading && userRole !== null && userRole !== undefined;
 
     const cachedSnapshot = useMemo(
         () => (isAuthReady ? readDashboardOfflineCache(user?.id, userRole) : null),
         [isAuthReady, user?.id, userRole],
     );
+
+    const today = formatLocalDate(new Date());
+    const last5Days = useMemo(() => getLastNDays(5), [today]);
 
     // 1. Core Query (Classes & Students) — 10 min cache
     const coreQuery = useQuery({
@@ -133,7 +160,7 @@ export function useDashboardData(): UseDashboardDataReturn {
 
     // 2. Agenda Query (Schedules & Tasks) — 3 min cache
     const agendaQuery = useQuery({
-        queryKey: queryKeys.dashboard.agenda(user?.id ?? ''),
+        queryKey: queryKeys.dashboard.agenda(user?.id ?? '', today),
         queryFn: () => fetchDashboardAgenda(user!.id),
         enabled: isAuthReady,
         staleTime: 3 * 60 * 1000,
@@ -141,23 +168,21 @@ export function useDashboardData(): UseDashboardDataReturn {
     });
 
     // 3. Attendance Query (Daily & Weekly Attendance) — 2 min cache
-    const today = formatLocalDate(new Date());
-    const last5Days = getLastNDays(5);
     const activeStudentIds = coreQuery.data?.activeStudentIds;
     const totalStudents = coreQuery.data?.students.length ?? 0;
 
     const attendanceQuery = useQuery({
-        queryKey: queryKeys.dashboard.attendance(user?.id ?? '', today),
-        queryFn: () => fetchDashboardAttendance(today, last5Days, activeStudentIds!, totalStudents),
+        queryKey: queryKeys.dashboard.attendance(user?.id ?? '', today, semesterId),
+        queryFn: () => fetchDashboardAttendance(today, last5Days, activeStudentIds!, totalStudents, semesterId),
         enabled: isAuthReady && !!activeStudentIds,
         staleTime: 2 * 60 * 1000,
         refetchOnWindowFocus: false,
     });
 
-    // 4. Academic Query (Grades, Violations, Achievements) — 10 min cache (heavy query, up to 3000 rows)
+    // 4. Academic Query (Grades, Violations, Achievements) — 10 min cache
     const academicQuery = useQuery({
-        queryKey: queryKeys.dashboard.academic(user?.id ?? ''),
-        queryFn: () => fetchDashboardAcademic(activeStudentIds!),
+        queryKey: queryKeys.dashboard.academic(user?.id ?? '', semesterId),
+        queryFn: () => fetchDashboardAcademic(activeStudentIds!, semesterId),
         enabled: isAuthReady && !!activeStudentIds,
         staleTime: 10 * 60 * 1000,
         refetchOnWindowFocus: false,
@@ -199,11 +224,18 @@ export function useDashboardData(): UseDashboardDataReturn {
         communicationsQuery.data,
     ]);
 
-    // Persist live snapshot once core + agenda have settled so offline reloads work cleanly
+    const allQueriesSucceeded =
+        coreQuery.isSuccess
+        && agendaQuery.isSuccess
+        && attendanceQuery.isSuccess
+        && academicQuery.isSuccess
+        && communicationsQuery.isSuccess;
+
+    // Persist live snapshot ONLY when all 5 domain queries have succeeded (never cache partial/errored data)
     useEffect(() => {
-        if (!user?.id || !liveData || !agendaQuery.data) return;
+        if (!user?.id || !liveData || !allQueriesSucceeded) return;
         writeDashboardOfflineCache(user.id, userRole, liveData);
-    }, [user?.id, userRole, liveData, agendaQuery.data]);
+    }, [user?.id, userRole, liveData, allQueriesSucceeded]);
 
     const isUsingOfflineCache = !liveData && Boolean(cachedSnapshot);
     const data = liveData ?? cachedSnapshot?.data;
@@ -211,6 +243,14 @@ export function useDashboardData(): UseDashboardDataReturn {
     const isLoading = (coreQuery.isLoading || agendaQuery.isLoading) && !data;
     const coreError = coreQuery.error || agendaQuery.error;
     const isError = coreQuery.isError || agendaQuery.isError;
+    const partialErrors: DashboardPartialErrors = useMemo(() => ({
+        attendance: (attendanceQuery.error as Error) || null,
+        academic: (academicQuery.error as Error) || null,
+        communications: (communicationsQuery.error as Error) || null,
+    }), [attendanceQuery.error, academicQuery.error, communicationsQuery.error]);
+    const hasPartialError = Boolean(
+        partialErrors.attendance || partialErrors.academic || partialErrors.communications
+    );
     const isRefetching = coreQuery.isRefetching || agendaQuery.isRefetching || attendanceQuery.isRefetching || academicQuery.isRefetching || communicationsQuery.isRefetching;
 
     const refetch = useCallback(() => {
@@ -226,6 +266,11 @@ export function useDashboardData(): UseDashboardDataReturn {
         isLoading,
         error: (coreError as Error) || null,
         isError,
+        partialErrors,
+        hasPartialError,
+        isAttendanceLoaded: attendanceQuery.isSuccess,
+        attendanceRecords: attendanceQuery.data?.attendanceRecords ?? [],
+        studentAttendanceRates: attendanceQuery.data?.studentAttendanceRates ?? {},
         refetch,
         isRefetching,
         isUsingOfflineCache,

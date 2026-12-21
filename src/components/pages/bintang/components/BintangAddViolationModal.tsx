@@ -23,6 +23,7 @@ interface BintangAddViolationModalProps {
   filteredStudents: Array<{ id: string; name: string }>;
   onSubmit: (values: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => Promise<void>;
   isSaving: boolean;
+  isSemesterLocked?: boolean;
 }
 
 export const BintangAddViolationModal: React.FC<BintangAddViolationModalProps> = ({
@@ -42,11 +43,16 @@ export const BintangAddViolationModal: React.FC<BintangAddViolationModalProps> =
   filteredStudents,
   onSubmit,
   isSaving,
+  isSemesterLocked = false,
 }) => {
+  const safeOnClose = () => {
+    if (!isSaving) onClose();
+  };
+
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={safeOnClose}
       title="Catat Pelanggaran"
       maxWidth="max-w-xl"
     >
@@ -154,8 +160,8 @@ export const BintangAddViolationModal: React.FC<BintangAddViolationModalProps> =
         <ViolationForm
           defaultValues={null}
           onSubmit={onSubmit}
-          onClose={onClose}
-          isPending={isSaving}
+          onClose={safeOnClose}
+          isPending={isSaving || isSemesterLocked}
         />
       </div>
     </Modal>

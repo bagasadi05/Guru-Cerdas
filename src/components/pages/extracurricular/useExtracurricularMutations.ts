@@ -23,6 +23,7 @@ export interface UseExtracurricularMutationsOptions {
     editingExtracurricular: Extracurricular | null;
     onModalClose: () => void;
     onAddStudentModalClose: () => void;
+    isSemesterLocked?: boolean;
 }
 
 async function enrollSingleParticipant(params: {
@@ -42,10 +43,13 @@ async function enrollSingleParticipant(params: {
         .eq('extracurricular_id', extracurricularId)
         .eq('semester_id', semesterId)
         .eq(colName, studentId)
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
     const { data: existing, error: selectError } = await existingQuery;
-    if (!selectError && existing?.id) {
+    if (selectError) throw selectError;
+    if (existing?.id) {
         if (existing.deleted_at !== null) {
             const { error: restoreError } = await supabase
                 .from('student_extracurriculars')
@@ -102,9 +106,12 @@ async function upsertSingleGrade(params: {
         .eq('extracurricular_id', extracurricularId)
         .eq('semester_id', semesterId)
         .eq(colName, studentId)
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
-    if (!selectError && existing?.id) {
+    if (selectError) throw selectError;
+    if (existing?.id) {
         const { error: updateError } = await supabase
             .from('extracurricular_grades')
             .update({
@@ -146,11 +153,18 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
         editingExtracurricular,
         onModalClose,
         onAddStudentModalClose,
+        isSemesterLocked = false,
     } = options;
     const { user } = useAuth();
     const { activeSemester } = useSemester();
     const queryClient = useQueryClient();
     const toast = useToast();
+
+    const assertSemesterUnlocked = () => {
+        if (isSemesterLocked) {
+            throw new Error('Semester sedang terkunci. Data tidak dapat diubah.');
+        }
+    };
 
     // Create/Update extracurricular
     const extracurricularMutation = useMutation({
@@ -209,6 +223,7 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             studentType: 'student' | 'extracurricular_student';
             action: 'enroll' | 'unenroll';
         }) => {
+            assertSemesterUnlocked();
             if (!selectedExtracurricular || !activeSemester?.id) {
                 throw new Error('Semester aktif atau ekstrakurikuler belum dipilih');
             }
@@ -222,19 +237,26 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
                     studentType,
                 });
             } else {
-                const now = new Date().toISOString();
-                const deleteQuery = supabase
+                const findQuery = supabase
                     .from('student_extracurriculars')
-                    .update({ deleted_at: now } as never)
+                    .select('id')
                     .eq('extracurricular_id', selectedExtracurricular)
-                    .eq('semester_id', activeSemester.id);
+                    .eq('semester_id', activeSemester.id)
+                    .is('deleted_at', null);
 
-                const { error } =
+                const { data: target, error: findError } = await (
                     studentType === 'student'
-                        ? await deleteQuery.eq('student_id', studentId)
-                        : await deleteQuery.eq('extracurricular_student_id', studentId);
+                        ? findQuery.eq('student_id', studentId)
+                        : findQuery.eq('extracurricular_student_id', studentId)
+                ).maybeSingle();
 
-                if (error) throw error;
+                if (findError) throw findError;
+                if (!target?.id) return;
+
+                const result = await softDelete('student_extracurriculars', target.id);
+                if (!result.success) {
+                    throw new Error(result.error || 'Gagal mengeluarkan siswa dari ekstrakurikuler');
+                }
             }
         },
         onSuccess: (_data, variables) => {
@@ -254,6 +276,7 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
     // Bulk Enroll students
     const bulkEnrollmentMutation = useMutation({
         mutationFn: async (items: Array<{ studentId: string; studentType: 'student' | 'extracurricular_student' }>) => {
+            assertSemesterUnlocked();
             if (!selectedExtracurricular || !activeSemester?.id) {
                 throw new Error('Semester aktif atau ekstrakurikuler belum dipilih');
             }
@@ -269,12 +292,14 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             return items.length;
         },
         onSuccess: (count) => {
-            queryClient.invalidateQueries({ queryKey: ['student_extracurriculars'] });
-            queryClient.invalidateQueries({ queryKey: ['student_extracurriculars_counts'] });
             toast.success(`${count} siswa berhasil didaftarkan ke ekstrakurikuler`);
         },
         onError: (error: Error) => {
             toast.error(`Gagal mendaftarkan siswa: ${error.message}`);
+        },
+        onSettled: () => {
+            queryClient.invalidateQueries({ queryKey: ['student_extracurriculars'] });
+            queryClient.invalidateQueries({ queryKey: ['student_extracurriculars_counts'] });
         },
     });
 
@@ -289,11 +314,15 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             studentType: 'student' | 'extracurricular_student';
             status: string;
         }) => {
+            assertSemesterUnlocked();
+            if (!activeSemester?.id) {
+                throw new Error('Semester aktif tidak ditemukan');
+            }
             const rpcPayload = [{
                 student_id: studentType === 'student' ? studentId : null,
                 extracurricular_student_id: studentType === 'extracurricular_student' ? studentId : null,
                 extracurricular_id: selectedExtracurricular,
-                semester_id: activeSemester?.id || null,
+                semester_id: activeSemester.id,
                 date: selectedDate,
                 status: status,
                 notes: null,
@@ -307,12 +336,13 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             if (error) throw error;
         },
         onMutate: async ({ studentId, studentType, status }) => {
-            await queryClient.cancelQueries({ queryKey: ['extracurricular_attendance', selectedExtracurricular, selectedDate] });
+            const queryKey = ['extracurricular_attendance', selectedExtracurricular, selectedDate] as const;
+            await queryClient.cancelQueries({ queryKey });
 
-            const previousAttendance = queryClient.getQueryData<ExtracurricularAttendance[]>(['extracurricular_attendance', selectedExtracurricular, selectedDate]);
+            const previousAttendance = queryClient.getQueryData<ExtracurricularAttendance[]>(queryKey);
 
             queryClient.setQueryData<ExtracurricularAttendance[]>(
-                ['extracurricular_attendance', selectedExtracurricular, selectedDate],
+                queryKey,
                 (old = []) => {
                     const newRecord = {
                         id: 'temp-' + Date.now(),
@@ -345,27 +375,33 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
                 }
             );
 
-            return { previousAttendance };
+            return { previousAttendance, queryKey };
         },
         onError: (err, _vars, context) => {
-            if (context?.previousAttendance) {
-                queryClient.setQueryData(['extracurricular_attendance', selectedExtracurricular, selectedDate], context.previousAttendance);
+            if (context?.previousAttendance && context?.queryKey) {
+                queryClient.setQueryData(context.queryKey, context.previousAttendance);
             }
             toast.error(`Gagal menyimpan: ${(err as Error).message}`);
         },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ['extracurricular_attendance', selectedExtracurricular, selectedDate] });
+        onSettled: (_data, _err, _vars, context) => {
+            queryClient.invalidateQueries({
+                queryKey: context?.queryKey ?? ['extracurricular_attendance', selectedExtracurricular, selectedDate],
+            });
         },
     });
 
     // Bulk Update Attendance
     const bulkAttendanceMutation = useMutation({
         mutationFn: async (items: Array<{ studentId: string; studentType: string; status: string }>) => {
+            assertSemesterUnlocked();
+            if (!activeSemester?.id) {
+                throw new Error('Semester aktif tidak ditemukan');
+            }
             const rpcPayload = items.map(item => ({
                 student_id: item.studentType === 'student' ? item.studentId : null,
                 extracurricular_student_id: item.studentType === 'extracurricular_student' ? item.studentId : null,
                 extracurricular_id: selectedExtracurricular,
-                semester_id: activeSemester?.id || null,
+                semester_id: activeSemester.id,
                 date: selectedDate,
                 status: item.status,
                 notes: null
@@ -379,12 +415,14 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             if (error) throw error;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['extracurricular_attendance'] });
             toast.success('Presensi berhasil disimpan');
         },
         onError: (error: Error) => {
             toast.error(error.message);
-        }
+        },
+        onSettled: () => {
+            queryClient.invalidateQueries({ queryKey: ['extracurricular_attendance'] });
+        },
     });
 
     // Update grade (single)
@@ -402,6 +440,7 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             score?: number | null;
             description?: string | null;
         }) => {
+            assertSemesterUnlocked();
             if (!activeSemester?.id) {
                 throw new Error('Semester aktif tidak ditemukan');
             }
@@ -436,6 +475,7 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
                 description?: string | null;
             }>
         ) => {
+            assertSemesterUnlocked();
             if (!activeSemester?.id) {
                 throw new Error('Semester aktif tidak ditemukan');
             }
@@ -454,11 +494,13 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             return items.length;
         },
         onSuccess: (count) => {
-            queryClient.invalidateQueries({ queryKey: ['extracurricular_grades'] });
             toast.success(`Nilai & deskripsi untuk ${count} siswa berhasil disimpan`);
         },
         onError: (error: Error) => {
             toast.error(`Gagal menyimpan nilai massal: ${error.message}`);
+        },
+        onSettled: () => {
+            queryClient.invalidateQueries({ queryKey: ['extracurricular_grades'] });
         },
     });
 
@@ -468,6 +510,9 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             rows: Array<{ name: string; gender: Gender; class_name: string }>;
             bulkClassName?: string;
         }) => {
+            if (selectedExtracurricular && isSemesterLocked) {
+                throw new Error('Semester sedang terkunci. Pendaftaran siswa baru ke ekstrakurikuler tidak dapat dilakukan.');
+            }
             const prepared = rows
                 .map((row) => {
                     const name = row.name.trim();
@@ -508,7 +553,21 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
                 const { error: enrollError } = await supabase
                     .from('student_extracurriculars')
                     .insert(enrollPayload);
-                if (enrollError) throw enrollError;
+                if (enrollError) {
+                    // Best-effort cleanup so failed auto-enroll does not leave orphan students silently
+                    const cleanupResults = await Promise.allSettled(
+                        inserted.map((student) => softDelete('extracurricular_students', student.id))
+                    );
+                    const failedCleanupCount = cleanupResults.filter(
+                        (r) => r.status === 'rejected' || !r.value.success
+                    ).length;
+                    if (failedCleanupCount > 0) {
+                        throw new Error(
+                            `Gagal mendaftarkan ke ekstrakurikuler (${enrollError.message}). ${failedCleanupCount} siswa eksternal tetap tersimpan di daftar siswa eksternal.`
+                        );
+                    }
+                    throw new Error(`Gagal mendaftarkan siswa ke ekstrakurikuler: ${enrollError.message}`);
+                }
             }
 
             return {
@@ -517,10 +576,6 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             };
         },
         onSuccess: (result) => {
-            queryClient.invalidateQueries({ queryKey: ['extracurricular_students'] });
-            queryClient.invalidateQueries({ queryKey: ['all_extracurricular_students'] });
-            queryClient.invalidateQueries({ queryKey: ['student_extracurriculars'] });
-            queryClient.invalidateQueries({ queryKey: ['student_extracurriculars_counts'] });
             toast.success(
                 result.autoEnrolled
                     ? `${result.createdCount} siswa eksternal ditambahkan & didaftarkan ke ekstrakurikuler`
@@ -530,7 +585,12 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
         },
         onError: (error: Error) => {
             toast.error(error.message);
-        }
+        },
+        onSettled: () => {
+            queryClient.invalidateQueries({ queryKey: ['all_extracurricular_students', user?.id] });
+            queryClient.invalidateQueries({ queryKey: ['student_extracurriculars'] });
+            queryClient.invalidateQueries({ queryKey: ['student_extracurriculars_counts'] });
+        },
     });
 
     // Update extracurricular student
@@ -547,8 +607,7 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             if (error) throw error;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['extracurricular_students'] });
-            queryClient.invalidateQueries({ queryKey: ['all_extracurricular_students'] });
+            queryClient.invalidateQueries({ queryKey: ['all_extracurricular_students', user?.id] });
             queryClient.invalidateQueries({ queryKey: ['student_extracurriculars'] });
             toast.success('Data siswa eksternal berhasil diperbarui');
         },
@@ -564,8 +623,7 @@ export function useExtracurricularMutations(options: UseExtracurricularMutations
             if (!result.success) throw new Error(result.error || 'Gagal menghapus siswa ekskul');
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['extracurricular_students'] });
-            queryClient.invalidateQueries({ queryKey: ['all_extracurricular_students'] });
+            queryClient.invalidateQueries({ queryKey: ['all_extracurricular_students', user?.id] });
             queryClient.invalidateQueries({ queryKey: ['student_extracurriculars'] });
             queryClient.invalidateQueries({ queryKey: ['student_extracurriculars_counts'] });
             toast.success('Siswa eksternal berhasil dihapus');

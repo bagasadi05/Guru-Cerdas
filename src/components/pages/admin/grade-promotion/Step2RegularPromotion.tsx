@@ -40,6 +40,9 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
     onToggleRetainedStudent,
 }) => {
     const unmappedClassIds = new Set(planCoverage.unmappedRegularClasses.map(c => c.classId));
+    const invalidGradeTargetByClassId = new Map(
+        planCoverage.invalidGradeTargets.map(item => [item.classId, item])
+    );
 
     return (
         <div className="space-y-5">
@@ -63,6 +66,27 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                             Pilih kelas tujuan atau tandai siswa tinggal kelas pada:{' '}
                             {planCoverage.unmappedRegularClasses
                                 .map(c => `${c.className} (${c.studentCount} siswa)`)
+                                .join(', ')}
+                            .
+                        </p>
+                    </div>
+                </div>
+            )}
+
+            {planCoverage.invalidGradeTargets.length > 0 && (
+                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/70 flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-200">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                        <p className="font-semibold">
+                            Peringatan tingkat kelas tujuan tidak sesuai
+                        </p>
+                        <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                            Untuk kenaikan reguler, kelas tujuan sebaiknya tepat satu tingkat di atas kelas asal:{' '}
+                            {planCoverage.invalidGradeTargets
+                                .map(
+                                    item =>
+                                        `${item.className} → ${item.targetClassName} (seharusnya Kelas ${item.expectedGrade})`
+                                )
                                 .join(', ')}
                             .
                         </p>
@@ -107,20 +131,21 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {group.classes.map(cls => {
-                                const defaultTargetId = workspace?.autoMap.classMapping[cls.id]?.toClassId || '';
-                                const selectedTargetId = draft.classTargetOverrides[cls.id] || defaultTargetId;
+                                const defaultTargetId = workspace?.autoMap.classMapping[cls.id]?.toClassId ?? '';
+                                const selectedTargetId = draft.classTargetOverrides[cls.id] ?? defaultTargetId;
                                 const classStudents = workspace?.students.filter(s => s.class_id === cls.id) || [];
                                 const retainedInThisClass = classStudents.filter(
                                     s => draft.regularOverrides[s.id] === RETAINED_TARGET
                                 ).length;
                                 const isExpanded = expandedClassId === cls.id;
                                 const isUnmapped = unmappedClassIds.has(cls.id);
+                                const invalidGradeIssue = invalidGradeTargetByClassId.get(cls.id);
 
                                 return (
                                     <div
                                         key={cls.id}
                                         className={`rounded-xl border bg-white dark:bg-slate-800 overflow-hidden ${
-                                            isUnmapped
+                                            isUnmapped || invalidGradeIssue
                                                 ? 'border-amber-400 dark:border-amber-600'
                                                 : 'border-slate-200 dark:border-slate-700'
                                         }`}
@@ -130,7 +155,7 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                                                 type="button"
                                                 aria-expanded={isExpanded}
                                                 onClick={() => onToggleExpandClass(isExpanded ? null : cls.id)}
-                                                className="min-h-[40px] flex items-center gap-2.5 text-left flex-1 min-w-0 cursor-pointer rounded-lg px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                                                className="min-h-[44px] sm:min-h-[40px] flex items-center gap-2.5 text-left flex-1 min-w-0 cursor-pointer rounded-lg px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                                             >
                                                 {isExpanded ? (
                                                     <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
@@ -151,6 +176,11 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                                                             Belum ada kelas tujuan
                                                         </p>
                                                     )}
+                                                    {invalidGradeIssue && (
+                                                        <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 font-medium">
+                                                            Tingkat tujuan tidak sesuai ({invalidGradeIssue.targetClassName} — seharusnya Kelas {invalidGradeIssue.expectedGrade})
+                                                        </p>
+                                                    )}
                                                     {retainedInThisClass > 0 && (
                                                         <p className="text-xs text-rose-600 dark:text-rose-400 mt-0.5">
                                                             {retainedInThisClass} siswa tinggal kelas
@@ -167,8 +197,8 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                                                     aria-label={`Pilih kelas tujuan untuk ${cls.name}`}
                                                     value={selectedTargetId}
                                                     onChange={e => onSetClassTargetOverride(cls.id, e.target.value)}
-                                                    className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg border bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
-                                                        isUnmapped
+                                                    className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg border bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                                                        isUnmapped || invalidGradeIssue
                                                             ? 'border-amber-400 dark:border-amber-600'
                                                             : 'border-slate-200 dark:border-slate-700'
                                                     }`}
@@ -202,8 +232,9 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                                                             </span>
                                                             <button
                                                                 type="button"
+                                                                aria-pressed={!isRetained}
                                                                 onClick={() => onToggleRetainedStudent(student.id, isRetained)}
-                                                                className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                                                                className={`min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
                                                                     !isRetained
                                                                         ? 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
                                                                         : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'

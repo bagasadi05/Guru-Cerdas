@@ -41,7 +41,7 @@ export const PwaSection: React.FC = () => {
                                 <div className="space-y-1.5 min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <h3 className="font-extrabold text-base sm:text-xl text-white leading-tight">Portal Guru App</h3>
-                                        <span className="text-[10px] sm:text-xs font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+                                        <span className="text-xxs sm:text-xs font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
                                             PWA Ready
                                         </span>
                                     </div>

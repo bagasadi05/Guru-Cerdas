@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useToast } from '../../../../../hooks/useToast';
 import {
   ComparativeChildAnalysis,
@@ -46,7 +46,7 @@ export const useComparativeChildAnalysis = ({
   activeAcademicYear,
   semesters,
   schoolName,
-  principalName = 'H. Masturi, S.Pd.I.',
+  principalName = '',
   enabled = true,
 }: UseComparativeChildAnalysisParams) => {
   const [comparativeAnalysis, setComparativeAnalysis] = useState<ComparativeChildAnalysis | null>(null);
@@ -55,6 +55,20 @@ export const useComparativeChildAnalysis = ({
   const [compGeneratedAt, setCompGeneratedAt] = useState<string | null>(null);
   const [showCompRegenerateConfirm, setShowCompRegenerateConfirm] = useState(false);
   const [, setRetryCount] = useState(0);
+  const compRequestIdRef = useRef(0);
+  const isCompGeneratingRef = useRef(false);
+  const compStepIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      compRequestIdRef.current += 1;
+      isCompGeneratingRef.current = false;
+      if (compStepIntervalRef.current) {
+        clearInterval(compStepIntervalRef.current);
+        compStepIntervalRef.current = null;
+      }
+    };
+  }, []);
 
   const toast = useToast();
 
@@ -133,10 +147,11 @@ export const useComparativeChildAnalysis = ({
   const compAttendanceStats = useMemo<{ sem1: AttendanceStats; sem2: AttendanceStats }>(() => {
     const getStats = (recs: AttendanceRow[]): AttendanceStats => {
       const total = recs.length;
-      const hadir = recs.filter((r) => r.status === 'Hadir').length;
-      const sakit = recs.filter((r) => r.status === 'Sakit').length;
-      const izin = recs.filter((r) => r.status === 'Izin').length;
-      const alpha = recs.filter((r) => r.status === 'Alpha').length;
+      const normalize = (status?: string | null) => (status || '').trim().toLowerCase();
+      const hadir = recs.filter((r) => normalize(r.status) === 'hadir').length;
+      const sakit = recs.filter((r) => normalize(r.status) === 'sakit').length;
+      const izin = recs.filter((r) => normalize(r.status) === 'izin').length;
+      const alpha = recs.filter((r) => normalize(r.status) === 'alpha').length;
       const percentage = total > 0 ? Math.round((hadir / total) * 100) : 100;
       return { total, hadir, sakit, izin, alpha, percentage };
     };
@@ -307,15 +322,28 @@ export const useComparativeChildAnalysis = ({
 
   // Load comparative analysis on mount or year change
   useEffect(() => {
-    if (!enabled) return;
-    const loadCompAnalysis = async () => {
-      if (!activeAcademicYear) return;
+    let cancelled = false;
+    compRequestIdRef.current += 1;
 
+    setComparativeAnalysis(null);
+    setCompGeneratedAt(null);
+    setShowCompRegenerateConfirm(false);
+    setIsCompLoading(false);
+    setCompLoadingStep(1);
+
+    if (!enabled || !activeAcademicYear) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const loadCompAnalysis = async () => {
       try {
         const dbComp = await getComparativeAnalysisFromDb(
           studentData.student.id,
           activeAcademicYear.id
         );
+        if (cancelled) return;
         if (dbComp) {
           setComparativeAnalysis(dbComp);
           setCompGeneratedAt(
@@ -324,19 +352,23 @@ export const useComparativeChildAnalysis = ({
           return;
         }
       } catch (err) {
+        if (cancelled) return;
         console.error('Failed to load comparative analysis from Supabase:', err);
       }
 
+      if (cancelled) return;
       const savedComp = localStorage.getItem(
         `comp_analysis_${studentData.student.id}_${activeAcademicYear.id}`
       );
       if (savedComp) {
         try {
           const parsed = sanitizeAnalysisData(JSON.parse(savedComp));
-          setComparativeAnalysis(parsed);
-          setCompGeneratedAt(
-            (parsed as ComparativeChildAnalysis & { generatedAt?: string }).generatedAt || null
-          );
+          if (!cancelled) {
+            setComparativeAnalysis(parsed);
+            setCompGeneratedAt(
+              (parsed as ComparativeChildAnalysis & { generatedAt?: string }).generatedAt || null
+            );
+          }
         } catch (e) {
           console.error('Failed to parse saved comparative analysis:', e);
         }
@@ -344,31 +376,49 @@ export const useComparativeChildAnalysis = ({
     };
 
     loadCompAnalysis();
+
+    return () => {
+      cancelled = true;
+    };
   }, [studentData.student.id, activeAcademicYear, enabled]);
 
   const doGenerateComparativeAnalysis = async () => {
+    if (isCompGeneratingRef.current) return;
+    isCompGeneratingRef.current = true;
+    const requestId = ++compRequestIdRef.current;
+    const targetStudentId = studentData.student.id;
+    const targetAcademicYearId = activeAcademicYear?.id;
+
     setShowCompRegenerateConfirm(false);
     setIsCompLoading(true);
     setCompLoadingStep(1);
     setRetryCount(0);
 
+    if (compStepIntervalRef.current) {
+      clearInterval(compStepIntervalRef.current);
+    }
     const stepInterval = setInterval(() => {
       setCompLoadingStep((prev) => (prev < 5 ? prev + 1 : prev));
     }, 1200);
+    compStepIntervalRef.current = stepInterval;
 
     try {
       let result: ComparativeChildAnalysis | null = null;
       const maxRetries = 2;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-          if (attempt > 0) setRetryCount(attempt);
+          if (attempt > 0 && requestId === compRequestIdRef.current) setRetryCount(attempt);
           result = await generateComparativeChildAnalysis(childData1, childData2, { bypassCache: true });
+          if (requestId !== compRequestIdRef.current) return;
           if (result && (!('error' in result) || result.summary)) break;
         } catch (retryError) {
+          if (requestId !== compRequestIdRef.current) return;
           if (attempt === maxRetries) throw retryError;
           await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt)));
+          if (requestId !== compRequestIdRef.current) return;
         }
       }
+      if (requestId !== compRequestIdRef.current) return;
       if (!result) {
         throw new Error('Gagal menghasilkan analisis perbandingan setelah beberapa percobaan.');
       }
@@ -379,19 +429,17 @@ export const useComparativeChildAnalysis = ({
       const now = new Date().toISOString();
       (result as ComparativeChildAnalysis & { generatedAt?: string }).generatedAt = now;
       result.generatedBy = resolvedSource;
-      setCompGeneratedAt(now);
-      setComparativeAnalysis(result);
 
-      // Save to local storage
-      const storageKey = `comp_analysis_${studentData.student.id}_${activeAcademicYear?.id || 'general'}`;
+      // Save to local storage for the originating student/year
+      const storageKey = `comp_analysis_${targetStudentId}_${targetAcademicYearId || 'general'}`;
       localStorage.setItem(storageKey, JSON.stringify(result));
 
       // Save to Supabase DB (silent sync, doesn't crash on offline)
       try {
-        if (activeAcademicYear) {
+        if (targetAcademicYearId) {
           await saveComparativeAnalysisToDb(
-            studentData.student.id,
-            activeAcademicYear.id,
+            targetStudentId,
+            targetAcademicYearId,
             result,
             resolvedSource
           );
@@ -400,21 +448,32 @@ export const useComparativeChildAnalysis = ({
         console.error('Supabase Comparative Sync Error:', dbError);
       }
 
+      if (requestId !== compRequestIdRef.current) return;
+      setCompGeneratedAt(now);
+      setComparativeAnalysis(result);
+
       toast.success(
         resolvedSource === 'AI'
           ? 'Analisis perbandingan semester berhasil dibuat!'
           : 'Perbandingan semester dibuat menggunakan mode offline.'
       );
     } catch (error) {
+      if (requestId !== compRequestIdRef.current) return;
       toast.error(
         'Gagal membuat analisis perbandingan setelah beberapa percobaan. Silakan coba lagi.'
       );
       console.error(error);
     } finally {
       clearInterval(stepInterval);
-      setIsCompLoading(false);
-      setCompLoadingStep(1);
-      setRetryCount(0);
+      if (compStepIntervalRef.current === stepInterval) {
+        compStepIntervalRef.current = null;
+      }
+      if (requestId === compRequestIdRef.current) {
+        isCompGeneratingRef.current = false;
+        setIsCompLoading(false);
+        setCompLoadingStep(1);
+        setRetryCount(0);
+      }
     }
   };
 

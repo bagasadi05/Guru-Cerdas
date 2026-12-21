@@ -13,6 +13,36 @@ import { SoftDeleteEntity } from '../../../services/SoftDeleteService';
 import { ActionHistoryDateRange, ActionHistoryStats } from '../types';
 import { actionTypeConfig, entityLabels } from '../config';
 
+const MAX_EXPORT_ITEMS = 5000;
+const EXPORT_BATCH_SIZE = 100;
+
+/** Format local date as YYYY-MM-DD (avoids UTC drift from toISOString). */
+const formatLocalDateForFilename = (date: Date = new Date()): string => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+};
+
+/** RFC 4180 CSV escaping with spreadsheet formula neutralization. */
+const escapeCsvField = (value: unknown): string => {
+    const raw = value === null || value === undefined ? '' : String(value);
+    const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    const escaped = neutralized.replace(/"/g, '""');
+    return `"${escaped}"`;
+};
+
+const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 export const useActionHistoryState = () => {
     const { user } = useAuth();
     const toast = useToast();
@@ -32,7 +62,7 @@ export const useActionHistoryState = () => {
     const pageSize = 20;
 
     // Fetch action history
-    const { data, isLoading } = useQuery({
+    const { data, isLoading, isError, error, refetch } = useQuery({
         queryKey: ['action-history', user?.id, page, pageSize, filterType, filterEntity, dateRange, searchQuery],
         queryFn: () => getActionHistory(user!.id, pageSize, page * pageSize, {
             type: filterType,
@@ -41,7 +71,7 @@ export const useActionHistoryState = () => {
             endDate: dateRange.end,
             search: searchQuery
         }),
-        enabled: !!user,
+        enabled: !!user?.id,
     });
 
     const actions = useMemo(() => data?.items || [], [data?.items]);
@@ -61,28 +91,36 @@ export const useActionHistoryState = () => {
             queryClient.invalidateQueries({ queryKey: ['deleted-items'] });
             toast.success('Aksi berhasil dibatalkan');
         },
-        onError: (error) => {
-            toast.error(`Gagal membatalkan: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        onError: (err) => {
+            toast.error(`Gagal membatalkan: ${err instanceof Error ? err.message : 'Unknown error'}`);
         },
     });
+
+    const pendingUndoId: string | null = undoMutation.isPending && typeof undoMutation.variables === 'string'
+        ? undoMutation.variables
+        : null;
 
     // Clear history mutation
     const clearHistoryMutation = useMutation({
         mutationFn: async () => {
-            const result = await clearHistory(user!.id);
+            if (!user?.id) {
+                throw new Error('Pengguna tidak terautentikasi');
+            }
+            const result = await clearHistory(user.id);
             if (!result.success) throw new Error(result.error);
         },
         onSuccess: () => {
+            setPage(0);
             queryClient.invalidateQueries({ queryKey: ['action-history'] });
             setConfirmClearHistory(false);
             toast.success('Riwayat berhasil dihapus');
         },
-        onError: (error) => {
-            toast.error(`Gagal menghapus riwayat: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        onError: (err) => {
+            toast.error(`Gagal menghapus riwayat: ${err instanceof Error ? err.message : 'Unknown error'}`);
         },
     });
 
-    // Statistics with action type breakdown
+    // Statistics: total is server count; breakdown reflects current page when paginated
     const stats: ActionHistoryStats = useMemo(() => {
         const createCount = actions.filter(a => a.actionType === 'create').length;
         const updateCount = actions.filter(a => a.actionType === 'update').length;
@@ -94,6 +132,7 @@ export const useActionHistoryState = () => {
             create: createCount,
             update: updateCount,
             delete: deleteCount,
+            isPageScoped: totalCount > actions.length,
         };
     }, [actions, totalCount]);
 
@@ -129,20 +168,28 @@ export const useActionHistoryState = () => {
         return groups;
     }, [actions]);
 
-    // Format relative time helper
+    // Format relative time helper (includes date + time for >24h actions)
     const formatRelativeTime = (date: Date) => {
+        const parsedDate = new Date(date);
         const now = new Date();
-        const diffMs = now.getTime() - new Date(date).getTime();
+        const diffMs = now.getTime() - parsedDate.getTime();
         const diffMins = Math.floor(diffMs / 60000);
         const diffHours = Math.floor(diffMs / 3600000);
 
         if (diffMins < 1) return 'Baru saja';
         if (diffMins < 60) return `${diffMins} menit lalu`;
         if (diffHours < 24) return `${diffHours} jam lalu`;
-        return new Date(date).toLocaleTimeString('id-ID', {
+
+        const dateStr = parsedDate.toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+        });
+        const timeStr = parsedDate.toLocaleTimeString('id-ID', {
             hour: '2-digit',
             minute: '2-digit',
         });
+        return `${dateStr}, ${timeStr}`;
     };
 
     // Clear filters
@@ -155,45 +202,93 @@ export const useActionHistoryState = () => {
     };
 
     // Export to CSV / JSON
-    const handleExport = async (format: 'csv' | 'json') => {
+    const handleExport = async (format: 'csv' | 'json', scope: 'page' | 'all' = 'page') => {
         setIsExporting(true);
         try {
-            const exportData = actions.map(action => ({
-                tanggal: new Date(action.createdAt).toLocaleDateString('id-ID'),
-                waktu: new Date(action.createdAt).toLocaleTimeString('id-ID'),
-                tipe: actionTypeConfig[action.actionType]?.labelPast || action.actionType,
-                entitas: entityLabels[action.entity] || action.entity,
-                deskripsi: action.description,
-                dapat_dibatalkan: action.canUndo ? 'Ya' : 'Tidak',
-            }));
+            let itemsToExport = actions;
 
-            if (format === 'csv') {
-                const headers = ['Tanggal', 'Waktu', 'Tipe Aksi', 'Entitas', 'Deskripsi', 'Dapat Dibatalkan'];
-                const csv = [
-                    headers.join(','),
-                    ...exportData.map(row =>
-                        [row.tanggal, row.waktu, row.tipe, row.entitas, `"${row.deskripsi}"`, row.dapat_dibatalkan].join(',')
-                    )
-                ].join('\n');
+            if (scope === 'all' && user?.id && totalCount > actions.length) {
+                const collected: ActionHistoryItem[] = [];
+                let offset = 0;
+                const filters = {
+                    type: filterType,
+                    entity: filterEntity,
+                    startDate: dateRange.start,
+                    endDate: dateRange.end,
+                    search: searchQuery,
+                };
 
-                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `riwayat-aksi-${new Date().toISOString().split('T')[0]}.csv`;
-                link.click();
-            } else {
-                const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `riwayat-aksi-${new Date().toISOString().split('T')[0]}.json`;
-                link.click();
+                while (offset < MAX_EXPORT_ITEMS) {
+                    const batch = await getActionHistory(user.id, EXPORT_BATCH_SIZE, offset, filters);
+                    collected.push(...batch.items);
+                    offset += batch.items.length;
+                    if (batch.items.length < EXPORT_BATCH_SIZE || collected.length >= batch.total) {
+                        break;
+                    }
+                }
+                itemsToExport = collected;
             }
 
-            toast.success(`Berhasil export ${actions.length} riwayat aksi`);
+            const localDate = formatLocalDateForFilename();
+
+            if (format === 'csv') {
+                const headers = [
+                    'ID',
+                    'Tanggal',
+                    'Waktu',
+                    'Created At (ISO)',
+                    'Tipe Aksi',
+                    'Entitas',
+                    'ID Entitas',
+                    'Deskripsi',
+                    'Dapat Dibatalkan',
+                ];
+                const rows = itemsToExport.map(action => {
+                    const created = new Date(action.createdAt);
+                    return [
+                        action.id,
+                        created.toLocaleDateString('id-ID'),
+                        created.toLocaleTimeString('id-ID'),
+                        created.toISOString(),
+                        actionTypeConfig[action.actionType]?.labelPast || action.actionType,
+                        entityLabels[action.entity] || action.entity,
+                        (action.entityIds || []).join('; '),
+                        action.description,
+                        action.canUndo ? 'Ya' : 'Tidak',
+                    ].map(escapeCsvField).join(',');
+                });
+
+                const csv = '\uFEFF' + [headers.map(escapeCsvField).join(','), ...rows].join('\r\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                triggerBlobDownload(blob, `riwayat-aksi-${localDate}.csv`);
+            } else {
+                const exportData = itemsToExport.map(action => {
+                    const created = new Date(action.createdAt);
+                    return {
+                        id: action.id,
+                        actionType: action.actionType,
+                        actionLabel: actionTypeConfig[action.actionType]?.labelPast || action.actionType,
+                        entity: action.entity,
+                        entityLabel: entityLabels[action.entity] || action.entity,
+                        entityIds: action.entityIds || [],
+                        description: action.description,
+                        createdAt: created.toISOString(),
+                        tanggal: created.toLocaleDateString('id-ID'),
+                        waktu: created.toLocaleTimeString('id-ID'),
+                        canUndo: action.canUndo,
+                        previousState: action.previousState ?? null,
+                    };
+                });
+
+                const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json;charset=utf-8;' });
+                triggerBlobDownload(blob, `riwayat-aksi-${localDate}.json`);
+            }
+
+            toast.success(`Berhasil export ${itemsToExport.length} riwayat aksi`);
             setShowExport(false);
-        } catch (error) {
+        } catch (exportError) {
             toast.error('Gagal export data');
-            console.error('Export error:', error);
+            console.error('Export error:', exportError);
         } finally {
             setIsExporting(false);
         }
@@ -220,6 +315,9 @@ export const useActionHistoryState = () => {
         actions,
         totalCount,
         isLoading,
+        isError,
+        error,
+        refetch,
         stats,
         groupedActions,
         pageSize,
@@ -249,6 +347,7 @@ export const useActionHistoryState = () => {
         isExporting,
         handleExport,
         undoMutation,
+        pendingUndoId,
         clearHistoryMutation,
         formatRelativeTime,
     };

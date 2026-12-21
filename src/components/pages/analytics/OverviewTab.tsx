@@ -32,14 +32,14 @@ const StatCard = ({ title, value, subtitle, icon: Icon, color, trend }: any) => 
             <div className={`absolute top-0 right-0 w-32 h-32 bg-gradient-to-br ${colors[color]} opacity-10 rounded-full -translate-y-8 translate-x-8`} />
             <CardContent className="p-5">
                 <div className="flex items-start justify-between mb-2">
-                    <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{title}</p>
+                    <p className="text-sm font-medium text-slate-600 dark:text-slate-400">{title}</p>
                     <div className={`p-2.5 rounded-xl bg-gradient-to-br ${colors[color]}`}>
                         <Icon className="w-5 h-5 text-white" />
                     </div>
                 </div>
                 <p className="text-3xl font-bold text-slate-900 dark:text-white mt-1">{value}</p>
                 {subtitle && (
-                    <p className={`text-xs mt-2 font-medium ${trend === 'up' ? 'text-green-500' : trend === 'down' ? 'text-red-500' : 'text-slate-500'}`}>
+                    <p className={`text-xs mt-2 font-medium ${trend === 'up' ? 'text-green-700 dark:text-green-400' : trend === 'down' ? 'text-red-700 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'}`}>
                         {subtitle}
                     </p>
                 )}

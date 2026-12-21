@@ -1,7 +1,7 @@
 import { aiArtifactScope } from '../utils/aiArtifactScope';
 import { throwIfAborted } from '../../../../lib/aiRequestPolicy';
 import type { FieldOrigin } from './useModulAjarForm';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { supabase } from '../../../../services/supabase';
 import { modulAjarContentService } from '../../../../services/modulAjarContentService';
 import { resolveModelId } from '../../../../services/modelIdResolver';
@@ -190,6 +190,7 @@ export const useModulAjarGenerator = ({
 }: GeneratorProps) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const submittingRef = useRef(false);
 
   const showSuccess = (message: string) => (notify ? notify.success(message) : alert(message));
   const showError = (message: string) => (notify ? notify.error(message) : alert(message));
@@ -214,7 +215,8 @@ export const useModulAjarGenerator = ({
       showError('Sesi login tidak ditemukan. Muat ulang halaman lalu coba lagi.');
       return;
     }
-    if (isSubmitting) return;
+    if (submittingRef.current || isSubmitting) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     setAiCacheWarning(null);
 
@@ -628,6 +630,7 @@ D. Menyerahkan seluruh pekerjaan kepada teman sekelompok.
       console.error(err);
       showError(t.lessonPlan.saveFailed.replace('{message}', err instanceof Error ? err.message : String(err)));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

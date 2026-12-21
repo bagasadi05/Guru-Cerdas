@@ -2259,6 +2259,28 @@ export type Database = {
         }
         Relationships: []
       }
+      parent_push_rate_limits: {
+        Row: {
+          action_type: string
+          request_count: number
+          student_id: string
+          window_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          action_type: string
+          request_count?: number
+          student_id: string
+          window_start: string
+        }
+        Update: {
+          action_type?: string
+          request_count?: number
+          student_id?: string
+          window_start?: string
+        }
+        Relationships: []
+      }
       ph_schedules: {
         Row: {
           class_id: string
@@ -2313,6 +2335,28 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      portal_rpc_rate_limits: {
+        Row: {
+          action: string
+          request_count: number
+          subject: string
+          window_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          request_count?: number
+          subject: string
+          window_start: string
+        }
+        Update: {
+          action?: string
+          request_count?: number
+          subject?: string
+          window_start?: string
+        }
+        Relationships: []
       }
       promes_headers: {
         Row: {

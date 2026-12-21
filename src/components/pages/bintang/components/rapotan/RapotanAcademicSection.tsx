@@ -84,7 +84,10 @@ export const RapotanAcademicSection: React.FC<RapotanAcademicSectionProps> = ({
                     <span className="truncate font-medium text-slate-700 dark:text-slate-200" title={sub.subject}>
                       {sub.subject}
                     </span>
-                    <div className="relative h-3 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-visible">
+                    <div
+                      aria-hidden="true"
+                      className="relative h-3 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-visible"
+                    >
                       <div
                         className={`h-full rounded-full transition-all ${barColor}`}
                         style={{ width: `${widthPct}%` }}

@@ -8,6 +8,8 @@ import { clearAllDashboardOfflineCache } from '../utils/dashboardOfflineCache';
 import type { User, Session, AuthResponse, UserResponse } from '@supabase/supabase-js';
 import type { Database } from '../services/database.types';
 import { getStudentAvatar } from '../utils/avatarUtils';
+import { QueryClientContext } from '@tanstack/react-query';
+import { storageRemove } from '../utils/storage';
 import { useToast } from './useToast';
 import { logger } from '../services/logger';
 
@@ -156,6 +158,7 @@ export const AuthContext = createContext<AuthContextType | null>(null);
  */
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const toast = useToast();
+  const queryClient = useContext(QueryClientContext);
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<AppUser | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
@@ -217,22 +220,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const { data, error } = await supabase
           .from('user_roles')
-          .select('role, is_approved')
+          .select('role, is_approved, deleted_at')
           .eq('user_id', userId)
           .single();
         
-        logger.debug(`fetchUserRole fetched: role=${data?.role}, is_approved=${data?.is_approved}, error=${error?.message || 'none'}`, 'Auth');
+        logger.debug(`fetchUserRole fetched: role=${data?.role}, is_approved=${data?.is_approved}, deleted_at=${data?.deleted_at || 'none'}, error=${error?.message || 'none'}`, 'Auth');
         if (active) {
-          if (!error && data) {
-            if (data.is_approved === false) {
-              await supabase.auth.signOut();
-              toast.error('Akun Anda belum disetujui oleh Admin. Silakan hubungi Admin untuk persetujuan.');
-              setSession(null);
-              setUser(null);
-              setUserRole(null);
-            } else {
-              setUserRole(data.role);
-            }
+          if (error?.code === 'PGRST116' || (!error && data && (data.deleted_at || data.is_approved === false))) {
+            await supabase.auth.signOut();
+            toast.error('Akun Anda belum disetujui atau tidak aktif. Silakan hubungi Admin untuk persetujuan.');
+            setSession(null);
+            setUser(null);
+            setUserRole(null);
+          } else if (!error && data) {
+            setUserRole(data.role);
           } else {
             setUserRole(null);
           }
@@ -404,6 +405,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearAllSubjectGradeDrafts(); // drafts hold student scores; never leave them for the next account
       clearAllMassInputModeDrafts(); // clear quiz, attitude, and violation drafts on logout
       clearAllDashboardOfflineCache(); // clear offline dashboard snapshot so next account starts clean
+      try {
+        sessionStorage.removeItem('portal_access_code');
+      } catch {
+        // Ignore sessionStorage errors in restricted browsing contexts
+      }
+      try {
+        await storageRemove('portal_guru_session_config');
+      } catch {
+        // Ignore storage removal errors on logout
+      }
+      queryClient?.clear();
     },
     updateUser: (data) => supabase.auth.updateUser({
       password: data.password,
@@ -417,7 +429,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }),
     enableScheduleNotifications,
     disableScheduleNotifications,
-  }), [session, user, userRole, loading, isNotificationsEnabled, enableScheduleNotifications, disableScheduleNotifications]);
+  }), [session, user, userRole, loading, isNotificationsEnabled, enableScheduleNotifications, disableScheduleNotifications, queryClient]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

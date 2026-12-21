@@ -8,8 +8,16 @@ export const createWhatsAppLink = (phoneNumber: string, message: string) => {
     let cleanNumber = phoneNumber.replace(/\D/g, '');
 
     // Ensure Indonesia country code (62)
-    if (cleanNumber.startsWith('0')) {
+    if (cleanNumber.startsWith('0062')) {
+        cleanNumber = '62' + cleanNumber.slice(4);
+    } else if (cleanNumber.startsWith('0')) {
         cleanNumber = '62' + cleanNumber.slice(1);
+    } else if (cleanNumber.startsWith('8')) {
+        cleanNumber = '62' + cleanNumber;
+    }
+
+    if (cleanNumber.length < 8) {
+        return '';
     }
 
     const encodedMessage = encodeURIComponent(message);

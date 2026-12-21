@@ -375,6 +375,8 @@ export interface PromotionPeriodValidationResult {
     errors: string[];
     needsNewTargetYear: boolean;
     suggestedNextYear: SuggestedAcademicYear | null;
+    isSourceSemesterLocked: boolean;
+    isTargetSemesterLocked: boolean;
 }
 
 /**
@@ -529,6 +531,21 @@ export function validatePromotionPeriodSelection(params: {
         errors.push('Semester tujuan harus berbeda dari semester sumber.');
     }
 
+    const isSourceSemesterLocked = Boolean(fromSemester?.is_locked);
+    const isTargetSemesterLocked = Boolean(toSemester?.is_locked);
+
+    if (isSourceSemesterLocked && fromSemester) {
+        errors.push(
+            `Semester sumber (${fromSemester.name}) sedang dikunci. Buka kunci semester terlebih dahulu sebelum mengeksekusi atau membatalkan kenaikan kelas.`
+        );
+    }
+
+    if (isTargetSemesterLocked && toSemester) {
+        errors.push(
+            `Semester tujuan (${toSemester.name}) sedang dikunci. Buka kunci semester terlebih dahulu sebelum mengeksekusi atau membatalkan kenaikan kelas.`
+        );
+    }
+
     if (params.copyTeacherAssignments && (!fromSemester || !toSemester)) {
         errors.push('Semester sumber dan semester tujuan wajib dipilih untuk menyalin penugasan guru.');
     }
@@ -538,6 +555,8 @@ export function validatePromotionPeriodSelection(params: {
         errors,
         needsNewTargetYear,
         suggestedNextYear,
+        isSourceSemesterLocked,
+        isTargetSemesterLocked,
     };
 }
 
@@ -559,6 +578,16 @@ export interface UnmappedClassIssue {
     studentCount: number;
 }
 
+export interface InvalidGradeTargetIssue {
+    classId: string;
+    className: string;
+    sourceGrade: number;
+    targetClassId: string;
+    targetClassName: string;
+    targetGrade: number | null;
+    expectedGrade: number;
+}
+
 export interface PromotionPlanCoverageResult {
     unmappedRegularClasses: UnmappedClassIssue[];
     unmappedRegularStudentCount: number;
@@ -566,6 +595,7 @@ export interface PromotionPlanCoverageResult {
     unrecognizedStudentCount: number;
     unassignedGrade3Count: number;
     emptyTargetClasses: PromotionClassItem[];
+    invalidGradeTargets: InvalidGradeTargetIssue[];
     hasBlockingIssues: boolean;
 }
 
@@ -585,6 +615,7 @@ export function analyzePromotionPlanCoverage(
     const unmappedRegularByClass = new Map<string, number>();
     const unrecognizedByClass = new Map<string, number>();
     const incomingCountByClass = new Map<string, number>();
+    const invalidGradeTargetByClass = new Map<string, InvalidGradeTargetIssue>();
     let unassignedGrade3Count = 0;
 
     for (const student of students) {
@@ -627,9 +658,9 @@ export function analyzePromotionPlanCoverage(
             }
 
             const effectiveTargetId =
-                studentOverride ||
-                draft.classTargetOverrides[fromClass.id] ||
-                rule?.toClassId ||
+                studentOverride ??
+                draft.classTargetOverrides[fromClass.id] ??
+                rule?.toClassId ??
                 null;
 
             if (!effectiveTargetId || !classById.has(effectiveTargetId)) {
@@ -638,6 +669,23 @@ export function analyzePromotionPlanCoverage(
                     (unmappedRegularByClass.get(fromClass.id) || 0) + 1
                 );
                 continue;
+            }
+
+            const targetClass = classById.get(effectiveTargetId)!;
+            const targetGrade =
+                autoMap.classMapping[targetClass.id]?.grade ??
+                extractGradeInfo(targetClass.name, targetClass.grade_level).grade;
+            const expectedGrade = grade + 1;
+            if (targetGrade !== expectedGrade && !invalidGradeTargetByClass.has(fromClass.id)) {
+                invalidGradeTargetByClass.set(fromClass.id, {
+                    classId: fromClass.id,
+                    className: fromClass.name,
+                    sourceGrade: grade,
+                    targetClassId: targetClass.id,
+                    targetClassName: targetClass.name,
+                    targetGrade,
+                    expectedGrade,
+                });
             }
 
             incomingCountByClass.set(
@@ -680,6 +728,8 @@ export function analyzePromotionPlanCoverage(
         return (incomingCountByClass.get(cls.id) || 0) === 0;
     });
 
+    const invalidGradeTargets = Array.from(invalidGradeTargetByClass.values());
+
     return {
         unmappedRegularClasses,
         unmappedRegularStudentCount,
@@ -687,6 +737,7 @@ export function analyzePromotionPlanCoverage(
         unrecognizedStudentCount,
         unassignedGrade3Count,
         emptyTargetClasses,
+        invalidGradeTargets,
         hasBlockingIssues:
             unmappedRegularStudentCount > 0 ||
             unrecognizedStudentCount > 0 ||

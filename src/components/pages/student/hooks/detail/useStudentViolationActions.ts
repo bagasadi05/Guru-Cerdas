@@ -20,6 +20,8 @@ const getViolationSeverityFromCategory = (category?: string): SeverityLevel | nu
     return null;
 };
 
+const LOCKED_SEMESTER_ERROR = 'Semester ini sedang terkunci dan tidak dapat diubah.';
+
 interface UseStudentViolationActionsParams {
     user: AppUser | null;
     studentId: string | undefined;
@@ -32,6 +34,7 @@ interface UseStudentViolationActionsParams {
     violationMutation: any;
     queryClient: QueryClient;
     toast: ReturnType<typeof useToast>;
+    isLocked?: (idOrDate: string | Date) => boolean;
 }
 
 export function useStudentViolationActions({
@@ -45,6 +48,7 @@ export function useStudentViolationActions({
     violationMutation,
     queryClient,
     toast,
+    isLocked,
 }: UseStudentViolationActionsParams) {
     const [duplicateDialog, setDuplicateDialog] = useState<{
         existingViolation: DuplicateViolationData;
@@ -53,62 +57,108 @@ export function useStudentViolationActions({
     const [violationConflictFields, setViolationConflictFields] = useState<string[]>([]);
     const isSubmittingViolationRef = useRef(false);
 
+    const checkSemesterLocked = (semesterId?: string | null, date?: string | null) => {
+        if (!isLocked) return false;
+        if (semesterId && isLocked(semesterId)) return true;
+        if (date && isLocked(date)) return true;
+        return false;
+    };
+
     const executeViolationSubmit = async (
         data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean },
-        options?: { allowDuplicate?: boolean }
+        options?: { allowDuplicate?: boolean; lockAlreadyAcquired?: boolean }
     ) => {
         if (!user || !studentId) return;
+        if (!options?.lockAlreadyAcquired && (isSubmittingViolationRef.current || violationMutation.isPending)) return;
 
-        const selectedViolation = violationList.find(v => v.description === data.description);
         const existingViolationRecord = modalState.type === 'violation' ? modalState.data : null;
-        let evidenceUrl = existingViolationRecord?.evidence_url || null;
+        const targetSemesterId = resolveSubmitSemesterId(existingViolationRecord?.semester_id, selectedSemesterId, activeSemester?.id);
+        if (
+            checkSemesterLocked(targetSemesterId, data.date) ||
+            (existingViolationRecord && checkSemesterLocked(existingViolationRecord.semester_id, existingViolationRecord.date))
+        ) {
+            toast.error(LOCKED_SEMESTER_ERROR);
+            return;
+        }
 
-        if (data.evidence_file) {
-            try {
-                const result = await r2StorageService.uploadFile(data.evidence_file, 'violations');
-                if (existingViolationRecord?.evidence_url) {
-                    await r2StorageService.deleteFile({ publicUrl: existingViolationRecord.evidence_url });
-                }
-                evidenceUrl = result.publicUrl;
-            } catch (error: unknown) {
-                toast.error(`Gagal unggah bukti: ${error instanceof Error ? error.message : String(error)}`);
-                return;
-            }
-        } else if (data.remove_evidence) {
-            if (existingViolationRecord?.evidence_url) {
+        if (!options?.lockAlreadyAcquired) {
+            isSubmittingViolationRef.current = true;
+        }
+
+        try {
+            const selectedViolation = violationList.find(v => v.description === data.description);
+            const oldEvidenceUrl = existingViolationRecord?.evidence_url || null;
+            let evidenceUrl = oldEvidenceUrl;
+            let shouldDeleteOldEvidence = false;
+
+            if (data.evidence_file) {
                 try {
-                    await r2StorageService.deleteFile({ publicUrl: existingViolationRecord.evidence_url });
+                    const result = await r2StorageService.uploadFile(data.evidence_file, 'violations');
+                    evidenceUrl = result.publicUrl;
+                    shouldDeleteOldEvidence = !!oldEvidenceUrl && oldEvidenceUrl !== result.publicUrl;
+                } catch (error: unknown) {
+                    toast.error(`Gagal unggah bukti: ${error instanceof Error ? error.message : String(error)}`);
+                    return;
+                }
+            } else if (data.remove_evidence) {
+                shouldDeleteOldEvidence = !!oldEvidenceUrl;
+                evidenceUrl = null;
+            }
+
+            const violationPayload = {
+                date: data.date,
+                description: data.description,
+                context_notes: data.context_notes || null,
+                points: selectedViolation?.points ?? existingViolationRecord?.points ?? 0,
+                // New records used to fall through to 'general' because there is no
+                // existing record yet; take the code of the chosen violation first.
+                type: selectedViolation?.code || existingViolationRecord?.type || 'general',
+                severity: data.severity || getViolationSeverityFromCategory(selectedViolation?.category) || existingViolationRecord?.severity || null,
+                evidence_url: evidenceUrl,
+                student_id: studentId,
+                user_id: user.id,
+                semester_id: targetSemesterId,
+            };
+
+            const mutationPayload = modalState.type === 'violation' && modalState.data?.id
+                ? { operation: 'edit', data: violationPayload, id: modalState.data.id }
+                : { operation: 'add', data: violationPayload, allowDuplicate: options?.allowDuplicate };
+
+            if (typeof violationMutation.mutateAsync === 'function') {
+                await violationMutation.mutateAsync(mutationPayload);
+            } else {
+                violationMutation.mutate(mutationPayload);
+            }
+
+            if (shouldDeleteOldEvidence && oldEvidenceUrl) {
+                try {
+                    await r2StorageService.deleteFile({ publicUrl: oldEvidenceUrl });
                 } catch (e) {
                     console.warn('Gagal menghapus bukti lama:', e);
                 }
             }
-            evidenceUrl = null;
-        }
-
-        const violationPayload = {
-            date: data.date,
-            description: data.description,
-            context_notes: data.context_notes || null,
-            points: selectedViolation?.points ?? existingViolationRecord?.points ?? 0,
-            // New records used to fall through to 'general' because there is no
-            // existing record yet; take the code of the chosen violation first.
-            type: selectedViolation?.code || existingViolationRecord?.type || 'general',
-            severity: data.severity || getViolationSeverityFromCategory(selectedViolation?.category) || existingViolationRecord?.severity || null,
-            evidence_url: evidenceUrl,
-            student_id: studentId,
-            user_id: user.id,
-            semester_id: resolveSubmitSemesterId(existingViolationRecord?.semester_id, selectedSemesterId, activeSemester?.id),
-        };
-
-        if (modalState.type === 'violation' && modalState.data?.id) {
-            violationMutation.mutate({ operation: 'edit', data: violationPayload, id: modalState.data.id });
-        } else {
-            violationMutation.mutate({ operation: 'add', data: violationPayload, allowDuplicate: options?.allowDuplicate });
+        } catch {
+            // Mutation displays error toast; keep old evidence intact when DB update fails
+        } finally {
+            if (!options?.lockAlreadyAcquired) {
+                isSubmittingViolationRef.current = false;
+            }
         }
     };
 
     const handleViolationSubmit = async (data: ViolationFormValues & { evidence_file?: File; remove_evidence?: boolean }) => {
         if (!user || !studentId || isSubmittingViolationRef.current || violationMutation.isPending) return;
+
+        const existingViolationRecord = modalState.type === 'violation' ? modalState.data : null;
+        const targetSemesterId = resolveSubmitSemesterId(existingViolationRecord?.semester_id, selectedSemesterId, activeSemester?.id);
+        if (
+            checkSemesterLocked(targetSemesterId, data.date) ||
+            (existingViolationRecord && checkSemesterLocked(existingViolationRecord.semester_id, existingViolationRecord.date))
+        ) {
+            toast.error(LOCKED_SEMESTER_ERROR);
+            return;
+        }
+
         isSubmittingViolationRef.current = true;
 
         try {
@@ -166,17 +216,17 @@ export function useStudentViolationActions({
                 }
             }
 
-            await executeViolationSubmit(data);
+            await executeViolationSubmit(data, { lockAlreadyAcquired: true });
         } finally {
             isSubmittingViolationRef.current = false;
         }
     };
 
     const handleDuplicateConfirm = () => {
-        if (duplicateDialog) {
+        if (duplicateDialog && !isSubmittingViolationRef.current && !violationMutation.isPending) {
             const data = duplicateDialog.pendingData;
             setDuplicateDialog(null);
-            executeViolationSubmit(data, { allowDuplicate: true });
+            void executeViolationSubmit(data, { allowDuplicate: true });
         }
     };
 

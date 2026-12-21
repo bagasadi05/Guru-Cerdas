@@ -123,7 +123,7 @@ export const PreviewToolbar: React.FC<PreviewToolbarProps> = ({
             className={`flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium rounded-xl transition-colors border cursor-pointer active:scale-95 ${
               showIdentityEditor
                 ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-inner'
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-750 border-slate-200 dark:border-slate-700'
+                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700'
             }`}
             title="Atur kop surat sekolah dan pihak penandatangan dokumen"
           >

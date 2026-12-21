@@ -111,7 +111,8 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
     const duplicateStudentIds = Array.from(new Set(mappedStudentIds.filter((id, index) => mappedStudentIds.indexOf(id) !== index)));
     const hasDuplicates = duplicateStudentIds.length > 0;
 
-    const hasErrors = validatedRows.some(r => r.selectedStudentId !== '' && r.score.trim() !== '' && !r.validation.isValid) || hasDuplicates;
+    const hasInvalidScores = validatedRows.some(r => r.selectedStudentId !== '' && r.score.trim() !== '' && !r.validation.isValid);
+    const hasErrors = hasInvalidScores;
 
     // Calculate statistics
     const stats = rows.reduce((acc, row) => {
@@ -122,7 +123,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
     }, { exact: 0, fuzzy: 0, unmatched: 0 });
 
     const totalRows = rows.length;
-    const canApply = rows.some(r => r.selectedStudentId !== '') && !hasErrors;
+    const canApply = rows.some(r => r.selectedStudentId !== '') && !hasInvalidScores;
 
     const handleApply = () => {
         const mappedScores: Record<string, string> = {};
@@ -147,26 +148,26 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                     Berikut adalah pratinjau hasil pembacaan berkas Excel Anda. Silakan verifikasi kecocokan nama dan nilai sebelum menerapkannya ke tabel utama.
                 </p>
 
-                {/* Duplicate Student Mapping Banner */}
+                {/* Duplicate Student Mapping Warning Banner */}
                 {hasDuplicates && (
-                    <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 animate-fade-in">
+                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 animate-fade-in">
                         <div className="flex items-start gap-2.5">
-                            <AlertTriangleIcon className="w-5 h-5 text-red-500 mt-0.5 flex-shrink-0" />
+                            <AlertTriangleIcon className="w-5 h-5 text-amber-500 mt-0.5 flex-shrink-0" />
                             <div>
-                                <p className="text-sm font-bold text-red-800 dark:text-red-300">
-                                    Duplikasi Pemetaan Siswa Terdeteksi
+                                <p className="text-sm font-bold text-amber-800 dark:text-amber-300">
+                                    Peringatan: Duplikasi Pemetaan Siswa Terdeteksi
                                 </p>
-                                <p className="text-xs text-red-700 dark:text-red-400 mt-0.5">
+                                <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
                                     Ada beberapa baris dari Excel yang dipetakan ke siswa yang sama: {
                                         duplicateStudentIds.map(id => students.find(s => s.id === id)?.name).filter(Boolean).join(', ')
-                                    }. Harap pilih siswa yang berbeda atau kosongkan pemetaan yang tidak sesuai sebelum melanjutkan.
+                                    }. Jika tidak diubah, nilai pada baris terakhir untuk siswa tersebut yang akan diterapkan.
                                 </p>
                             </div>
                         </div>
                     </div>
                 )}
 
-                {/* Error Banner */}
+                {/* Invalid Score Error Banner */}
                 {hasErrors && (
                     <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 animate-fade-in">
                         <div className="flex items-start gap-2.5">
@@ -204,7 +205,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                 </div>
 
                 {/* Table Container */}
-                <div className="overflow-hidden border border-gray-200 dark:border-gray-700 rounded-xl max-h-[350px] overflow-y-auto">
+                <div className="overflow-x-auto overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-xl max-h-[350px]">
                     <table className="w-full text-sm text-left" aria-label="Tabel Pratinjau Impor Data">
                         <thead className="sticky top-0 bg-gray-50 dark:bg-gray-800 text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-200 dark:border-gray-700 z-10">
                             <tr>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     MessageSquare,
     Send,
@@ -10,8 +10,16 @@ import {
     XCircle,
     Smartphone,
     Clock,
+    Save,
+    AlertCircle,
 } from 'lucide-react';
-import { useTelegramConfig } from '../../../hooks/useTelegramConfig';
+import { useTelegramConfig, TelegramConfig } from '../../../hooks/useTelegramConfig';
+
+const CHAT_ID_REGEX = /^-?\d{1,20}$/;
+
+const TIME_OPTIONS = [
+    '15:00', '16:00', '17:00', '18:00', '19:00', '20:00',
+];
 
 /**
  * Telegram Notification Tab — Admin panel configuration for Telegram bot.
@@ -19,58 +27,198 @@ import { useTelegramConfig } from '../../../hooks/useTelegramConfig';
  * berisi ringkasan seluruh input guru hari itu.
  */
 export const TelegramNotificationTab: React.FC = () => {
-    const { config, updateConfig, sendTest, triggerDailyReport } = useTelegramConfig();
+    const {
+        config,
+        saveConfig,
+        saving = false,
+        error: configError = null,
+        sendTest,
+        triggerDailyReport,
+    } = useTelegramConfig() as ReturnType<typeof useTelegramConfig> & {
+        saveConfig?: (nextConfig: TelegramConfig) => Promise<{ success: boolean; error?: string }>;
+        saving?: boolean;
+        error?: string | null;
+    };
+
+    const [draft, setDraft] = useState<TelegramConfig>(config);
     const [testSending, setTestSending] = useState(false);
     const [reportSending, setReportSending] = useState(false);
+    const [localSaving, setLocalSaving] = useState(false);
+    const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+    const lastSyncedRef = useRef<TelegramConfig>(config);
+
+    // Sync local draft with server config whenever server config updates and user hasn't edited locally
+    useEffect(() => {
+        const prev = lastSyncedRef.current;
+        const draftMatchesPrev =
+            draft.chatId === prev.chatId &&
+            draft.enabled === prev.enabled &&
+            draft.dailyReportTime === prev.dailyReportTime;
+        const configChanged =
+            config.chatId !== prev.chatId ||
+            config.enabled !== prev.enabled ||
+            config.dailyReportTime !== prev.dailyReportTime;
+
+        if (configChanged && draftMatchesPrev) {
+            setDraft(config);
+            lastSyncedRef.current = config;
+        }
+    }, [config, draft]);
+
+    const trimmedChatId = draft.chatId.trim();
+    const chatIdError =
+        trimmedChatId.length > 0 && !CHAT_ID_REGEX.test(trimmedChatId)
+            ? 'Format Chat ID tidak valid. Gunakan angka 1–20 digit (opsional tanda minus di depan untuk grup).'
+            : null;
+    const isChatIdValid = trimmedChatId.length > 0 && CHAT_ID_REGEX.test(trimmedChatId);
+
+    const isDirty =
+        draft.enabled !== config.enabled ||
+        draft.chatId !== config.chatId ||
+        draft.dailyReportTime !== config.dailyReportTime;
+
+    const isSaving = saving || localSaving;
+
+    const handleSaveConfig = async () => {
+        if (isSaving || chatIdError || !isDirty) return;
+        if (draft.enabled && !isChatIdValid) {
+            setFeedback({
+                type: 'error',
+                message: 'Telegram Chat ID wajib diisi dengan format valid sebelum mengaktifkan laporan harian.',
+            });
+            return;
+        }
+
+        const nextConfig: TelegramConfig = {
+            enabled: draft.enabled,
+            chatId: trimmedChatId,
+            dailyReportTime: draft.dailyReportTime,
+        };
+
+        setLocalSaving(true);
+        setFeedback(null);
+        try {
+            if (typeof saveConfig === 'function') {
+                const res = await saveConfig(nextConfig);
+                if (res?.success) {
+                    setDraft(nextConfig);
+                    lastSyncedRef.current = nextConfig;
+                    setFeedback({ type: 'success', message: 'Konfigurasi Telegram berhasil disimpan.' });
+                } else {
+                    setFeedback({
+                        type: 'error',
+                        message: res?.error || 'Gagal menyimpan konfigurasi Telegram.',
+                    });
+                }
+            } else {
+                setFeedback({
+                    type: 'error',
+                    message: 'Fungsi penyimpanan konfigurasi belum tersedia.',
+                });
+            }
+        } catch (err: unknown) {
+            setFeedback({
+                type: 'error',
+                message: err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi Telegram.',
+            });
+        } finally {
+            setLocalSaving(false);
+        }
+    };
 
     const handleSendTest = async () => {
+        if (testSending || !isChatIdValid || isDirty) return;
         setTestSending(true);
-        await sendTest();
-        setTestSending(false);
+        try {
+            await sendTest();
+        } finally {
+            setTestSending(false);
+        }
     };
 
     const handleTriggerReport = async () => {
+        if (reportSending || !isChatIdValid || isDirty) return;
         setReportSending(true);
-        await triggerDailyReport();
-        setReportSending(false);
+        try {
+            await triggerDailyReport();
+        } finally {
+            setReportSending(false);
+        }
     };
-
-    const timeOptions = [
-        '15:00', '16:00', '17:00', '18:00', '19:00', '20:00',
-    ];
 
     return (
         <div className="space-y-6">
             {/* Header */}
-            <div className="flex items-center gap-3 mb-2">
-                <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center">
-                    <MessageSquare size={22} className="text-sky-600 dark:text-sky-400" />
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+                <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center shrink-0">
+                        <MessageSquare size={22} className="text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                    </div>
+                    <div>
+                        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Notifikasi Telegram</h2>
+                        <p className="text-sm text-gray-600 dark:text-gray-300">Admin menerima laporan harian via bot Telegram setiap sore.</p>
+                    </div>
                 </div>
-                <div>
-                    <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Notifikasi Telegram</h2>
-                    <p className="text-sm text-gray-500">Admin menerima laporan harian via bot Telegram setiap sore.</p>
-                </div>
+                {isDirty && (
+                    <span
+                        role="status"
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                    >
+                        <AlertCircle size={14} aria-hidden="true" />
+                        Perubahan belum disimpan
+                    </span>
+                )}
             </div>
+
+            {/* Inline Save / Error Feedback */}
+            {(feedback || configError) && (
+                <div
+                    role={feedback?.type === 'success' ? 'status' : 'alert'}
+                    className={`flex items-start gap-2.5 p-4 rounded-xl border text-sm ${
+                        feedback?.type === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-900/20 dark:border-emerald-800 dark:text-emerald-200'
+                            : 'bg-red-50 border-red-200 text-red-800 dark:bg-red-900/20 dark:border-red-800 dark:text-red-200'
+                    }`}
+                >
+                    {feedback?.type === 'success' ? (
+                        <CheckCircle2 size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
+                    ) : (
+                        <AlertCircle size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
+                    )}
+                    <span>{feedback?.message || configError}</span>
+                </div>
+            )}
 
             {/* Main toggle */}
             <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-6">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                        <Bell size={20} className="text-gray-500" />
+                        <Bell size={20} className="text-gray-600 dark:text-gray-300 shrink-0" aria-hidden="true" />
                         <div>
-                            <p className="font-medium text-gray-900 dark:text-white">Aktifkan Laporan Harian</p>
-                            <p className="text-sm text-gray-500">Kirim ringkasan input guru hari ini via Telegram</p>
+                            <p id="telegram-enabled-label" className="font-medium text-gray-900 dark:text-white">
+                                Aktifkan Laporan Harian
+                            </p>
+                            <p className="text-sm text-gray-600 dark:text-gray-300">
+                                Kirim ringkasan input guru hari ini via Telegram
+                            </p>
                         </div>
                     </div>
                     <button
-                        onClick={() => updateConfig({ enabled: !config.enabled })}
-                        className="focus:outline-none"
-                        aria-label={config.enabled ? 'Nonaktifkan laporan harian' : 'Aktifkan laporan harian'}
+                        type="button"
+                        role="switch"
+                        aria-checked={draft.enabled}
+                        aria-labelledby="telegram-enabled-label"
+                        onClick={() => {
+                            setDraft((prev) => ({ ...prev, enabled: !prev.enabled }));
+                            if (feedback) setFeedback(null);
+                        }}
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                     >
-                        {config.enabled ? (
-                            <ToggleRight size={44} className="text-sky-500" />
+                        {draft.enabled ? (
+                            <ToggleRight size={44} className="text-sky-600 dark:text-sky-400" aria-hidden="true" />
                         ) : (
-                            <ToggleLeft size={44} className="text-gray-300 dark:text-gray-600" />
+                            <ToggleLeft size={44} className="text-gray-400 dark:text-gray-500" aria-hidden="true" />
                         )}
                     </button>
                 </div>
@@ -79,81 +227,141 @@ export const TelegramNotificationTab: React.FC = () => {
             {/* Chat ID */}
             <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-6">
                 <div className="flex items-center gap-3 mb-4">
-                    <Smartphone size={20} className="text-gray-500" />
+                    <Smartphone size={20} className="text-gray-600 dark:text-gray-300 shrink-0" aria-hidden="true" />
                     <div>
-                        <p className="font-medium text-gray-900 dark:text-white">Telegram Chat ID</p>
-                        <p className="text-sm text-gray-500">ID penerima laporan harian (bisa angka positif untuk user, negatif untuk grup)</p>
+                        <label
+                            htmlFor="telegram-chat-id"
+                            className="block font-medium text-gray-900 dark:text-white"
+                        >
+                            Telegram Chat ID
+                        </label>
+                        <p className="text-sm text-gray-600 dark:text-gray-300">
+                            ID penerima laporan harian (angka positif untuk user, negatif untuk grup)
+                        </p>
                     </div>
                 </div>
                 <input
+                    id="telegram-chat-id"
                     type="text"
-                    value={config.chatId}
-                    onChange={(e) => updateConfig({ chatId: e.target.value.replace(/[^\d-]/g, '') })}
+                    inputMode="numeric"
+                    value={draft.chatId}
+                    onChange={(e) => {
+                        setDraft((prev) => ({ ...prev, chatId: e.target.value.replace(/[^\d-]/g, '') }));
+                        if (feedback) setFeedback(null);
+                    }}
                     placeholder="123456789"
-                    maxLength={20}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-sky-500 focus:border-transparent outline-none transition-all"
+                    maxLength={21}
+                    aria-invalid={!!chatIdError}
+                    aria-describedby={chatIdError ? 'telegram-chat-id-error' : 'telegram-chat-id-help'}
+                    className={`w-full px-4 py-3 rounded-xl border bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:border-transparent outline-none transition-all ${
+                        chatIdError
+                            ? 'border-red-400 dark:border-red-500 focus:ring-red-500'
+                            : 'border-gray-200 dark:border-gray-600 focus:ring-sky-500'
+                    }`}
                 />
-                <p className="mt-2 text-xs text-gray-400">
-                    Cara mendapat Chat ID: kirim pesan apa pun ke bot <span className="font-mono">@userinfobot</span> di Telegram,
-                    lalu salin angka "Id" yang ditampilkan bot.
-                </p>
+                {chatIdError ? (
+                    <p id="telegram-chat-id-error" role="alert" className="mt-2 text-xs font-medium text-red-700 dark:text-red-300">
+                        {chatIdError}
+                    </p>
+                ) : (
+                    <p id="telegram-chat-id-help" className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+                        Cara mendapat Chat ID: kirim pesan apa pun ke bot <span className="font-mono font-semibold">@userinfobot</span> di Telegram,
+                        lalu salin angka &ldquo;Id&rdquo; yang ditampilkan bot.
+                    </p>
+                )}
             </div>
 
             {/* Jam Pengiriman */}
             <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-6">
                 <div className="flex items-center gap-3 mb-4">
-                    <Clock size={20} className="text-gray-500" />
+                    <Clock size={20} className="text-gray-600 dark:text-gray-300 shrink-0" aria-hidden="true" />
                     <div>
                         <p className="font-medium text-gray-900 dark:text-white">Jam Pengiriman Laporan</p>
-                        <p className="text-sm text-gray-500">Laporan dikirim setiap hari pada jam ini (WIB)</p>
+                        <p className="text-sm text-gray-600 dark:text-gray-300">Laporan dikirim setiap hari pada jam ini (WIB)</p>
                     </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                    {timeOptions.map((time) => (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Pilihan jam pengiriman laporan">
+                    {TIME_OPTIONS.map((time) => (
                         <button
+                            type="button"
                             key={time}
-                            onClick={() => updateConfig({ dailyReportTime: time })}
-                            className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
-                                config.dailyReportTime === time
+                            aria-pressed={draft.dailyReportTime === time}
+                            onClick={() => {
+                                setDraft((prev) => ({ ...prev, dailyReportTime: time }));
+                                if (feedback) setFeedback(null);
+                            }}
+                            className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+                                draft.dailyReportTime === time
                                     ? 'bg-sky-600 text-white'
-                                    : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-sky-50 dark:hover:bg-sky-900/20'
+                                    : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-sky-50 dark:hover:bg-sky-900/20'
                             }`}
                         >
                             {time} WIB
                         </button>
                     ))}
                 </div>
-                <p className="mt-3 text-xs text-gray-400">
-                    Perubahan jam kirim diterapkan segera (jadwal pg_cron diperbarui otomatis, WIB).
+                <p className="mt-3 text-xs text-gray-600 dark:text-gray-300">
+                    Perubahan jam kirim diterapkan setelah klik &ldquo;Simpan Konfigurasi&rdquo; (jadwal pg_cron diperbarui otomatis, WIB).
                 </p>
+            </div>
+
+            {/* Save Configuration Action Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5">
+                <p className="text-sm text-gray-600 dark:text-gray-300">
+                    {isDirty
+                        ? 'Anda memiliki perubahan yang belum disimpan ke server.'
+                        : 'Semua perubahan konfigurasi telah tersimpan.'}
+                </p>
+                <button
+                    type="button"
+                    onClick={handleSaveConfig}
+                    disabled={!isDirty || isSaving || !!chatIdError}
+                    className="flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 disabled:text-gray-600 dark:disabled:text-gray-400 disabled:cursor-not-allowed text-white rounded-xl text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                >
+                    {isSaving ? (
+                        <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                        <Save size={18} aria-hidden="true" />
+                    )}
+                    {isSaving ? 'Menyimpan...' : 'Simpan Konfigurasi'}
+                </button>
             </div>
 
             {/* Test Button */}
             <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-6">
-                <p className="font-medium text-gray-900 dark:text-white mb-3">Uji Kirim Pesan</p>
-                <p className="text-sm text-gray-500 mb-4">Kirim pesan uji coba ke chat ID di atas untuk memastikan koneksi berfungsi.</p>
+                <p className="font-medium text-gray-900 dark:text-white mb-2">Uji Kirim Pesan</p>
+                <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+                    Kirim pesan uji coba ke Chat ID yang sudah disimpan untuk memastikan koneksi berfungsi.
+                </p>
+                {isDirty && (
+                    <p className="mb-3 text-xs font-medium text-amber-800 dark:text-amber-300">
+                        Simpan konfigurasi terlebih dahulu sebelum mengirim pesan uji coba atau laporan manual.
+                    </p>
+                )}
                 <div className="flex flex-wrap gap-3">
                     <button
+                        type="button"
                         onClick={handleSendTest}
-                        disabled={testSending || !config.chatId}
-                        className="flex items-center gap-2 px-5 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white rounded-xl text-sm font-medium transition-colors"
+                        disabled={testSending || !isChatIdValid || isDirty}
+                        className="flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 disabled:text-gray-600 dark:disabled:text-gray-400 disabled:cursor-not-allowed text-white rounded-xl text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                     >
                         {testSending ? (
-                            <Loader2 size={18} className="animate-spin" />
+                            <Loader2 size={18} className="animate-spin" aria-hidden="true" />
                         ) : (
-                            <Send size={18} />
+                            <Send size={18} aria-hidden="true" />
                         )}
                         {testSending ? 'Mengirim...' : 'Kirim Pesan Uji Coba'}
                     </button>
                     <button
+                        type="button"
                         onClick={handleTriggerReport}
-                        disabled={reportSending || !config.chatId}
-                        className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white rounded-xl text-sm font-medium transition-colors"
+                        disabled={reportSending || !isChatIdValid || isDirty}
+                        className="flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 disabled:text-gray-600 dark:disabled:text-gray-400 disabled:cursor-not-allowed text-white rounded-xl text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
                         {reportSending ? (
-                            <Loader2 size={18} className="animate-spin" />
+                            <Loader2 size={18} className="animate-spin" aria-hidden="true" />
                         ) : (
-                            <Bell size={18} />
+                            <Bell size={18} aria-hidden="true" />
                         )}
                         {reportSending ? 'Mengirim...' : 'Kirim Laporan Harian Sekarang'}
                     </button>
@@ -162,30 +370,32 @@ export const TelegramNotificationTab: React.FC = () => {
                 {/* Status indicators */}
                 <div className="mt-4 space-y-2">
                     <div className="flex items-center gap-2 text-sm">
-                        {config.chatId ? (
-                            <CheckCircle2 size={16} className="text-emerald-500" />
+                        {isChatIdValid ? (
+                            <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                         ) : (
-                            <XCircle size={16} className="text-amber-500" />
+                            <XCircle size={16} className="text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
                         )}
-                        <span className="text-gray-600 dark:text-gray-400">
-                            {config.chatId
-                                ? `Chat ID: ${config.chatId}`
-                                : 'Telegram chat ID belum diisi'}
+                        <span className="text-gray-700 dark:text-gray-300">
+                            {isChatIdValid
+                                ? `Chat ID: ${trimmedChatId}`
+                                : chatIdError
+                                    ? 'Telegram Chat ID tidak valid'
+                                    : 'Telegram Chat ID belum diisi'}
                         </span>
                     </div>
                     <div className="flex items-center gap-2 text-sm">
                         {config.enabled ? (
-                            <CheckCircle2 size={16} className="text-emerald-500" />
+                            <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                         ) : (
-                            <XCircle size={16} className="text-gray-400" />
+                            <XCircle size={16} className="text-gray-500 dark:text-gray-400 shrink-0" aria-hidden="true" />
                         )}
-                        <span className="text-gray-600 dark:text-gray-400">
-                            Laporan harian {config.enabled ? 'aktif' : 'nonaktif'}
+                        <span className="text-gray-700 dark:text-gray-300">
+                            Laporan harian tersimpan: {config.enabled ? 'aktif' : 'nonaktif'}
                         </span>
                     </div>
                     <div className="flex items-center gap-2 text-sm">
-                        <Clock size={16} className="text-gray-400" />
-                        <span className="text-gray-600 dark:text-gray-400">
+                        <Clock size={16} className="text-gray-600 dark:text-gray-300 shrink-0" aria-hidden="true" />
+                        <span className="text-gray-700 dark:text-gray-300">
                             Dikirim setiap hari pukul {config.dailyReportTime} WIB
                         </span>
                     </div>

@@ -493,7 +493,7 @@ export const RapotanStudentDetail: React.FC<RapotanStudentDetailProps> = ({
           title="Rapor BINTANG, Prestasi & Sosial"
           summary={socialSummary}
           badge={
-            hasBintang ? (
+            hasBintang && (!isParentMode || card.bintangLatest.isPublished) ? (
               <span
                 className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
                   card.bintangLatest.isPublished
@@ -507,38 +507,46 @@ export const RapotanStudentDetail: React.FC<RapotanStudentDetailProps> = ({
           }
         >
           <div className="space-y-3">
-            {card.bintangTrend.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                  <span>Tren bulanan (Adab / Disiplin / Rapi)</span>
-                  {card.bintangTrend.some((m) => !m.isPublished) && <span>* belum terbit (draft)</span>}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {card.bintangTrend.map((m, idx) => (
-                    <div
-                      key={`${m.monthLabel}-${idx}`}
-                      className={`rounded-xl border px-3 py-1.5 text-center text-xs ${
-                        m.isPublished
-                          ? 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40'
-                          : 'border-dashed border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-amber-950/20'
-                      }`}
-                    >
-                      <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                        {m.monthLabel}
-                        {m.isPublished ? '' : '*'}
+            {(() => {
+              const visibleTrend = isParentMode
+                ? card.bintangTrend.filter((m) => m.isPublished)
+                : card.bintangTrend;
+              if (visibleTrend.length === 0) return null;
+              return (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>Tren bulanan (Adab / Disiplin / Rapi)</span>
+                    {!isParentMode && visibleTrend.some((m) => !m.isPublished) && (
+                      <span>* belum terbit (draft)</span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {visibleTrend.map((m, idx) => (
+                      <div
+                        key={`${m.monthLabel}-${idx}`}
+                        className={`rounded-xl border px-3 py-1.5 text-center text-xs ${
+                          m.isPublished
+                            ? 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40'
+                            : 'border-dashed border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-amber-950/20'
+                        }`}
+                      >
+                        <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                          {m.monthLabel}
+                          {m.isPublished ? '' : '*'}
+                        </div>
+                        <div className="font-bold tracking-wide mt-0.5">
+                          <span className={bintangGradeClass(m.adab)}>{m.adab}</span>
+                          <span className="text-slate-300 dark:text-slate-600 mx-0.5">/</span>
+                          <span className={bintangGradeClass(m.kedisiplinan)}>{m.kedisiplinan}</span>
+                          <span className="text-slate-300 dark:text-slate-600 mx-0.5">/</span>
+                          <span className={bintangGradeClass(m.kerapian)}>{m.kerapian}</span>
+                        </div>
                       </div>
-                      <div className="font-bold tracking-wide mt-0.5">
-                        <span className={bintangGradeClass(m.adab)}>{m.adab}</span>
-                        <span className="text-slate-300 dark:text-slate-600 mx-0.5">/</span>
-                        <span className={bintangGradeClass(m.kedisiplinan)}>{m.kedisiplinan}</span>
-                        <span className="text-slate-300 dark:text-slate-600 mx-0.5">/</span>
-                        <span className={bintangGradeClass(m.kerapian)}>{m.kerapian}</span>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {hasBintangNotes && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
@@ -680,12 +688,12 @@ export const RapotanStudentDetail: React.FC<RapotanStudentDetailProps> = ({
                     <span className="font-medium text-slate-800 dark:text-slate-100">
                       {v.description}
                     </span>
-                    {v.context && (
+                    {!isParentMode && v.context && (
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         Keterangan: {v.context}
                       </p>
                     )}
-                    {v.followUp && (
+                    {!isParentMode && v.followUp && (
                       <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">
                         Tindak lanjut: {v.followUp}
                       </p>
@@ -707,13 +715,13 @@ export const RapotanStudentDetail: React.FC<RapotanStudentDetailProps> = ({
       {!isParentMode && (
         <div className="space-y-1 pt-1">
           <label
-            htmlFor="rapotan-parent-note"
+            htmlFor={`rapotan-parent-note-${card.id}`}
             className="block text-xs font-medium text-slate-600 dark:text-slate-400"
           >
             Catatan Masukan Wali Murid (Tersimpan Otomatis)
           </label>
           <textarea
-            id="rapotan-parent-note"
+            id={`rapotan-parent-note-${card.id}`}
             rows={2}
             value={parentNote}
             onChange={(e) => onNoteChange(e.target.value)}

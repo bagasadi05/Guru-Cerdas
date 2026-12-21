@@ -29,10 +29,11 @@ const { MockWorkbook, workbookInstances } = vi.hoisted(() => {
         getColumn: vi.fn(() => ({ width: 0 })),
         views: [],
     });
-    const workbookInstances: { creator: string | null; addWorksheet: ReturnType<typeof vi.fn>; xlsx: { writeBuffer: ReturnType<typeof vi.fn> } }[] = [];
+    const workbookInstances: { creator: string | null; addWorksheet: ReturnType<typeof vi.fn>; getWorksheet: ReturnType<typeof vi.fn>; xlsx: { writeBuffer: ReturnType<typeof vi.fn> } }[] = [];
     const MockWorkbook = class {
         creator: string | null = null;
         addWorksheet = vi.fn(() => makeWorksheet());
+        getWorksheet = vi.fn(() => undefined);
         xlsx = { writeBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(0)) };
         constructor() {
             workbookInstances.push(this);

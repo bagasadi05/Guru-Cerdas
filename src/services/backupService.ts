@@ -1,12 +1,12 @@
 /**
  * Backup and Restore Service
- * 
+ *
  * This module provides functionality for exporting and importing complete database backups
  * for the Portal Guru application. Backups include all user data across multiple tables
  * and can be used for data migration, disaster recovery, or archival purposes.
- * 
+ *
  * Backups are exported as JSON files with versioning support for future compatibility.
- * 
+ *
  * @module services/backupService
  * @since 1.0.0
  */
@@ -16,23 +16,13 @@ import { Database } from './database.types';
 
 /**
  * Structure of a complete database backup.
- * 
- * This type defines the format of exported backup files, including versioning
- * information and all user data from relevant database tables.
- * 
- * @typedef {Object} BackupData
- * @property {number} version - Backup format version for compatibility checking
- * @property {number} timestamp - Unix timestamp when backup was created
- * @property {Object} data - Container for all backed up data
- * @property {Array} data.students - All student records
- * @property {Array} data.classes - All class records
- * @property {Array} data.attendance - All attendance records
- * @property {Array} data.academic_records - All academic performance records
- * @property {Array} data.violations - All behavioral violation records
- * @property {Array} data.quiz_points - All quiz and activity point records
- * @property {Array} data.reports - All report records
- * 
- * @since 1.0.0
+ *
+ * Scope & metadata table exclusion:
+ * Backups only include teacher-owned operational tables listed in `BACKUP_TABLES`.
+ * Global/system and device-scoped metadata tables are intentionally excluded so
+ * restoring a backup cannot overwrite school-wide or security state:
+ * - `user_roles`, `school_info`, `academic_years`, `semesters` (global/admin metadata)
+ * - `user_settings`, `user_notification_preferences`, `push_subscriptions` (account/device preferences)
  */
 type BackupData = {
     version: number;
@@ -47,7 +37,7 @@ type BackupData = {
         reports: Database['public']['Tables']['reports']['Row'][];
         tasks: Database['public']['Tables']['tasks']['Row'][];
         schedules: Database['public']['Tables']['schedules']['Row'][];
-    }
+    };
 };
 
 /**
@@ -63,28 +53,120 @@ export type ValidationResult = {
     }[];
 };
 
+export const BACKUP_VERSION = 2;
+const EXPORT_PAGE_SIZE = 1000;
+export const MAX_BACKUP_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
+const MAX_ROW_ERRORS_PER_TABLE = 5;
+
+const BACKUP_TABLES: readonly (keyof BackupData['data'])[] = [
+    'students',
+    'classes',
+    'attendance',
+    'academic_records',
+    'violations',
+    'quiz_points',
+    'reports',
+    'tasks',
+    'schedules',
+];
+
 /**
- * Current backup format version.
- * 
- * This version number is included in all backup files and can be used
- * to handle format changes in future versions of the application.
- * 
- * @constant {number}
- * @since 1.0.0
+ * Required non-null fields per table matching Supabase Insert schema
+ * (excluding `user_id`, which is checked/scoped during restore).
  */
-const BACKUP_VERSION = 2;
+const REQUIRED_FIELDS: Record<keyof BackupData['data'], readonly string[]> = {
+    students: ['name'],
+    classes: ['name'],
+    attendance: ['date', 'status', 'student_id'],
+    academic_records: ['notes', 'score', 'student_id', 'subject'],
+    violations: ['date', 'description', 'points', 'student_id'],
+    quiz_points: ['max_points', 'points', 'quiz_date', 'quiz_name', 'student_id'],
+    reports: ['date', 'notes', 'student_id', 'title'],
+    tasks: ['title'],
+    schedules: ['class_id', 'day', 'end_time', 'start_time', 'subject'],
+};
 
 const LIVE_COLUMNS: Record<keyof BackupData['data'], readonly string[]> = {
-    students: ['id', 'name', 'user_id', 'class_id', 'gender', 'avatar_url', 'access_code', 'parent_name', 'parent_phone', 'nis', 'nisn', 'birth_date', 'created_at', 'deleted_at'],
-    classes: ['id', 'name', 'user_id', 'created_at', 'deleted_at'],
-    attendance: ['id', 'student_id', 'user_id', 'date', 'status', 'notes', 'semester_id', 'created_at', 'deleted_at'],
-    academic_records: ['id', 'student_id', 'user_id', 'subject', 'score', 'assessment_name', 'notes', 'semester_id', 'version', 'created_at', 'deleted_at'],
-    violations: ['id', 'student_id', 'user_id', 'date', 'description', 'points', 'type', 'severity', 'semester_id', 'follow_up_status', 'follow_up_notes', 'evidence_url', 'parent_notified', 'parent_notified_at', 'created_at', 'deleted_at'],
-    quiz_points: ['id', 'student_id', 'user_id', 'quiz_date', 'quiz_name', 'subject', 'points', 'max_points', 'category', 'is_used', 'used_at', 'used_for_subject', 'semester_id', 'created_at', 'deleted_at'],
-    reports: ['id', 'student_id', 'user_id', 'title', 'notes', 'date', 'category', 'tags', 'attachment_url', 'created_at'],
-    tasks: ['id', 'user_id', 'title', 'description', 'due_date', 'status', 'created_at', 'deleted_at'],
-    schedules: ['id', 'user_id', 'day', 'subject', 'start_time', 'end_time', 'class_id', 'created_at'],
+    students: [
+        'access_code', 'avatar_url', 'birth_date', 'class_id', 'created_at',
+        'deleted_at', 'gender', 'graduation_year', 'id', 'last_class_name',
+        'name', 'nis', 'nisn', 'parent_name', 'parent_phone', 'status', 'user_id',
+    ],
+    classes: [
+        'academic_year', 'created_at', 'deleted_at', 'grade_level', 'id',
+        'is_archived', 'name', 'updated_at', 'user_id', 'wali_kelas_id',
+    ],
+    attendance: [
+        'created_at', 'date', 'deleted_at', 'id', 'notes',
+        'official_at', 'official_by', 'official_status', 'semester_id',
+        'status', 'student_id', 'teacher_id', 'teacher_status', 'user_id',
+    ],
+    academic_records: [
+        'assessment_name', 'created_at', 'deleted_at', 'id', 'notes',
+        'score', 'semester_id', 'student_id', 'subject', 'user_id', 'version',
+    ],
+    violations: [
+        'context_notes', 'created_at', 'date', 'deleted_at', 'description',
+        'evidence_url', 'follow_up_notes', 'follow_up_status', 'id',
+        'parent_notified', 'parent_notified_at', 'points', 'semester_id',
+        'severity', 'student_id', 'type', 'user_id',
+    ],
+    quiz_points: [
+        'category', 'created_at', 'deleted_at', 'id', 'is_used',
+        'max_points', 'points', 'quiz_date', 'quiz_name', 'semester_id',
+        'student_id', 'subject', 'used_at', 'used_for_subject', 'user_id',
+    ],
+    reports: [
+        'attachment_url', 'category', 'created_at', 'date', 'deleted_at',
+        'id', 'notes', 'student_id', 'tags', 'title', 'user_id',
+    ],
+    tasks: [
+        'class_id', 'completed', 'created_at', 'deleted_at', 'description',
+        'due_date', 'id', 'status', 'title', 'updated_at', 'user_id',
+    ],
+    schedules: [
+        'class_id', 'created_at', 'day', 'deleted_at', 'end_time',
+        'id', 'reminded', 'room', 'start_time', 'subject', 'updated_at', 'user_id',
+    ],
 };
+
+function getLocalDateString(date: Date = new Date()): string {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function sanitizeFilename(filename: string): string {
+    const cleaned = filename.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
+    return cleaned || `portal-guru-backup-${getLocalDateString()}.json`;
+}
+
+async function fetchAllUserRows<T>(table: keyof BackupData['data'], userId: string): Promise<T[]> {
+    const rows: T[] = [];
+    let offset = 0;
+
+    while (true) {
+        const { data, error } = await (supabase.from(table) as any)
+            .select('*')
+            .eq('user_id', userId)
+            .range(offset, offset + EXPORT_PAGE_SIZE - 1);
+
+        if (error) {
+            throw new Error(`Export failed on ${table}: ${error.message}`);
+        }
+
+        const page = (data || []) as T[];
+        rows.push(...page);
+
+        if (page.length < EXPORT_PAGE_SIZE) {
+            break;
+        }
+        offset += EXPORT_PAGE_SIZE;
+    }
+
+    return rows;
+}
 
 const sanitizeRowsForTable = <T extends Record<string, unknown>>(
     table: keyof BackupData['data'],
@@ -101,45 +183,137 @@ const sanitizeRowsForTable = <T extends Record<string, unknown>>(
 };
 
 /**
- * Validate backup file structure before import
+ * Validate backup file structure before import.
  *
- * @param {unknown} data - Parsed backup JSON payload to validate.
- * @returns {ValidationResult} Validation errors, warnings, and table preview metadata.
+ * @param data Parsed JSON backup payload
+ * @param currentUserId Optional authenticated user ID to detect cross-account rows upfront
  */
-export const validateBackup = (data: unknown): ValidationResult => {
+export const validateBackup = (data: unknown, currentUserId?: string): ValidationResult => {
     const errors: string[] = [];
     const warnings: string[] = [];
     const preview: { table: string; count: number }[] = [];
 
-    if (!data || typeof data !== 'object') {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
         return { isValid: false, errors: ['File backup tidak valid: bukan objek JSON'], warnings };
     }
 
     const backup = data as Partial<BackupData>;
 
-    if (!backup.version) {
+    if (backup.version === undefined || backup.version === null) {
         errors.push('File backup tidak memiliki informasi versi');
+    } else if (typeof backup.version !== 'number' || !Number.isInteger(backup.version) || backup.version < 1) {
+        errors.push(`Versi file backup tidak valid (${String(backup.version)})`);
+    } else if (backup.version > BACKUP_VERSION) {
+        errors.push(
+            `Versi backup (${backup.version}) lebih baru dari versi yang didukung (${BACKUP_VERSION}). Perbarui aplikasi sebelum memulihkan.`
+        );
     } else if (backup.version < BACKUP_VERSION) {
         warnings.push(`Versi backup (${backup.version}) lebih lama dari versi saat ini (${BACKUP_VERSION})`);
     }
 
-    if (!backup.timestamp) {
+    if (backup.timestamp === undefined || backup.timestamp === null) {
         warnings.push('File backup tidak memiliki timestamp');
+    } else if (typeof backup.timestamp !== 'number' || !Number.isFinite(backup.timestamp) || backup.timestamp <= 0) {
+        warnings.push('Format timestamp backup tidak valid');
     }
 
-    if (!backup.data || typeof backup.data !== 'object') {
+    if (!backup.data || typeof backup.data !== 'object' || Array.isArray(backup.data)) {
         errors.push('File backup tidak memiliki data');
     } else {
-        const tables = ['students', 'classes', 'attendance', 'academic_records', 'violations', 'quiz_points', 'reports', 'tasks', 'schedules'];
-        tables.forEach(table => {
-            const tableData = backup.data?.[table as keyof typeof backup.data];
-            if (tableData) {
-                if (!Array.isArray(tableData)) {
-                    errors.push(`Data ${table} harus berupa array`);
-                } else if (tableData.length > 0) {
-                    preview.push({ table, count: tableData.length });
-                }
+        const knownTables = new Set<string>(BACKUP_TABLES);
+        const extraTables = Object.keys(backup.data).filter((key) => !knownTables.has(key));
+        if (extraTables.length > 0) {
+            warnings.push(
+                `Tabel tidak dikenal atau metadata yang dikecualikan akan diabaikan saat pemulihan: ${extraTables.join(', ')}`
+            );
+        }
+
+        BACKUP_TABLES.forEach((table) => {
+            const tableData = (backup.data as Record<string, unknown>)[table];
+            if (tableData === undefined || tableData === null) {
+                return;
             }
+            if (!Array.isArray(tableData)) {
+                errors.push(`Data ${table} harus berupa array`);
+                return;
+            }
+            if (tableData.length === 0) {
+                return;
+            }
+
+            const seenIds = new Set<string>();
+            const requiredFields = REQUIRED_FIELDS[table];
+            let tableErrorCount = 0;
+            let suppressedErrorCount = 0;
+            let userMismatchCount = 0;
+            let duplicateIdCount = 0;
+
+            const pushTableError = (msg: string) => {
+                if (tableErrorCount < MAX_ROW_ERRORS_PER_TABLE) {
+                    errors.push(msg);
+                    tableErrorCount++;
+                } else {
+                    suppressedErrorCount++;
+                }
+            };
+
+            tableData.forEach((rawRow, idx) => {
+                if (!rawRow || typeof rawRow !== 'object' || Array.isArray(rawRow)) {
+                    pushTableError(`Baris ${idx + 1} pada ${table} tidak valid (harus berupa objek)`);
+                    return;
+                }
+
+                const row = rawRow as Record<string, unknown>;
+
+                if (Object.prototype.hasOwnProperty.call(row, 'id') && row.id !== undefined && row.id !== null) {
+                    if ((typeof row.id !== 'string' && typeof row.id !== 'number') || String(row.id).trim() === '') {
+                        pushTableError(`Baris ${idx + 1} pada ${table} memiliki kolom id tidak valid`);
+                    } else {
+                        const normalizedId = String(row.id);
+                        if (seenIds.has(normalizedId)) {
+                            duplicateIdCount++;
+                            if (duplicateIdCount <= MAX_ROW_ERRORS_PER_TABLE) {
+                                pushTableError(`ID duplikat "${normalizedId}" ditemukan pada tabel ${table} (baris ${idx + 1})`);
+                            }
+                        } else {
+                            seenIds.add(normalizedId);
+                        }
+                    }
+                }
+
+                for (const field of requiredFields) {
+                    const value = row[field];
+                    const isEmptyString = field !== 'notes' && typeof value === 'string' && value.trim() === '';
+                    if (value === undefined || value === null || isEmptyString) {
+                        pushTableError(`Baris ${idx + 1} pada ${table} kehilangan field wajib "${field}"`);
+                    }
+                }
+
+                if (
+                    currentUserId
+                    && Object.prototype.hasOwnProperty.call(row, 'user_id')
+                    && row.user_id !== undefined
+                    && row.user_id !== null
+                    && row.user_id !== ''
+                    && row.user_id !== currentUserId
+                ) {
+                    userMismatchCount++;
+                }
+            });
+
+            if (duplicateIdCount > MAX_ROW_ERRORS_PER_TABLE) {
+                errors.push(`Tabel ${table} memiliki total ${duplicateIdCount} ID duplikat`);
+            }
+            if (suppressedErrorCount > 0) {
+                errors.push(`Tabel ${table} memiliki ${suppressedErrorCount} kesalahan validasi baris tambahan`);
+            }
+            if (userMismatchCount > 0) {
+                errors.push(
+                    `Data ${table} memiliki ${userMismatchCount} baris milik pengguna lain (user_id tidak cocok)`
+                );
+            }
+
+            preview.push({ table, count: tableData.length });
         });
     }
 
@@ -153,16 +327,14 @@ export const validateBackup = (data: unknown): ValidationResult => {
 
 /**
  * Download backup file directly
- *
- * @param {Blob} blob - Backup blob to download.
- * @param {string} [filename] - Optional filename for the downloaded backup.
- * @returns {void} The function triggers a browser download.
  */
 export const downloadBackup = (blob: Blob, filename?: string): void => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = filename || `portal-guru-backup-${new Date().toISOString().split('T')[0]}.json`;
+    link.download = sanitizeFilename(
+        filename || `portal-guru-backup-${getLocalDateString()}.json`
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -171,42 +343,44 @@ export const downloadBackup = (blob: Blob, filename?: string): void => {
 
 /**
  * Exports a complete backup of all user data to a JSON file.
- *
- * @param {string} userId - User identifier whose data should be exported.
- * @returns {Promise<Blob>} JSON backup blob ready to download.
  */
 export const exportBackup = async (userId: string): Promise<Blob> => {
-    const [studentsRes, classesRes, attendanceRes, academicRes, violationsRes, quizRes, reportsRes, tasksRes, schedulesRes] = await Promise.all([
-        supabase.from('students').select('*').eq('user_id', userId),
-        supabase.from('classes').select('*').eq('user_id', userId),
-        supabase.from('attendance').select('*').eq('user_id', userId),
-        supabase.from('academic_records').select('*').eq('user_id', userId),
-        supabase.from('violations').select('*').eq('user_id', userId),
-        supabase.from('quiz_points').select('*').eq('user_id', userId),
-        supabase.from('reports').select('*').eq('user_id', userId),
-        supabase.from('tasks').select('*').eq('user_id', userId),
-        supabase.from('schedules').select('*').eq('user_id', userId),
+    const [
+        students,
+        classes,
+        attendance,
+        academic_records,
+        violations,
+        quiz_points,
+        reports,
+        tasks,
+        schedules,
+    ] = await Promise.all([
+        fetchAllUserRows<Database['public']['Tables']['students']['Row']>('students', userId),
+        fetchAllUserRows<Database['public']['Tables']['classes']['Row']>('classes', userId),
+        fetchAllUserRows<Database['public']['Tables']['attendance']['Row']>('attendance', userId),
+        fetchAllUserRows<Database['public']['Tables']['academic_records']['Row']>('academic_records', userId),
+        fetchAllUserRows<Database['public']['Tables']['violations']['Row']>('violations', userId),
+        fetchAllUserRows<Database['public']['Tables']['quiz_points']['Row']>('quiz_points', userId),
+        fetchAllUserRows<Database['public']['Tables']['reports']['Row']>('reports', userId),
+        fetchAllUserRows<Database['public']['Tables']['tasks']['Row']>('tasks', userId),
+        fetchAllUserRows<Database['public']['Tables']['schedules']['Row']>('schedules', userId),
     ]);
-
-    const errors = [studentsRes, classesRes, attendanceRes, academicRes, violationsRes, quizRes, reportsRes, tasksRes, schedulesRes].map(r => r.error).filter(Boolean);
-    if (errors.length > 0) {
-        throw new Error(`Export failed: ${errors[0]?.message}`);
-    }
 
     const backupData: BackupData = {
         version: BACKUP_VERSION,
         timestamp: Date.now(),
         data: {
-            students: studentsRes.data || [],
-            classes: classesRes.data || [],
-            attendance: attendanceRes.data || [],
-            academic_records: academicRes.data || [],
-            violations: violationsRes.data || [],
-            quiz_points: quizRes.data || [],
-            reports: reportsRes.data || [],
-            tasks: tasksRes.data || [],
-            schedules: schedulesRes.data || [],
-        }
+            students,
+            classes,
+            attendance,
+            academic_records,
+            violations,
+            quiz_points,
+            reports,
+            tasks,
+            schedules,
+        },
     };
 
     const jsonString = JSON.stringify(backupData, null, 2);
@@ -215,75 +389,29 @@ export const exportBackup = async (userId: string): Promise<Blob> => {
 
 /**
  * Imports and restores data from a backup file.
- * 
- * This function reads a backup JSON file, validates its format, and restores
- * all data to the database using upsert operations. The restore process follows
- * a specific order to respect foreign key constraints:
- * 1. Classes (no dependencies)
- * 2. Students (depends on classes)
- * 3. All other records in parallel (depend on students)
- * 
- * The function uses upsert operations, which means:
- * - Existing records with matching IDs will be updated
- * - New records will be inserted
- * - Records not in the backup will remain unchanged (not deleted)
- * 
- * This "merge" strategy is safer than a full wipe-and-restore but means
- * deleted records won't be removed during restore.
- * 
- * @param {File} file - Backup file to import (must be valid JSON)
- * @param {string} userId - ID of the user performing the import (for validation)
- * @returns {Promise<void>} Promise that resolves when import is complete
- * @throws {Error} If file is invalid, corrupted, or database operations fail
- * 
- * @example
- * ```typescript
- * import { importBackup } from './services/backupService';
- * 
- * async function restoreFromBackup(file: File, userId: string) {
- *   try {
- *     await importBackup(file, userId);
- *     console.log('Backup restored successfully');
- *     
- *     // Refresh application data
- *     window.location.reload();
- *   } catch (error) {
- *     console.error('Restore failed:', error);
- *     alert('Failed to restore backup: ' + error.message);
- *   }
- * }
- * 
- * // Usage with file input
- * const fileInput = document.querySelector('input[type="file"]');
- * fileInput.addEventListener('change', async (e) => {
- *   const file = e.target.files[0];
- *   if (file) {
- *     await restoreFromBackup(file, currentUserId);
- *   }
- * });
- * ```
- * 
- * @since 1.0.0
  */
 export const importBackup = async (file: File, userId: string): Promise<void> => {
+    if (file.size > MAX_BACKUP_FILE_SIZE_BYTES) {
+        throw new Error('Ukuran file backup melebihi batas maksimum 25 MB.');
+    }
+
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = async (e) => {
             try {
                 const json = e.target?.result as string;
-                if (!json) throw new Error("File is empty");
+                if (!json) throw new Error('File backup kosong');
+                if (json.length > MAX_BACKUP_FILE_SIZE_BYTES) {
+                    throw new Error('Isi file backup melebihi batas maksimum 25 MB.');
+                }
 
-                const backup: BackupData = JSON.parse(json);
-                if (!backup.data || !backup.version) throw new Error("Invalid backup file format");
+                const parsed: unknown = JSON.parse(json);
+                const validation = validateBackup(parsed, userId);
+                if (!validation.isValid) {
+                    throw new Error(`Validasi backup gagal: ${validation.errors.join('; ')}`);
+                }
 
-                // Restore Strategy:
-                // Since this is a simple "Restore", and IDs are UUIDs, we can attempt to UPSERT.
-                // However, to ensure a clean state (removing deleted items), a wipe + insert is often cleaner BUT dangerous.
-                // Safest "Merge" approach: Upsert everything.
-                // "Clean Restore" approach: Delete all for user, then insert.
-
-                // We will use UPSERT for safety against foreign key constraints during partial failures, 
-                // but we really should insert Classes -> Students -> Records.
+                const backup = parsed as BackupData;
 
                 const scopeUserId = <T extends Record<string, any>>(rows: T[]): T[] => {
                     let mismatch = false;
@@ -321,35 +449,48 @@ export const importBackup = async (file: File, userId: string): Promise<void> =>
                 // 1. Upsert Classes
                 if (scopedClasses.length > 0) {
                     const { error } = await supabase.from('classes').upsert(scopedClasses);
-                    if (error) throw error;
+                    if (error) throw new Error(`Gagal memulihkan tabel classes: ${error.message}`);
                 }
 
                 // 2. Upsert Students
                 if (scopedStudents.length > 0) {
                     const { error } = await supabase.from('students').upsert(scopedStudents);
-                    if (error) throw error;
+                    if (error) throw new Error(`Gagal memulihkan tabel students: ${error.message}`);
                 }
 
-                // 3. Upsert Records (Parallel)
-                const promises = [];
-                if (scopedAttendance.length > 0) promises.push(supabase.from('attendance').upsert(scopedAttendance));
-                if (scopedAcademicRecords.length > 0) promises.push(supabase.from('academic_records').upsert(scopedAcademicRecords));
-                if (scopedViolations.length > 0) promises.push(supabase.from('violations').upsert(scopedViolations));
-                if (scopedQuizPoints.length > 0) promises.push(supabase.from('quiz_points').upsert(scopedQuizPoints));
-                if (scopedReports.length > 0) promises.push(supabase.from('reports').upsert(scopedReports));
-                if (scopedTasks.length > 0) promises.push(supabase.from('tasks').upsert(scopedTasks));
-                if (scopedSchedules.length > 0) promises.push(supabase.from('schedules').upsert(scopedSchedules));
+                // 3. Upsert dependent records in parallel and surface ALL partial failures
+                const tasks: Array<{ table: string; promise: PromiseLike<{ error: { message: string } | null }> }> = [];
+                if (scopedAttendance.length > 0) tasks.push({ table: 'attendance', promise: supabase.from('attendance').upsert(scopedAttendance) });
+                if (scopedAcademicRecords.length > 0) tasks.push({ table: 'academic_records', promise: supabase.from('academic_records').upsert(scopedAcademicRecords) });
+                if (scopedViolations.length > 0) tasks.push({ table: 'violations', promise: supabase.from('violations').upsert(scopedViolations) });
+                if (scopedQuizPoints.length > 0) tasks.push({ table: 'quiz_points', promise: supabase.from('quiz_points').upsert(scopedQuizPoints) });
+                if (scopedReports.length > 0) tasks.push({ table: 'reports', promise: supabase.from('reports').upsert(scopedReports) });
+                if (scopedTasks.length > 0) tasks.push({ table: 'tasks', promise: supabase.from('tasks').upsert(scopedTasks) });
+                if (scopedSchedules.length > 0) tasks.push({ table: 'schedules', promise: supabase.from('schedules').upsert(scopedSchedules) });
 
-                const results = await Promise.all(promises);
-                const errors = results.map(r => r.error).filter(Boolean);
-                if (errors.length > 0) throw errors[0];
+                const results = await Promise.allSettled(tasks.map(t => t.promise));
+                const failedMessages: string[] = [];
+
+                results.forEach((result, idx) => {
+                    const table = tasks[idx].table;
+                    if (result.status === 'rejected') {
+                        const msg = result.reason instanceof Error ? result.reason.message : String(result.reason);
+                        failedMessages.push(`${table}: ${msg}`);
+                    } else if (result.value.error) {
+                        failedMessages.push(`${table}: ${result.value.error.message}`);
+                    }
+                });
+
+                if (failedMessages.length > 0) {
+                    throw new Error(`Pemulihan sebagian gagal (${failedMessages.length} tabel): ${failedMessages.join(' | ')}`);
+                }
 
                 resolve();
             } catch (err) {
                 reject(err);
             }
         };
-        reader.onerror = () => reject(new Error("Failed to read file"));
+        reader.onerror = () => reject(new Error('Failed to read file'));
         reader.readAsText(file);
     });
 };

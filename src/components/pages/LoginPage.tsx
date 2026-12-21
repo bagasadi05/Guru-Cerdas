@@ -13,6 +13,9 @@ import { Input } from '../ui/Input';
 import { MailIcon, LockIcon, UserCircleIcon, EyeIcon, EyeOffIcon, ArrowRightIcon, LightbulbIcon, ShieldIcon } from '../Icons';
 import { loginSchema, signupSchema, LoginFormValues, SignupFormValues } from './login/schemas';
 import { pageVariants } from '../../utils/animations';
+import { authSecurity } from '../../services/AuthSecurityService';
+import { rateLimiter } from '../../services/rateLimiter';
+import { logger } from '../../services/logger';
 
 const LoginPage: React.FC = () => {
     const navigate = useNavigate();
@@ -50,6 +53,19 @@ const LoginPage: React.FC = () => {
             if (!loginEmail.includes('@')) {
                 loginEmail = `${loginEmail}@guru.local`;
             }
+
+            if (!rateLimiter.isAllowed('auth')) {
+                const cooldown = rateLimiter.getStatus('auth').resetInSeconds || 60;
+                toast.error(`Terlalu banyak percobaan masuk. Silakan tunggu ${cooldown} detik sebelum mencoba kembali.`);
+                return;
+            }
+
+            const lockoutStatus = await authSecurity.isAccountLocked(loginEmail);
+            if (lockoutStatus.locked) {
+                toast.error(`Akun dikunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam ${authSecurity.formatLockoutTime(lockoutStatus.remainingTime)}.`);
+                return;
+            }
+
             const response = await login(loginEmail, data.password);
             if (response.error) {
                 const message = response.error.message.toLowerCase();
@@ -57,13 +73,21 @@ const LoginPage: React.FC = () => {
                     throw new Error('Email belum diverifikasi. Buka tautan verifikasi di email Anda, lalu coba masuk kembali.');
                 }
                 if (message.includes('invalid login credentials')) {
-                    throw new Error('Email atau password tidak sesuai. Gunakan email yang didaftarkan dan password yang sama; persetujuan admin tidak mengubah password.');
+                    const attemptResult = await authSecurity.recordFailedAttempt(loginEmail);
+                    if (attemptResult.locked) {
+                        throw new Error(`Terlalu banyak percobaan masuk yang gagal. Akun dikunci sementara selama ${authSecurity.formatLockoutTime(attemptResult.lockoutDuration)}.`);
+                    }
+                    throw new Error(`Email atau password tidak sesuai. Sisa percobaan: ${attemptResult.remainingAttempts}.`);
                 }
                 if (message.includes('database error querying schema') || message.includes('database error')) {
-                    throw new Error('Terjadi kendala data akun pada database server (auth schema). Silakan perbarui kolom token akun di Supabase SQL Editor atau hubungi administrator.');
+                    logger.error('Login authentication database error', response.error, { email: loginEmail }, 'Auth');
+                    throw new Error('Terjadi kendala pada layanan autentikasi. Silakan hubungi administrator.');
                 }
                 throw response.error;
             }
+
+            await authSecurity.clearLockout(loginEmail);
+            rateLimiter.reset('auth');
             
             // Otomatis meminta izin notifikasi setelah login berhasil
             if (response.data?.user) {
@@ -162,7 +186,7 @@ const LoginPage: React.FC = () => {
                                 <div className="p-2 sm:p-3 bg-brand-950/50 rounded-xl shrink-0">
                                     <LightbulbIcon className="w-4 h-4 sm:w-5 sm:h-5 text-brand-400" />
                                 </div>
-                                <p className="text-[10px] sm:text-xs text-gray-400 leading-relaxed">
+                                <p className="text-xs text-gray-300 leading-relaxed">
                                     Setiap langkah kecil hari ini,<br className="hidden sm:block"/>
                                     membentuk perubahan besar untuk masa depan.
                                 </p>
@@ -184,8 +208,10 @@ const LoginPage: React.FC = () => {
                             {isLoginMode ? (
                                 <form onSubmit={handleSubmitLogin(onLoginSubmit)} className="space-y-4">
                                     <div className="form-group-icon">
+                                        <label htmlFor="login-email" className="sr-only">Email atau Username</label>
                                         <MailIcon className="icon h-5 w-5 text-gray-400" />
                                         <Input
+                                            id="login-email"
                                             type="text"
                                             autoCapitalize="none"
                                             autoCorrect="off"
@@ -196,8 +222,10 @@ const LoginPage: React.FC = () => {
                                         />
                                     </div>
                                     <div className="form-group-icon relative">
+                                        <label htmlFor="login-password" className="sr-only">Password</label>
                                         <LockIcon className="icon h-5 w-5 text-gray-400" />
                                         <Input
+                                            id="login-password"
                                             type={showPassword ? 'text' : 'password'}
                                             placeholder="Password"
                                             {...registerLogin('password')}
@@ -214,17 +242,22 @@ const LoginPage: React.FC = () => {
                                         </button>
                                     </div>
                                     
-                                    <div className="flex items-center justify-between mt-2 mb-2">
-                                        <label className="flex items-center gap-2 cursor-pointer group">
-                                            <input type="checkbox" defaultChecked className="rounded border-gray-600 bg-gray-800/50 text-brand-400 focus:ring-brand-400/50 focus:ring-offset-gray-900 cursor-pointer" />
-                                            <span className="text-xs text-gray-400 group-hover:text-gray-300 transition-colors">Ingat saya</span>
-                                        </label>
-                                        <button type="button" onClick={() => setIsForgotModalOpen(true)} className="text-xs text-brand-300 hover:text-brand-200 transition-colors">
+                                    <div className="flex items-center justify-end mt-1 mb-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsForgotModalOpen(true)}
+                                            className="text-xs text-brand-300 hover:text-brand-200 transition-colors min-h-[44px] inline-flex items-center px-1"
+                                        >
                                             Lupa password?
                                         </button>
                                     </div>
 
-                                    <button type="submit" className="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 px-4 min-h-[44px] rounded-xl transition-all duration-150 flex items-center justify-center gap-2 mt-4 cursor-pointer active:scale-95 shadow-md shadow-brand-600/20" disabled={loading}>
+                                    <button
+                                        type="submit"
+                                        aria-busy={loading}
+                                        className="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 px-4 min-h-[44px] rounded-xl transition-all duration-150 flex items-center justify-center gap-2 mt-4 cursor-pointer active:scale-95 shadow-md shadow-brand-600/20"
+                                        disabled={loading}
+                                    >
                                         {loading ? 'Memproses...' : (
                                             <>
                                                 Masuk <ArrowRightIcon className="w-4 h-4" />
@@ -235,8 +268,10 @@ const LoginPage: React.FC = () => {
                             ) : (
                                 <form onSubmit={handleSubmitSignup(onSignupSubmit)} className="space-y-4">
                                     <div className="form-group-icon">
+                                        <label htmlFor="signup-name" className="sr-only">Nama Lengkap</label>
                                         <UserCircleIcon className="icon h-5 w-5 text-gray-400" />
                                         <Input
+                                            id="signup-name"
                                             type="text"
                                             placeholder="Nama Lengkap"
                                             {...registerSignup('name')}
@@ -245,8 +280,10 @@ const LoginPage: React.FC = () => {
                                         />
                                     </div>
                                     <div className="form-group-icon">
+                                        <label htmlFor="signup-email" className="sr-only">Email</label>
                                         <MailIcon className="icon h-5 w-5 text-gray-400" />
                                         <Input
+                                            id="signup-email"
                                             type="email"
                                             inputMode="email"
                                             autoCapitalize="none"
@@ -258,8 +295,10 @@ const LoginPage: React.FC = () => {
                                         />
                                     </div>
                                     <div className="form-group-icon relative">
+                                        <label htmlFor="signup-password" className="sr-only">Password</label>
                                         <LockIcon className="icon h-5 w-5 text-gray-400" />
                                         <Input
+                                            id="signup-password"
                                             type={showPassword ? 'text' : 'password'}
                                             placeholder="Password"
                                             {...registerSignup('password')}
@@ -276,8 +315,10 @@ const LoginPage: React.FC = () => {
                                         </button>
                                     </div>
                                     <div className="form-group-icon relative">
+                                        <label htmlFor="signup-confirm-password" className="sr-only">Konfirmasi Password</label>
                                         <LockIcon className="icon h-5 w-5 text-gray-400" />
                                         <Input
+                                            id="signup-confirm-password"
                                             type={showPassword ? 'text' : 'password'}
                                             placeholder="Konfirmasi Password"
                                             {...registerSignup('confirmPassword')}
@@ -286,7 +327,12 @@ const LoginPage: React.FC = () => {
                                         />
                                     </div>
 
-                                    <button type="submit" className="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 px-4 min-h-[44px] rounded-xl transition-all duration-150 flex items-center justify-center gap-2 mt-4 cursor-pointer active:scale-95 shadow-md shadow-brand-600/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400" disabled={loading}>
+                                    <button
+                                        type="submit"
+                                        aria-busy={loading}
+                                        className="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 px-4 min-h-[44px] rounded-xl transition-all duration-150 flex items-center justify-center gap-2 mt-4 cursor-pointer active:scale-95 shadow-md shadow-brand-600/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                                        disabled={loading}
+                                    >
                                         {loading ? 'Memproses...' : (
                                             <>
                                                 Daftar <ArrowRightIcon className="w-4 h-4" />
@@ -336,7 +382,7 @@ const LoginPage: React.FC = () => {
                     <div><label htmlFor="forgot-email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label><Input type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" id="forgot-email" placeholder="Email terdaftar Anda" required value={forgotEmail} onChange={e => setForgotEmail(e.target.value)} /></div>
                     <div className="flex justify-end gap-2 pt-4">
                         <Button type="button" variant="ghost" onClick={() => setIsForgotModalOpen(false)} disabled={forgotLoading} className="min-h-[44px] px-5 rounded-xl cursor-pointer active:scale-95 transition-all duration-150">Batal</Button>
-                        <Button type="submit" disabled={forgotLoading} className="min-h-[44px] px-6 rounded-xl cursor-pointer active:scale-95 transition-all duration-150">{forgotLoading ? 'Mengirim...' : 'Kirim Tautan'}</Button>
+                        <Button type="submit" aria-busy={forgotLoading} disabled={forgotLoading} className="min-h-[44px] px-6 rounded-xl cursor-pointer active:scale-95 transition-all duration-150">{forgotLoading ? 'Mengirim...' : 'Kirim Tautan'}</Button>
                     </div>
                 </form>
             </Modal>

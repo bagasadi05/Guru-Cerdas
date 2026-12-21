@@ -26,7 +26,9 @@ export const StudentsClassFormModal: React.FC<StudentsClassFormModalProps> = ({
     <Modal isOpen={isOpen} onClose={onClose} title={mode === 'add' ? 'Tambah Kelas Baru' : 'Edit Kelas'}>
       <form onSubmit={onSubmit} className="space-y-4">
         <div>
-          <label htmlFor="class-name">Nama Kelas</label>
+          <label htmlFor="class-name" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+            Nama Kelas
+          </label>
           <Input
             id="class-name"
             value={classNameInput}

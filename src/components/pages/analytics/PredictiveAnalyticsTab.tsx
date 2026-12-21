@@ -335,7 +335,7 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
                                     key={lvl}
                                     type="button"
                                     onClick={() => setRiskFilter(lvl)}
-                                    className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all ${
+                                    className={`min-h-[44px] sm:min-h-0 px-3 py-1 text-xs font-semibold rounded-lg transition-all ${
                                         riskFilter === lvl
                                             ? 'bg-white dark:bg-slate-700 text-brand-600 dark:text-brand-300 shadow-xs'
                                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -376,7 +376,7 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
                                                 }`}
                                             >
                                                 <span className="text-base leading-none">{assessment.riskScore}</span>
-                                                <span className="text-[9px] uppercase tracking-tighter opacity-80 mt-0.5">SRI</span>
+                                                <span className="text-xxs uppercase tracking-tighter opacity-80 mt-0.5">SRI</span>
                                             </div>
 
                                             {/* Details & Factors */}
@@ -386,7 +386,7 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
                                                         {assessment.student.name}
                                                     </h4>
                                                     <span
-                                                        className={`px-2.5 py-0.5 text-[11px] font-bold rounded-full uppercase tracking-wider ${
+                                                        className={`px-2.5 py-0.5 text-xxs font-bold rounded-full uppercase tracking-wider ${
                                                             isHigh
                                                                 ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
                                                                 : isMedium
@@ -397,12 +397,12 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
                                                         Risiko {assessment.riskLevel === 'high' ? 'Tinggi' : assessment.riskLevel === 'medium' ? 'Sedang' : 'Rendah'}
                                                     </span>
                                                     {assessment.predictedTrend === 'critical' && (
-                                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-md">
+                                                        <span className="inline-flex items-center gap-1 text-xxs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-md">
                                                             <TrendingDown className="w-3 h-3" /> Tren Kritis
                                                         </span>
                                                     )}
                                                     {assessment.predictedTrend === 'improving' && (
-                                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
+                                                        <span className="inline-flex items-center gap-1 text-xxs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
                                                             <TrendingUp className="w-3 h-3" /> Membaik
                                                         </span>
                                                     )}
@@ -410,7 +410,15 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
 
                                                 {/* Metrics summary */}
                                                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-slate-600 dark:text-slate-400">
-                                                    <span>Kehadiran: <strong>{assessment.metrics.attendanceRate}%</strong> ({assessment.metrics.recentAlphaCount} alpha)</span>
+                                                    <span>
+                                                        Kehadiran:{' '}
+                                                        <strong>
+                                                            {assessment.metrics.attendanceRate === null
+                                                                ? '-'
+                                                                : `${assessment.metrics.attendanceRate}%`}
+                                                        </strong>{' '}
+                                                        ({assessment.metrics.recentAlphaCount} alpha)
+                                                    </span>
                                                     <span>Rata Nilai: <strong>{assessment.metrics.recentGradeAvg ?? '-'}</strong></span>
                                                     {assessment.metrics.gradeDropPoints > 0 && (
                                                         <span className="text-rose-600 dark:text-rose-400 font-semibold">
@@ -430,7 +438,7 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
                                                         {assessment.factors.map((f, i) => (
                                                             <span
                                                                 key={i}
-                                                                className={`px-2 py-0.5 rounded-lg text-[11px] font-medium border ${
+                                                                className={`px-2 py-0.5 rounded-lg text-xxs font-medium border ${
                                                                     f.severity === 'high'
                                                                         ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/30 dark:text-rose-300 dark:border-rose-900/40'
                                                                         : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900/40'
@@ -450,14 +458,14 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
                                                 size="sm"
                                                 variant="outline"
                                                 onClick={() => navigate(`/siswa/${assessment.student.id}`)}
-                                                className="text-xs min-h-[40px] sm:min-h-0"
+                                                className="text-xs min-h-[44px] sm:min-h-0"
                                             >
                                                 Profil Siswa
                                             </Button>
                                             <Button
                                                 size="sm"
                                                 onClick={() => handleOpenIntervention(assessment)}
-                                                className={`text-xs gap-1.5 min-h-[40px] sm:min-h-0 ${
+                                                className={`text-xs gap-1.5 min-h-[44px] sm:min-h-0 ${
                                                     isHigh
                                                         ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
                                                         : 'bg-brand-600 hover:bg-brand-700 text-white shadow-xs'
@@ -563,7 +571,7 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
                                                         .map((s, idx) => (
                                                             <span
                                                                 key={idx}
-                                                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                                                                className={`text-xxs font-semibold px-2 py-0.5 rounded-md ${
                                                                     s.status === 'critical'
                                                                         ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
                                                                         : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
@@ -611,7 +619,7 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
                         <div className="space-y-4">
                             {/* Summary Box */}
                             <div className="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/40">
-                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                                <span className="text-xxs font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
                                     Diagnosis AI ({interventionPlan.generatedBy})
                                 </span>
                                 <p className="text-sm text-indigo-950 dark:text-indigo-100 font-medium mt-1">

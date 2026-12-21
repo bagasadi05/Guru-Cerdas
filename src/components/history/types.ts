@@ -8,6 +8,7 @@ export interface ActionHistoryStats {
     create: number;
     update: number;
     delete: number;
+    isPageScoped?: boolean;
 }
 
 export interface ActionTypeUIConfig {

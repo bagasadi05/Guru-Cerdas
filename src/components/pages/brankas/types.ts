@@ -4,8 +4,8 @@ export interface Student {
   class_id: string;
   gender: string;
   avatar_url?: string;
-  nis?: string;
-  nisn?: string;
+  nis?: string | null;
+  nisn?: string | null;
 }
 
 export interface ClassItem {
@@ -59,7 +59,7 @@ export interface StudentHistoryData {
 
 export interface StudentStats {
   avgScore: number;
-  attendanceRate: number;
+  attendanceRate: number | null;
   totalViolations: number;
   totalQuizPoints: number;
   present: number;

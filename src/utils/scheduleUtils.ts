@@ -1,5 +1,22 @@
 export const daysOfWeek: string[] = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
+export function timeToMinutes(time: string): number {
+    if (!time) return 0;
+    const [hStr = '0', mStr = '0'] = time.trim().split(':');
+    const h = Number.parseInt(hStr, 10);
+    const m = Number.parseInt(mStr, 10);
+    if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+    return h * 60 + m;
+}
+
+export const toMinutes = timeToMinutes;
+
+export function getAcademicYearLabel(date: Date = new Date()): string {
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1; // 1-12
+    return month >= 7 ? `${year}/${year + 1}` : `${year - 1}/${year}`;
+}
+
 export function getColorForSubject(subject?: string): string {
     if (!subject) return 'border-l-slate-400';
     const colors = [

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useToast } from '../../../../../hooks/useToast';
 import {
   generateComprehensiveChildAnalysis,
@@ -43,7 +43,7 @@ export const useSingleChildAnalysis = ({
   semesters,
   activeAcademicYear,
   schoolName,
-  principalName = 'H. Masturi, S.Pd.I.',
+  principalName = '',
 }: UseSingleChildAnalysisParams) => {
   const [analysis, setAnalysis] = useState<ComprehensiveChildAnalysis | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -52,6 +52,20 @@ export const useSingleChildAnalysis = ({
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
   const [, setRetryCount] = useState(0);
+  const singleRequestIdRef = useRef(0);
+  const isGeneratingRef = useRef(false);
+  const stepIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      singleRequestIdRef.current += 1;
+      isGeneratingRef.current = false;
+      if (stepIntervalRef.current) {
+        clearInterval(stepIntervalRef.current);
+        stepIntervalRef.current = null;
+      }
+    };
+  }, []);
 
   const toast = useToast();
 
@@ -199,42 +213,57 @@ export const useSingleChildAnalysis = ({
 
   // Load from database / local storage on mount
   useEffect(() => {
+    let cancelled = false;
+    singleRequestIdRef.current += 1;
+
+    setAnalysis(null);
+    setGeneratedAt(null);
+    setShowRegenerateConfirm(false);
+    setIsLoading(false);
+    setLoadingStep(1);
+
     const loadAnalysis = async () => {
       try {
         const dbAnalysis = selectedSemesterId
           ? await getAnalysisForSemesterFromDb(studentData.student.id, selectedSemesterId)
           : await getLatestAnalysisFromDb(studentData.student.id);
 
+        if (cancelled) return;
         if (dbAnalysis) {
           setAnalysis(dbAnalysis);
           setGeneratedAt(dbAnalysis.generatedAt || null);
           return;
-        } else {
-          setAnalysis(null);
-          setGeneratedAt(null);
         }
       } catch (err) {
+        if (cancelled) return;
         console.error('Gagal memuat analisis dari Supabase, mencoba localStorage:', err);
       }
 
+      if (cancelled) return;
       const savedAnalysis = localStorage.getItem(getStorageKey());
       if (savedAnalysis) {
         try {
           const parsed = sanitizeAnalysisData(JSON.parse(savedAnalysis)) as ComprehensiveChildAnalysis;
-          setAnalysis(parsed);
-          setGeneratedAt(parsed.generatedAt || null);
+          if (!cancelled) {
+            setAnalysis(parsed);
+            setGeneratedAt(parsed.generatedAt || null);
+          }
         } catch (e) {
           console.error('Failed to parse saved analysis:', e);
           localStorage.removeItem(getStorageKey());
         }
-      } else {
+      } else if (!cancelled) {
         setAnalysis(null);
         setGeneratedAt(null);
       }
     };
 
     loadAnalysis();
-  }, [studentData.student.id, selectedSemesterId, getStorageKey]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [studentData.student.id, selectedSemesterId, activeAcademicYear?.id, getStorageKey]);
 
   // "30-Second Glance" summary calculation — falls back to live parentBriefing
   // whenever cached AI text has drifted from current semester data.
@@ -479,28 +508,44 @@ export const useSingleChildAnalysis = ({
   );
 
   const doGenerateAnalysis = async () => {
+    if (isGeneratingRef.current) return;
+    isGeneratingRef.current = true;
+    const requestId = ++singleRequestIdRef.current;
+    const targetStudentId = studentData.student.id;
+    const targetAcademicYearId = resolvedAcademicYearId;
+    const targetSemesterId = selectedSemesterId;
+    const targetStorageKey = getStorageKey();
+
     setShowRegenerateConfirm(false);
     setIsLoading(true);
     setLoadingStep(1);
     setRetryCount(0);
 
+    if (stepIntervalRef.current) {
+      clearInterval(stepIntervalRef.current);
+    }
     const stepInterval = setInterval(() => {
       setLoadingStep((prev) => (prev < 5 ? prev + 1 : prev));
     }, 1200);
+    stepIntervalRef.current = stepInterval;
 
     try {
       let result: ComprehensiveChildAnalysis | null = null;
       const maxRetries = 2;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-          if (attempt > 0) setRetryCount(attempt);
+          if (attempt > 0 && requestId === singleRequestIdRef.current) setRetryCount(attempt);
           result = await generateComprehensiveChildAnalysis(studentData, { bypassCache: true });
+          if (requestId !== singleRequestIdRef.current) return;
           if (result && (!('error' in result) || result.summary)) break;
         } catch (retryError) {
+          if (requestId !== singleRequestIdRef.current) return;
           if (attempt === maxRetries) throw retryError;
           await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt)));
+          if (requestId !== singleRequestIdRef.current) return;
         }
       }
+      if (requestId !== singleRequestIdRef.current) return;
       if (!result) throw new Error('Gagal menghasilkan analisis setelah beberapa percobaan.');
 
       const resolvedSource: 'AI' | 'Offline Fallback' =
@@ -511,24 +556,25 @@ export const useSingleChildAnalysis = ({
       result.generatedBy = resolvedSource;
       result.dataFingerprint = currentFingerprint;
 
-      setGeneratedAt(now);
-      setAnalysis(result);
-
-      // Save to local storage
-      localStorage.setItem(getStorageKey(), JSON.stringify(result));
+      // Save to local storage for the originating student/semester
+      localStorage.setItem(targetStorageKey, JSON.stringify(result));
 
       // Save to Supabase DB (silent sync, doesn't crash on offline)
       try {
         await saveAnalysisToDb(
-          studentData.student.id,
+          targetStudentId,
           result,
           resolvedSource,
-          resolvedAcademicYearId,
-          selectedSemesterId
+          targetAcademicYearId,
+          targetSemesterId
         );
       } catch (dbError) {
         console.error('Supabase Sync Error:', dbError);
       }
+
+      if (requestId !== singleRequestIdRef.current) return;
+      setGeneratedAt(now);
+      setAnalysis(result);
 
       toast.success(
         resolvedSource === 'AI'
@@ -536,13 +582,20 @@ export const useSingleChildAnalysis = ({
           : 'Ringkasan perkembangan dibuat menggunakan mode offline.'
       );
     } catch (error) {
+      if (requestId !== singleRequestIdRef.current) return;
       toast.error('Gagal membuat analisis setelah beberapa percobaan. Silakan coba lagi.');
       console.error(error);
     } finally {
       clearInterval(stepInterval);
-      setIsLoading(false);
-      setLoadingStep(1);
-      setRetryCount(0);
+      if (stepIntervalRef.current === stepInterval) {
+        stepIntervalRef.current = null;
+      }
+      if (requestId === singleRequestIdRef.current) {
+        isGeneratingRef.current = false;
+        setIsLoading(false);
+        setLoadingStep(1);
+        setRetryCount(0);
+      }
     }
   };
 

@@ -13,7 +13,7 @@ export const TasksStatsCards: React.FC<TasksStatsCardsProps> = ({ stats }) => {
                 <div className="text-xxs sm:text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total</div>
             </div>
             <div className="bg-white dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700/50 shadow-lg p-3 sm:p-6 text-center">
-                <div className="text-xl sm:text-4xl font-bold text-slate-400 mb-0.5 sm:mb-1">{stats.todo}</div>
+                <div className="text-xl sm:text-4xl font-bold text-slate-600 dark:text-slate-400 mb-0.5 sm:mb-1">{stats.todo}</div>
                 <div className="text-xxs sm:text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Belum Mulai</div>
             </div>
             <div className="bg-white dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700/50 shadow-lg p-3 sm:p-6 text-center">

@@ -1,41 +1,64 @@
 import React, { useState, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { CardHeader, CardTitle, CardContent, CardDescription } from '../ui/Card';
 import { Button } from '../ui/Button';
-import { DownloadCloudIcon, UploadCloudIcon, AlertTriangleIcon, CheckCircleIcon, RefreshCwIcon, DatabaseIcon } from '../Icons';
+import { DownloadCloudIcon, UploadCloudIcon, AlertTriangleIcon, CheckCircleIcon, RefreshCwIcon, DatabaseIcon, SaveIcon } from '../Icons';
 import { useAuth } from '../../hooks/useAuth';
 import { exportBackup, importBackup, validateBackup, downloadBackup, ValidationResult } from '../../services/backupService';
 import { useToast } from '../../hooks/useToast';
 import { Modal } from '../ui/Modal';
 import { useUserSettings } from '../../hooks/useUserSettings';
 import { Input } from '../ui/Input';
-import { SaveIcon } from '../Icons';
 import { SettingsCard } from './SettingsCard';
+
+const MAX_BACKUP_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB (matches backupService)
 
 const DataManagementSection: React.FC = () => {
     const { user } = useAuth();
     const toast = useToast();
+    const queryClient = useQueryClient();
     const [isExporting, setIsExporting] = useState(false);
     const [isImporting, setIsImporting] = useState(false);
     const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
     const [pendingFile, setPendingFile] = useState<File | null>(null);
+    const [restoreConfirmed, setRestoreConfirmed] = useState(false);
 
     const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const { schoolName, kkm, updateSettings, isUpdating } = useUserSettings();
     const [localSchoolName, setLocalSchoolName] = useState(schoolName);
-    const [localKkm, setLocalKkm] = useState(kkm);
+    const [localKkm, setLocalKkm] = useState<string>(String(kkm));
     const [hasChanges, setHasChanges] = useState(false);
 
     // Sync local state when hook data loads
     React.useEffect(() => {
         setLocalSchoolName(schoolName);
-        setLocalKkm(kkm);
+        setLocalKkm(String(kkm));
     }, [schoolName, kkm]);
 
     const handleSchoolSettingSave = () => {
-        updateSettings({ school_name: localSchoolName, kkm: localKkm }, {
-            onSuccess: () => setHasChanges(false)
+        const trimmedSchoolName = localSchoolName.trim();
+        if (!trimmedSchoolName) {
+            toast.error('Nama sekolah tidak boleh kosong.');
+            return;
+        }
+        const trimmedKkm = localKkm.trim();
+        if (trimmedKkm === '') {
+            toast.error('Nilai KKM harus berupa angka antara 0 dan 100.');
+            return;
+        }
+        const parsedKkm = Number(trimmedKkm);
+        if (!Number.isFinite(parsedKkm) || parsedKkm < 0 || parsedKkm > 100) {
+            toast.error('Nilai KKM harus berupa angka antara 0 dan 100.');
+            return;
+        }
+        updateSettings({ school_name: trimmedSchoolName, kkm: parsedKkm }, {
+            onSuccess: () => {
+                setLocalSchoolName(trimmedSchoolName);
+                setLocalKkm(String(parsedKkm));
+                setHasChanges(false);
+            }
         });
     };
 
@@ -60,9 +83,22 @@ const DataManagementSection: React.FC = () => {
         fileInputRef.current?.click();
     };
 
+    const closePreviewModal = () => {
+        setIsPreviewModalOpen(false);
+        setPendingFile(null);
+        setValidationResult(null);
+        setRestoreConfirmed(false);
+    };
+
     const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file || !user) return;
+
+        if (file.size > MAX_BACKUP_FILE_SIZE_BYTES) {
+            toast.error(`Ukuran file backup terlalu besar (maks. ${Math.round(MAX_BACKUP_FILE_SIZE_BYTES / (1024 * 1024))} MB).`);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+            return;
+        }
 
         try {
             const json = await file.text();
@@ -71,6 +107,7 @@ const DataManagementSection: React.FC = () => {
 
             setValidationResult(result);
             setPendingFile(file);
+            setRestoreConfirmed(false);
             setIsPreviewModalOpen(true);
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } catch (error: any) {
@@ -81,15 +118,15 @@ const DataManagementSection: React.FC = () => {
     };
 
     const handleConfirmImport = async () => {
-        if (!pendingFile || !user) return;
+        if (!pendingFile || !user || !restoreConfirmed) return;
 
         setIsImporting(true);
         setIsPreviewModalOpen(false);
 
         try {
             await importBackup(pendingFile, user.id);
-            toast.success("Data berhasil dipulihkan! Halaman akan dimuat ulang.");
-            setTimeout(() => window.location.reload(), 2000);
+            await queryClient.invalidateQueries();
+            toast.success("Data berhasil dipulihkan dan tampilan telah diperbarui.");
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } catch (error: any) {
             console.error(error);
@@ -98,6 +135,7 @@ const DataManagementSection: React.FC = () => {
             setIsImporting(false);
             setPendingFile(null);
             setValidationResult(null);
+            setRestoreConfirmed(false);
         }
     };
 
@@ -107,23 +145,9 @@ const DataManagementSection: React.FC = () => {
                 <DatabaseIcon className="w-8 h-8 text-brand-600 dark:text-brand-400" />
                 <div>
                     <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Manajemen Data</h2>
-                    <p className="text-slate-500 dark:text-slate-400">Cadangkan dan pulihkan database aplikasi Anda.</p>
+                    <p className="text-slate-600 dark:text-slate-400">Cadangkan dan pulihkan database aplikasi Anda.</p>
                 </div>
             </div>
-
-            {/* Semester Settings Card Removed - Moved to Academic Tab */}
-            {/* School Name & KKM could be moved to General Settings or kept here?
-                Let's keep them here for now or distinct General Settings if we have one.
-                Actually userSettings hook handles school name. Maybe we should keep School Name/KKM here?
-                Or maybe create a General section.
-                Wait, if I remove the card, where does the user set School Name?
-                The prompt said "Implementing Semester System", not refactoring general settings.
-                But Data Management usually isn't for School Name.
-                "Account" has profile.
-                Maybe a "General" tab is better.
-                For now, I'll keep School Name and KKM but in a separate "General Configuration" card if I remove Semester Settings.
-                But wait, I will just remove the semester locking part and keep School Name / KKM in a "Konfigurasi Sekolah" card.
-            */}
 
             <SettingsCard className="overflow-hidden">
                 <CardHeader className="border-b border-slate-200/60 dark:border-slate-700/50 pb-6">
@@ -131,7 +155,7 @@ const DataManagementSection: React.FC = () => {
                         <DatabaseIcon className="w-5 h-5 text-slate-500" />
                         <div>
                             <h3 className="text-lg font-bold text-slate-800 dark:text-white">Konfigurasi Sekolah</h3>
-                            <p className="text-sm text-slate-500 dark:text-slate-400">Pengaturan umum sekolah dan KKM.</p>
+                            <p className="text-sm text-slate-600 dark:text-slate-400">Pengaturan umum sekolah dan KKM.</p>
                         </div>
                     </div>
                 </CardHeader>
@@ -139,8 +163,9 @@ const DataManagementSection: React.FC = () => {
                     <div className="space-y-4">
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-2">
-                                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Nama Sekolah</label>
+                                <label htmlFor="school-name-input" className="text-sm font-medium text-slate-700 dark:text-slate-300">Nama Sekolah</label>
                                 <Input
+                                    id="school-name-input"
                                     value={localSchoolName}
                                     onChange={(e) => {
                                         setLocalSchoolName(e.target.value);
@@ -150,12 +175,13 @@ const DataManagementSection: React.FC = () => {
                                 />
                             </div>
                             <div className="space-y-2">
-                                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Nilai KKM Default</label>
+                                <label htmlFor="default-kkm-input" className="text-sm font-medium text-slate-700 dark:text-slate-300">Nilai KKM Default</label>
                                 <Input
+                                    id="default-kkm-input"
                                     type="number"
                                     value={localKkm}
                                     onChange={(e) => {
-                                        setLocalKkm(Number(e.target.value));
+                                        setLocalKkm(e.target.value);
                                         setHasChanges(true);
                                     }}
                                     placeholder="75"
@@ -178,8 +204,6 @@ const DataManagementSection: React.FC = () => {
                     </div>
                 </CardContent>
             </SettingsCard>
-
-            {/* Re-writing the card content to only keep School Name and KKM, removing Semester parts */}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Backup Card */}
@@ -235,7 +259,7 @@ const DataManagementSection: React.FC = () => {
                         <div className="bg-amber-50 dark:bg-amber-900/20 p-5 rounded-xl mb-4 border border-amber-100/70 dark:border-amber-800/70">
                             <div className="flex gap-2 items-start text-sm text-amber-800 dark:text-amber-300">
                                 <AlertTriangleIcon className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                                <p>Tindakan ini akan menggabungkan data dari file backup. Pastikan versi backup sesuai.</p>
+                                <p>Tindakan ini akan menggabungkan data dari file backup. Pastikan versi backup sesuai (maks. 25 MB).</p>
                             </div>
                         </div>
                         <input
@@ -243,6 +267,7 @@ const DataManagementSection: React.FC = () => {
                             accept=".json"
                             ref={fileInputRef}
                             onChange={handleFileChange}
+                            aria-label="Pilih file backup JSON"
                             className="hidden"
                         />
                         <Button
@@ -258,14 +283,14 @@ const DataManagementSection: React.FC = () => {
                 </SettingsCard>
             </div>
 
-            <div className="text-center text-xs text-slate-400 dark:text-slate-500 mt-8">
+            <div className="text-center text-xs text-slate-600 dark:text-slate-400 mt-8">
                 <p>Data backup disimpan dalam format JSON. Jangan ubah isi file secara manual untuk menghindari kerusakan data.</p>
             </div>
 
             {/* Validation Preview Modal */}
             <Modal
                 isOpen={isPreviewModalOpen}
-                onClose={() => { setIsPreviewModalOpen(false); setPendingFile(null); setValidationResult(null); }}
+                onClose={closePreviewModal}
                 title="Preview Restore Data"
             >
                 {validationResult && (
@@ -323,19 +348,35 @@ const DataManagementSection: React.FC = () => {
                             </div>
                         )}
 
+                        {/* Explicit Confirmation Checkbox */}
+                        {validationResult.isValid && (
+                            <label htmlFor="confirm-restore-checkbox" className="flex items-start gap-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 cursor-pointer">
+                                <input
+                                    id="confirm-restore-checkbox"
+                                    type="checkbox"
+                                    checked={restoreConfirmed}
+                                    onChange={(e) => setRestoreConfirmed(e.target.checked)}
+                                    className="mt-0.5 h-5 w-5 rounded border-amber-400 text-brand-600 focus:ring-brand-500"
+                                />
+                                <span className="text-xs sm:text-sm text-amber-900 dark:text-amber-200 leading-snug">
+                                    Saya memahami bahwa data dari file backup ini akan digabungkan/menimpa data dengan ID yang sama pada akun saya.
+                                </span>
+                            </label>
+                        )}
+
                         {/* Actions */}
                         <div className="flex gap-3 pt-4">
                             <Button
                                 variant="ghost"
-                                onClick={() => { setIsPreviewModalOpen(false); setPendingFile(null); setValidationResult(null); }}
-                                className="flex-1 px-6"
+                                onClick={closePreviewModal}
+                                className="flex-1 px-6 min-h-[44px]"
                             >
                                 Batal
                             </Button>
                             <Button
                                 onClick={handleConfirmImport}
-                                disabled={!validationResult.isValid || isImporting}
-                                className="flex-1 bg-brand-600 hover:bg-brand-700 text-white"
+                                disabled={!validationResult.isValid || !restoreConfirmed || isImporting}
+                                className="flex-1 bg-brand-600 hover:bg-brand-700 text-white min-h-[44px]"
                             >
                                 {isImporting ? 'Memulihkan...' : 'Pulihkan Data'}
                             </Button>

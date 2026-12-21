@@ -1,15 +1,21 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Plus, Trash2, Layers, AlertTriangle } from 'lucide-react';
+import { PERIOD_PRESETS } from './engine/usePhScheduleDomain';
 import {
     MAX_ASH_PER_DAY,
     findNextAvailableAshDate,
     getSameDaySchedules,
+    phPeriodsOverlap,
     validatePhDraft,
     type PhDraft,
 } from './engine/phScheduleValidation';
+
+interface DraftRow extends PhDraft {
+    rowId: string;
+}
 
 interface Props {
     className: string;
@@ -22,6 +28,14 @@ interface Props {
     onSave: (drafts: PhDraft[]) => void;
 }
 
+function getNextPeriodPreset(dateStr: string, combined: readonly PhDraft[]): string {
+    const sameDay = getSameDaySchedules(dateStr, combined);
+    const available = PERIOD_PRESETS.find(
+        (preset) => !sameDay.some((item) => phPeriodsOverlap(item.period_label, preset))
+    );
+    return available || PERIOD_PRESETS[sameDay.length % PERIOD_PRESETS.length] || '1-2';
+}
+
 export function PhBatchFormModal({
     className,
     semester,
@@ -32,13 +46,16 @@ export function PhBatchFormModal({
     onClose,
     onSave,
 }: Props) {
-    const [drafts, setDrafts] = useState<PhDraft[]>([
-        { subject: '', date: initialDate, period_label: '1-2' },
+    const rowIdCounterRef = useRef(1);
+    const createRowId = () => `batch-row-${rowIdCounterRef.current++}`;
+
+    const [drafts, setDrafts] = useState<DraftRow[]>(() => [
+        { rowId: 'batch-row-0', subject: '', date: initialDate, period_label: getNextPeriodPreset(initialDate, existing) },
     ]);
 
-    const change = (index: number, key: keyof PhDraft, value: string) =>
+    const change = (rowId: string, key: keyof PhDraft, value: string) =>
         setDrafts((items) =>
-            items.map((item, i) => (i === index ? { ...item, [key]: value } : item))
+            items.map((item) => (item.rowId === rowId ? { ...item, [key]: value } : item))
         );
 
     const issues = drafts.map((draft, i) =>
@@ -65,7 +82,7 @@ export function PhBatchFormModal({
                 onSubmit={(event) => {
                     event.preventDefault();
                     if (!pending && canManage && issues.every((issue) => !issue)) {
-                        onSave(drafts);
+                        onSave(drafts.map(({ rowId: _rowId, ...rest }) => rest));
                     }
                 }}
                 className="space-y-4 pt-1"
@@ -82,9 +99,13 @@ export function PhBatchFormModal({
 
                 {/* Drafts List */}
                 <fieldset disabled={pending || !canManage} className="space-y-3.5 max-h-[60vh] overflow-y-auto pr-1">
-                    {drafts.map((draft, index) => (
+                    {drafts.map((draft, index) => {
+                        const dateId = `${draft.rowId}-date`;
+                        const subjectId = `${draft.rowId}-subject`;
+                        const periodId = `${draft.rowId}-period`;
+                        return (
                         <div
-                            key={index}
+                            key={draft.rowId}
                             className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-850/50 shadow-2xs transition-colors"
                         >
                             {/* Row Header */}
@@ -100,9 +121,9 @@ export function PhBatchFormModal({
                                 <Button
                                     type="button"
                                     variant="ghost"
-                                    className="!h-9 !w-9 !min-h-9 !min-w-9 !p-0 text-slate-400 hover:text-rose-600 rounded-lg dark:hover:text-rose-400"
+                                    className="!h-11 !w-11 !min-h-11 !min-w-11 sm:!h-9 sm:!w-9 sm:!min-h-9 sm:!min-w-9 !p-0 text-slate-400 hover:text-rose-600 rounded-lg dark:hover:text-rose-400"
                                     disabled={drafts.length === 1}
-                                    onClick={() => setDrafts((items) => items.filter((_, i) => i !== index))}
+                                    onClick={() => setDrafts((items) => items.filter((item) => item.rowId !== draft.rowId))}
                                     aria-label={`Hapus baris jadwal ${index + 1}`}
                                 >
                                     <Trash2 className="h-4 w-4" />
@@ -113,10 +134,11 @@ export function PhBatchFormModal({
                             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-[180px_minmax(0,1fr)_120px]">
                                 {/* Tanggal */}
                                 <div className="space-y-1">
-                                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                    <label htmlFor={dateId} className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                                         Tanggal <span className="text-brand-500">*</span>
                                     </label>
                                     <Input
+                                        id={dateId}
                                         aria-label={`Tanggal jadwal ${index + 1}`}
                                         className="h-11 rounded-xl bg-white dark:bg-slate-900 text-xs sm:text-sm font-medium"
                                         type="date"
@@ -124,37 +146,39 @@ export function PhBatchFormModal({
                                         max={semester?.end_date}
                                         required
                                         value={draft.date}
-                                        onChange={(e) => change(index, 'date', e.target.value)}
+                                        onChange={(e) => change(draft.rowId, 'date', e.target.value)}
                                     />
                                 </div>
 
                                 {/* Mata Pelajaran & Materi */}
                                 <div className="space-y-1 sm:col-span-2 md:col-span-1">
-                                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                    <label htmlFor={subjectId} className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                                         Mata Pelajaran dan Materi <span className="text-brand-500">*</span>
                                     </label>
                                     <Input
+                                        id={subjectId}
                                         aria-label={`Mata pelajaran jadwal ${index + 1}`}
                                         className="h-11 rounded-xl bg-white dark:bg-slate-900 text-xs sm:text-sm font-medium"
                                         required
                                         placeholder="cth. Matematika (Pecahan)"
                                         value={draft.subject}
-                                        onChange={(e) => change(index, 'subject', e.target.value)}
+                                        onChange={(e) => change(draft.rowId, 'subject', e.target.value)}
                                     />
                                 </div>
 
                                 {/* Jam ke- */}
                                 <div className="space-y-1">
-                                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                    <label htmlFor={periodId} className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                                         Jam ke- <span className="text-brand-500">*</span>
                                     </label>
                                     <Input
+                                        id={periodId}
                                         aria-label={`Jam jadwal ${index + 1}`}
                                         className="h-11 rounded-xl bg-white dark:bg-slate-900 text-xs sm:text-sm font-medium"
                                         required
                                         placeholder="cth. 1-2"
                                         value={draft.period_label}
-                                        onChange={(e) => change(index, 'period_label', e.target.value)}
+                                        onChange={(e) => change(draft.rowId, 'period_label', e.target.value)}
                                     />
                                 </div>
                             </div>
@@ -167,7 +191,8 @@ export function PhBatchFormModal({
                                 </div>
                             )}
                         </div>
-                    ))}
+                        );
+                    })}
 
                     {/* Add Row Button */}
                     <Button
@@ -187,9 +212,10 @@ export function PhBatchFormModal({
                                 return [
                                     ...items,
                                     {
+                                        rowId: createRowId(),
                                         subject: '',
                                         date: nextDate,
-                                        period_label: '',
+                                        period_label: getNextPeriodPreset(nextDate, combined),
                                     },
                                 ];
                             })

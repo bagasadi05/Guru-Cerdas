@@ -31,6 +31,7 @@ interface ImageUploaderProps {
     className?: string;
     label?: string;
     showDeleteButton?: boolean;
+    fallbackText?: string;
 }
 
 const DEFAULT_CONFIG: Required<ImageUploadConfig> = {
@@ -68,7 +69,8 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
     size = 'md',
     className = '',
     label = 'Upload Foto',
-    showDeleteButton = true
+    showDeleteButton = true,
+    fallbackText
 }) => {
     const mergedConfig = { ...DEFAULT_CONFIG, ...config };
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -148,22 +150,30 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
         e.preventDefault();
         e.stopPropagation();
 
-        const file = e.dataTransfer.files[0];
-        if (file && file.type.startsWith('image/')) {
-            const validationError = validateFile(file);
-            if (validationError) {
-                setError(validationError);
-                return;
-            }
+        if (disabled || isLoading) return;
+        setError(null);
 
-            const url = URL.createObjectURL(file);
-            setPreviewUrl(url);
-            setSelectedFile(file);
-            setShowCropModal(true);
-            setZoom(1);
-            setRotation(0);
-            setPosition({ x: 0, y: 0 });
+        const file = e.dataTransfer.files[0];
+        if (!file) return;
+
+        if (!file.type.startsWith('image/')) {
+            setError(`Tipe file tidak didukung. Gunakan: ${mergedConfig.allowedTypes.map(t => t.split('/')[1].toUpperCase()).join(', ')}`);
+            return;
         }
+
+        const validationError = validateFile(file);
+        if (validationError) {
+            setError(validationError);
+            return;
+        }
+
+        const url = URL.createObjectURL(file);
+        setPreviewUrl(url);
+        setSelectedFile(file);
+        setShowCropModal(true);
+        setZoom(1);
+        setRotation(0);
+        setPosition({ x: 0, y: 0 });
     };
 
     // Mouse/touch handlers for crop dragging
@@ -298,14 +308,25 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
             <div className={`relative ${className}`}>
                 {/* Main Upload Area */}
                 <div
+                    role="button"
+                    tabIndex={disabled ? -1 : 0}
+                    aria-label={label}
+                    aria-disabled={disabled}
                     className={`
                         relative group ${SIZE_CLASSES[size]} 
                         rounded-full overflow-hidden
                         border-4 border-white dark:border-slate-800
                         shadow-lg transition-all duration-300
+                        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2
                         ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:shadow-xl'}
                     `}
-                    onClick={() => !disabled && fileInputRef.current?.click()}
+                    onClick={() => !disabled && !isLoading && fileInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                        if (!disabled && !isLoading && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            fileInputRef.current?.click();
+                        }
+                    }}
                     onDragOver={handleDragOver}
                     onDrop={handleDrop}
                 >
@@ -316,6 +337,18 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
                             alt="Avatar"
                             className="w-full h-full object-cover"
                         />
+                    ) : fallbackText ? (
+                        <div className="w-full h-full bg-gradient-to-br from-emerald-600 to-teal-700 dark:from-emerald-700 dark:to-teal-800 flex items-center justify-center">
+                            <span className="text-2xl sm:text-3xl font-bold text-white select-none">
+                                {fallbackText
+                                    .trim()
+                                    .split(/\s+/)
+                                    .filter(Boolean)
+                                    .slice(0, 2)
+                                    .map((part) => part[0]?.toUpperCase() ?? '')
+                                    .join('') || '?'}
+                            </span>
+                        </div>
                     ) : (
                         <div className="w-full h-full bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-700 dark:to-slate-800 flex items-center justify-center">
                             <CameraIcon className="w-8 h-8 text-slate-400 dark:text-slate-500" />
@@ -347,37 +380,40 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
                     type="file"
                     accept={mergedConfig.allowedTypes.join(',')}
                     onChange={handleFileSelect}
+                    aria-label={label}
                     className="hidden"
                     disabled={disabled || isLoading}
                 />
 
                 {/* Delete Button */}
                 {showDeleteButton && currentImageUrl && onDelete && !isLoading && (
-                    <button type="button"
+                    <button
+                        type="button"
                         onClick={(e) => {
                             e.stopPropagation();
                             handleDelete();
                         }}
                         disabled={disabled}
-                        className="absolute -top-1 -right-1 p-1.5 bg-red-500 text-white rounded-full shadow-lg hover:bg-red-600 transition-colors"
+                        aria-label="Hapus foto"
+                        className="absolute -top-2 -right-2 min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center bg-red-600 text-white rounded-full shadow-lg hover:bg-red-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 disabled:opacity-50"
                         title="Hapus foto"
                     >
-                        <TrashIcon className="w-3.5 h-3.5" />
+                        <TrashIcon className="w-4 h-4" />
                     </button>
                 )}
 
                 {/* Error Message */}
                 {error && (
-                    <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap">
-                        <div className="flex items-center gap-1 text-xs text-red-500 bg-red-50 dark:bg-red-900/20 px-2 py-1 rounded-full">
-                            <AlertCircleIcon className="w-3 h-3" />
-                            <span className="max-w-[200px] truncate">{error}</span>
+                    <div role="alert" className="mt-2 flex justify-center">
+                        <div className="flex items-start gap-1.5 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800/50 px-3 py-1.5 rounded-xl max-w-xs text-center">
+                            <AlertCircleIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span>{error}</span>
                         </div>
                     </div>
                 )}
 
                 {/* File Size Info */}
-                <div className="text-center mt-2 text-xs text-slate-400 dark:text-slate-500">
+                <div className="text-center mt-2 text-xs text-slate-600 dark:text-slate-400">
                     Maks. {mergedConfig.maxFileSize}MB
                 </div>
             </div>

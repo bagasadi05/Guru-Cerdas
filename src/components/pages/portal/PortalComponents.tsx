@@ -4,20 +4,22 @@
  * Reusable UI components for the Parent Portal
  */
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useId } from 'react';
+import { Pause, Play } from 'lucide-react';
 import { BellIcon, GraduationCapIcon, LogoutIcon, SettingsIcon, UsersIcon } from '../../Icons';
 import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Input';
 import { Modal } from '../../ui/Modal';
 import { getStudentAvatar } from '../../../utils/avatarUtils';
 import type { PortalStudentInfo, PortalAnnouncement, PortalData } from './types';
+import { formatPortalDate } from './portalSelectors';
 import { pushNotificationService } from '../../../services/PushNotificationService';
 
 // ============================================
 // GLASS CARD
 // ============================================
 
-export const GlassCard: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ className, ...props }) => (
+export const GlassCard: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ className = '', ...props }) => (
     <div
         className={`overflow-hidden rounded-[28px] border border-slate-200/80 bg-white/92 shadow-[0_20px_70px_-40px_rgba(15,23,42,0.45)] backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/82 ${className}`}
         {...props}
@@ -32,17 +34,12 @@ interface AnnouncementsTickerProps {
     announcements: PortalAnnouncement[];
 }
 
-function formatTickerDate(value?: string | null): string {
-    if (!value) return '-';
-    const d = new Date(value);
-    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID');
-}
-
 export const AnnouncementsTicker: React.FC<AnnouncementsTickerProps> = ({ announcements }) => {
     const [currentIndex, setCurrentIndex] = useState(0);
+    const [isPaused, setIsPaused] = useState(false);
 
     useEffect(() => {
-        if (announcements.length <= 1) return;
+        if (announcements.length <= 1 || isPaused) return;
         const prefersReduced =
             typeof window !== 'undefined' &&
             window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -53,25 +50,26 @@ export const AnnouncementsTicker: React.FC<AnnouncementsTickerProps> = ({ announ
             setCurrentIndex((prev) => (prev + 1) % announcements.length);
         }, 5000);
         return () => clearInterval(interval);
-    }, [announcements.length]);
+    }, [announcements.length, isPaused]);
 
     if (!announcements.length) return null;
     const activeIdx = currentIndex % announcements.length;
 
     return (
         <div className="border-b border-emerald-200/60 dark:border-emerald-900/40 bg-emerald-50/90 dark:bg-emerald-950/40 backdrop-blur-md">
-            <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2 text-emerald-950 dark:text-emerald-100 lg:px-8">
+            <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-1 text-emerald-950 dark:text-emerald-100 lg:px-8">
                 <BellIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <div className="flex-1 overflow-hidden relative h-5">
+                <div className="flex-1 overflow-hidden relative h-6">
                     {announcements.map((ann, idx) => (
                         <div
                             key={ann.id}
+                            aria-hidden={idx !== activeIdx}
                             className={`absolute inset-0 flex items-center transition-all duration-500 motion-reduce:transition-none transform ${
                                 idx === activeIdx ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none'
                             }`}
                         >
                             <span className="mr-2 shrink-0 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-300">
-                                [{formatTickerDate(ann.date)}]
+                                [{formatPortalDate(ann.date)}]
                             </span>
                             <span className="truncate text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100">
                                 {ann.title}: {ann.content}
@@ -79,6 +77,17 @@ export const AnnouncementsTicker: React.FC<AnnouncementsTickerProps> = ({ announ
                         </div>
                     ))}
                 </div>
+                {announcements.length > 1 && (
+                    <button
+                        type="button"
+                        onClick={() => setIsPaused((prev) => !prev)}
+                        aria-label={isPaused ? 'Lanjutkan pengumuman' : 'Jeda pengumuman'}
+                        aria-pressed={isPaused}
+                        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-900/50 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                    >
+                        {isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                    </button>
+                )}
             </div>
         </div>
     );
@@ -97,6 +106,8 @@ interface SettingsModalProps {
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, student, accessCode, onSave }) => {
+    const nameInputId = useId();
+    const phoneInputId = useId();
     const [name, setName] = useState(student.parent_name || '');
     const [phone, setPhone] = useState(student.parent_phone || '');
     const [formError, setFormError] = useState<string | null>(null);
@@ -108,22 +119,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
     const [pushLoading, setPushLoading] = useState(false);
     const [pushError, setPushError] = useState<string | null>(null);
 
-    const refreshPushStatus = useCallback(async () => {
+    const refreshPushStatus = useCallback(async (isActive?: () => boolean) => {
         if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
-        const status = await pushNotificationService.getParentStatus(accessCode, student.id);
-        setPushSubscribed(status.isSubscribed);
-        if (status.error) setPushError(status.error);
+        try {
+            const status = await pushNotificationService.getParentStatus(accessCode, student.id);
+            if (isActive && !isActive()) return;
+            setPushSubscribed(status.isSubscribed);
+            if (status.error) setPushError(status.error);
+        } catch (err) {
+            if (isActive && !isActive()) return;
+            setPushError(err instanceof Error ? err.message : 'Gagal memeriksa status notifikasi push.');
+        }
     }, [accessCode, student.id]);
 
     useEffect(() => {
         if (!isOpen) return;
+        let cancelled = false;
         setName(student.parent_name || '');
         setPhone(student.parent_phone || '');
         setFormError(null);
         setPushError(null);
         const supported = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
         setPushSupported(supported);
-        if (supported) refreshPushStatus();
+        if (supported) {
+            void refreshPushStatus(() => !cancelled);
+        }
+        return () => {
+            cancelled = true;
+        };
     }, [isOpen, student.parent_name, student.parent_phone, refreshPushStatus]);
 
     const handleTogglePush = async () => {
@@ -138,6 +161,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
                 if (!result.ok) setPushError(result.error ?? 'Gagal mengaktifkan notifikasi.');
             }
             await refreshPushStatus();
+        } catch (err) {
+            setPushError(err instanceof Error ? err.message : 'Gagal memperbarui pengaturan notifikasi push.');
         } finally {
             setPushLoading(false);
         }
@@ -173,10 +198,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
         <Modal isOpen={isOpen} onClose={onClose} title="Pengaturan Data Orang Tua">
             <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor={nameInputId} className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                         Nama Orang Tua / Wali
                     </label>
                     <Input
+                        id={nameInputId}
                         value={name}
                         onChange={e => setName(e.target.value)}
                         placeholder="Contoh: Budi Santoso"
@@ -184,16 +210,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
                     />
                 </div>
                 <div>
-                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor={phoneInputId} className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                         Nomor WhatsApp (untuk notifikasi)
                     </label>
                     <Input
+                        id={phoneInputId}
                         value={phone}
                         onChange={e => setPhone(e.target.value)}
                         placeholder="Contoh: 081234567890"
                         required
                     />
-                    <p className="text-xs text-slate-500 mt-1">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                         Pastikan nomor aktif untuk menerima notifikasi kehadiran siswa.
                     </p>
                 </div>
@@ -207,7 +234,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
                                     <BellIcon className="h-4 w-4 text-emerald-500" />
                                     Notifikasi Push
                                 </p>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                                     {pushSubscribed
                                         ? 'Aktif di perangkat ini — nilai, absensi, dan pengumuman.'
                                         : 'Aktifkan untuk menerima info nilai & absensi secara real-time.'}
@@ -239,7 +266,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
                             </button>
                         </div>
                         {pushError && (
-                            <p className="text-xs text-red-500">{pushError}</p>
+                            <p role="alert" className="text-xs text-red-600 dark:text-red-400">{pushError}</p>
                         )}
                     </div>
                 )}
@@ -295,7 +322,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             <div className="mx-auto max-w-7xl">
                 <div className="mb-4 sm:mb-8 flex items-center sm:items-start justify-between gap-3 sm:gap-6">
                     <div className="max-w-2xl min-w-0">
-                        <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] sm:text-xs font-semibold uppercase tracking-[0.2em] text-slate-100/90">
+                        <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-slate-100/90">
                             <GraduationCapIcon className="h-4 w-4 text-amber-300 shrink-0" />
                             Portal Wali Murid
                         </div>
@@ -343,11 +370,11 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                                     Kelas {student.classes.name} • Portal Wali Murid
                                 </p>
                                 <div className="mt-2.5 sm:mt-4 flex flex-wrap gap-1.5 sm:gap-2">
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2.5 py-0.5 sm:px-3 sm:py-1 text-[11px] sm:text-xs font-medium text-emerald-100">
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2.5 py-0.5 sm:px-3 sm:py-1 text-xs font-medium text-emerald-100">
                                         <UsersIcon className="h-3.5 w-3.5" />
                                         Siswa aktif
                                     </span>
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 sm:px-3 sm:py-1 text-[11px] sm:text-xs font-medium text-slate-100/85 max-w-full truncate">
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 sm:px-3 sm:py-1 text-xs font-medium text-slate-100/85 max-w-full truncate">
                                         Wali: {student.parent_name || 'Belum diperbarui'}
                                     </span>
                                 </div>
@@ -393,7 +420,7 @@ export const StatCard: React.FC<StatCardProps> = ({ icon: Icon, label, value, co
                 <Icon className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
             </div>
             <p className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">{value}</p>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 font-medium">{label}</p>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 font-medium">{label}</p>
         </div>
     </div>
 );

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { KaldikWeek, WeekType, RmeSummary } from '../../../../types/perangkatAjar';
 import { calculateRme } from '../../../../utils/kaldikEngine';
 import { generateKaldikFromCalendar } from '../../../../utils/kaldikCalendarGenerator';
@@ -31,6 +31,11 @@ export function usePerangkatAjarKaldik({
   const [weeks, setWeeks] = useState<KaldikWeek[]>(
     () => generateKaldikFromCalendar(academicYear).weeks
   );
+  const weeksRef = useRef<KaldikWeek[]>(weeks);
+  useEffect(() => {
+    weeksRef.current = weeks;
+  }, [weeks]);
+
   const [schoolKaldik, setSchoolKaldik] = useState<SchoolKaldik | null>(null);
 
   // Load Kaldik for academic year
@@ -38,7 +43,10 @@ export function usePerangkatAjarKaldik({
     let isMounted = true;
     loadKaldikWeeks(academicYear)
       .then((loadedWeeks) => {
-        if (isMounted && loadedWeeks.length > 0) setWeeks(loadedWeeks);
+        if (isMounted && loadedWeeks.length > 0) {
+          weeksRef.current = loadedWeeks;
+          setWeeks(loadedWeeks);
+        }
       })
       .catch((err) => console.warn('[PerangkatAjarPage] Failed to load Kaldik:', err));
     return () => {
@@ -49,9 +57,11 @@ export function usePerangkatAjarKaldik({
   // Load School Kaldik
   useEffect(() => {
     let isMounted = true;
-    loadSchoolKaldik(academicYear).then((result) => {
-      if (isMounted) setSchoolKaldik(result);
-    });
+    loadSchoolKaldik(academicYear)
+      .then((result) => {
+        if (isMounted) setSchoolKaldik(result);
+      })
+      .catch((err) => console.warn('[PerangkatAjarPage] Failed to load school Kaldik:', err));
     return () => {
       isMounted = false;
     };
@@ -81,31 +91,42 @@ export function usePerangkatAjarKaldik({
 
   const handleUpdateWeek = useCallback(
     (month: number, weekNumber: number, type: WeekType) => {
-      setWeeks((prev) => {
-        const isExisting = prev.some((w) => w.month === month && w.weekNumber === weekNumber);
-        const updated = isExisting
-          ? prev.map((w) => (w.month === month && w.weekNumber === weekNumber ? { ...w, type } : w))
-          : [...prev, { month, weekNumber, type, academicYear }];
-        void saveKaldikWeeks(academicYear, updated);
-        return updated;
+      const prev = weeksRef.current;
+      const isExisting = prev.some((w) => w.month === month && w.weekNumber === weekNumber);
+      const updated = isExisting
+        ? prev.map((w) => (w.month === month && w.weekNumber === weekNumber ? { ...w, type } : w))
+        : [...prev, { month, weekNumber, type, academicYear }];
+      weeksRef.current = updated;
+      setWeeks(updated);
+      saveKaldikWeeks(academicYear, updated).catch((err) => {
+        console.warn('[PerangkatAjarPage] Failed to save Kaldik week:', err);
+        toast.error(err instanceof Error ? err.message : 'Gagal menyimpan perubahan Kaldik.');
       });
     },
-    [academicYear]
+    [academicYear, toast]
   );
 
   const handleResetKaldikToPreset = useCallback(() => {
     const { weeks: generated } = generateKaldikFromCalendar(academicYear);
     rememberForUndo(`Kaldik ${academicYear} disusun ulang dari tanggal.`, { weeks });
+    weeksRef.current = generated;
     setWeeks(generated);
-    void saveKaldikWeeks(academicYear, generated);
-  }, [academicYear, weeks, rememberForUndo]);
+    saveKaldikWeeks(academicYear, generated).catch((err) => {
+      console.warn('[PerangkatAjarPage] Failed to reset Kaldik:', err);
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan Kaldik hasil susun ulang.');
+    });
+  }, [academicYear, weeks, rememberForUndo, toast]);
 
   const handleUseSchoolKaldik = useCallback(() => {
     if (!schoolKaldik) return;
     rememberForUndo(`Kaldik diganti Kaldik sekolah ${academicYear}.`, { weeks });
+    weeksRef.current = schoolKaldik.weeks;
     setWeeks(schoolKaldik.weeks);
-    void saveKaldikWeeks(academicYear, schoolKaldik.weeks);
-  }, [schoolKaldik, weeks, academicYear, rememberForUndo]);
+    saveKaldikWeeks(academicYear, schoolKaldik.weeks).catch((err) => {
+      console.warn('[PerangkatAjarPage] Failed to apply school Kaldik:', err);
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan Kaldik sekolah.');
+    });
+  }, [schoolKaldik, weeks, academicYear, rememberForUndo, toast]);
 
   const handlePublishSchoolKaldik = useCallback(async () => {
     try {

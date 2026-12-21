@@ -71,6 +71,8 @@ export const useCreateJournal = (onSuccess?: () => void) => {
         onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: queryKeys.teachingJournals.lists() });
             queryClient.invalidateQueries({ queryKey: [...queryKeys.teachingJournals.all, 'date'] });
+            queryClient.invalidateQueries({ queryKey: [...queryKeys.teachingJournals.all, 'rekap'] });
+            queryClient.invalidateQueries({ queryKey: [...queryKeys.teachingJournals.all, 'class'] });
             queryClient.invalidateQueries({ queryKey: [...queryKeys.dashboard.all, 'agenda'] });
             if (data && (data as any).isOfflineQueued) {
                 toast.info('Jurnal disimpan offline. Akan disinkronkan saat kembali online.');
@@ -99,6 +101,8 @@ export const useUpdateJournal = (onSuccess?: () => void) => {
         onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: queryKeys.teachingJournals.lists() });
             queryClient.invalidateQueries({ queryKey: [...queryKeys.teachingJournals.all, 'date'] });
+            queryClient.invalidateQueries({ queryKey: [...queryKeys.teachingJournals.all, 'rekap'] });
+            queryClient.invalidateQueries({ queryKey: [...queryKeys.teachingJournals.all, 'class'] });
             queryClient.invalidateQueries({ queryKey: [...queryKeys.dashboard.all, 'agenda'] });
             if (data && (data as any).isOfflineQueued) {
                 toast.info('Jurnal disimpan offline. Akan disinkronkan saat kembali online.');
@@ -127,6 +131,8 @@ export const useDeleteJournal = (onSuccess?: () => void) => {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: queryKeys.teachingJournals.lists() });
             queryClient.invalidateQueries({ queryKey: [...queryKeys.teachingJournals.all, 'date'] });
+            queryClient.invalidateQueries({ queryKey: [...queryKeys.teachingJournals.all, 'rekap'] });
+            queryClient.invalidateQueries({ queryKey: [...queryKeys.teachingJournals.all, 'class'] });
             queryClient.invalidateQueries({ queryKey: [...queryKeys.dashboard.all, 'agenda'] });
             toast.success('Jurnal mengajar berhasil dihapus!');
             if (onSuccess) onSuccess();

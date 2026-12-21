@@ -9,6 +9,7 @@ import {
 } from '../../../../services/bintangService';
 import { dedupeViolations, dedupeQuizPoints, compareClassNames } from '../../../../utils/academicRecordUtils';
 import { getMonthEndDate } from '../../../../utils/dateHelpers';
+import { fetchAllPages } from '../../../../utils/fetchAllPages';
 import {
     getCurrentMonthWib,
     type BintangStudent,
@@ -80,15 +81,27 @@ export function useBintangData() {
     // Initial classes fetch
     useEffect(() => {
         const fetchClasses = async () => {
-            const { data } = await supabase
-                .from('classes')
-                .select('id, name')
-                .is('deleted_at', null)
-                .eq('is_archived', false)
-                .order('name');
-            if (data) {
-                const sorted = [...data].sort((a, b) => compareClassNames(a.name, b.name));
-                setClasses(sorted);
+            try {
+                const { data, error } = await supabase
+                    .from('classes')
+                    .select('id, name')
+                    .is('deleted_at', null)
+                    .eq('is_archived', false)
+                    .order('name');
+                if (error) {
+                    console.error('Failed to fetch classes for BINTANG', error);
+                    setLoadError('Gagal memuat daftar kelas. Silakan muat ulang halaman.');
+                    setClasses([]);
+                    return;
+                }
+                if (data) {
+                    const sorted = [...data].sort((a, b) => compareClassNames(a.name, b.name));
+                    setClasses(sorted);
+                }
+            } catch (error) {
+                console.error('Failed to fetch classes for BINTANG', error);
+                setLoadError('Gagal memuat daftar kelas. Silakan muat ulang halaman.');
+                setClasses([]);
             }
         };
         void fetchClasses();
@@ -131,23 +144,38 @@ export function useBintangData() {
                 const nextYear = parseInt(monthNum, 10) === 12 ? parseInt(year, 10) + 1 : parseInt(year, 10);
                 const monthStart = `${selectedMonth}-01`;
                 const monthEnd = `${nextYear}-${nextMonthNum.toString().padStart(2, '0')}-01`;
-                const { data: quizData, error: quizError } = await supabase
-                    .from('quiz_points')
-                    .select('id, student_id, quiz_name, subject, points, category, quiz_date, semester_id, created_at')
-                    .in('student_id', studentIds)
-                    .is('deleted_at', null)
-                    .gte('quiz_date', monthStart)
-                    .lt('quiz_date', monthEnd)
-                    .limit(1000);
-                if (quizError) throw quizError;
+                const CHUNK_SIZE = 100;
+                const quizRows: BintangQuizPoint[] = [];
+                for (let i = 0; i < studentIds.length; i += CHUNK_SIZE) {
+                    const chunk = studentIds.slice(i, i + CHUNK_SIZE);
+                    const chunkRows = await fetchAllPages<BintangQuizPoint>((from, to) =>
+                        supabase
+                            .from('quiz_points')
+                            .select('id, student_id, quiz_name, subject, points, category, quiz_date, semester_id, created_at')
+                            .in('student_id', chunk)
+                            .is('deleted_at', null)
+                            .gte('quiz_date', monthStart)
+                            .lt('quiz_date', monthEnd)
+                            .order('id', { ascending: true })
+                            .range(from, to)
+                    );
+                    quizRows.push(...chunkRows);
+                }
                 if (isStale()) return;
-                setQuizPoints(dedupeQuizPoints((quizData || []) as BintangQuizPoint[]));
+                setQuizPoints(dedupeQuizPoints(quizRows));
             } else {
                 setQuizPoints([]);
             }
         } catch (error) {
             console.error('Failed to fetch BINTANG data', error);
             if (!isStale()) {
+                setStudents([]);
+                setViolations([]);
+                setEvaluations([]);
+                setQuizPoints([]);
+                setMentoringLogs([]);
+                setDailyObservations([]);
+                setStudentAttitudeMap({});
                 setLoadError(
                     'Data BINTANG gagal dimuat, jadi nilai yang tampil belum tentu benar. Generate dan Publikasi dinonaktifkan sampai data berhasil dimuat ulang.'
                 );

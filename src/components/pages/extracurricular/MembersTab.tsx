@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     Search,
     Users,
@@ -10,6 +10,7 @@ import {
     Pencil,
     X,
     CheckCircle2,
+    AlertTriangle,
 } from 'lucide-react';
 import { EnrollmentView, ParticipantOption } from './types';
 import { compareEnrollmentsByClassAndName, compareClassNames } from './extracurricularUtils';
@@ -33,6 +34,7 @@ interface MembersTabProps {
     isEnrolling?: boolean;
     maxParticipants?: number | null;
     canEdit?: boolean;
+    isSemesterLocked?: boolean;
     onAddExternalStudent: () => void;
     onEditExternalStudent: (id: string) => void;
 }
@@ -50,6 +52,7 @@ export const MembersTab: React.FC<MembersTabProps> = ({
     isEnrolling = false,
     maxParticipants = 30,
     canEdit = true,
+    isSemesterLocked = false,
     onAddExternalStudent,
     onEditExternalStudent,
 }) => {
@@ -60,9 +63,23 @@ export const MembersTab: React.FC<MembersTabProps> = ({
     const [showEnrolledInAddView, setShowEnrolledInAddView] = useState(false);
     const [selectedCandidates, setSelectedCandidates] = useState<Set<string>>(new Set());
     const [confirmUnenrollTarget, setConfirmUnenrollTarget] = useState<EnrollmentView | null>(null);
+    const [quotaWarning, setQuotaWarning] = useState<string | null>(null);
 
     const maxCap = maxParticipants || 30;
     const remainingQuota = Math.max(0, maxCap - enrollments.length);
+    const isActionDisabled = isSemesterLocked || isEnrolling;
+
+    useEffect(() => {
+        if (!confirmUnenrollTarget) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !isEnrolling) {
+                e.preventDefault();
+                setConfirmUnenrollTarget(null);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [confirmUnenrollTarget, isEnrolling]);
 
     // Unique class names among enrolled members
     const enrolledClassNames = useMemo(() => {
@@ -116,35 +133,76 @@ export const MembersTab: React.FC<MembersTabProps> = ({
         selectableCandidates.every((p) => selectedCandidates.has(`${p.type}:${p.id}`));
 
     const toggleCandidateSelection = (key: string) => {
+        if (isActionDisabled) return;
         setSelectedCandidates((prev) => {
             const next = new Set(prev);
             if (next.has(key)) {
                 next.delete(key);
+                setQuotaWarning(null);
             } else {
+                if (remainingQuota <= 0) {
+                    setQuotaWarning(`Kuota peserta sudah penuh (${enrollments.length}/${maxCap}).`);
+                    return prev;
+                }
+                if (next.size >= remainingQuota) {
+                    setQuotaWarning(
+                        `Jumlah pilihan melebihi sisa kuota (${remainingQuota} slot tersisa).`
+                    );
+                    return prev;
+                }
                 next.add(key);
+                setQuotaWarning(null);
             }
             return next;
         });
     };
 
     const toggleSelectAllCandidates = () => {
+        if (isActionDisabled) return;
         if (allSelectableChecked) {
             setSelectedCandidates((prev) => {
                 const next = new Set(prev);
                 selectableCandidates.forEach((p) => next.delete(`${p.type}:${p.id}`));
                 return next;
             });
+            setQuotaWarning(null);
         } else {
+            if (remainingQuota <= 0) {
+                setQuotaWarning(`Kuota peserta sudah penuh (${enrollments.length}/${maxCap}).`);
+                return;
+            }
             setSelectedCandidates((prev) => {
                 const next = new Set(prev);
-                selectableCandidates.forEach((p) => next.add(`${p.type}:${p.id}`));
+                let skipped = 0;
+                selectableCandidates.forEach((p) => {
+                    const key = `${p.type}:${p.id}`;
+                    if (next.has(key)) return;
+                    if (next.size < remainingQuota) {
+                        next.add(key);
+                    } else {
+                        skipped += 1;
+                    }
+                });
+                if (skipped > 0) {
+                    setQuotaWarning(
+                        `Hanya ${remainingQuota} siswa yang dipilih sesuai sisa kuota (${skipped} lainnya melebihi kapasitas ${maxCap}).`
+                    );
+                } else {
+                    setQuotaWarning(null);
+                }
                 return next;
             });
         }
     };
 
     const handleBulkEnrollSubmit = () => {
-        if (selectedCandidates.size === 0) return;
+        if (isActionDisabled || selectedCandidates.size === 0) return;
+        if (selectedCandidates.size > remainingQuota) {
+            setQuotaWarning(
+                `Tidak dapat mendaftarkan ${selectedCandidates.size} siswa karena sisa kuota hanya ${remainingQuota}.`
+            );
+            return;
+        }
         const items = Array.from(selectedCandidates).map((key) => {
             const [type, id] = key.split(':');
             return {
@@ -155,6 +213,7 @@ export const MembersTab: React.FC<MembersTabProps> = ({
             };
         });
 
+        setQuotaWarning(null);
         if (onBulkEnroll) {
             onBulkEnroll(items);
         } else {
@@ -202,8 +261,9 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                         <div className="grid grid-cols-2 sm:flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 w-full sm:w-auto">
                             <button
                                 type="button"
+                                aria-pressed={viewMode === 'enrolled'}
                                 onClick={() => setViewMode('enrolled')}
-                                className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] sm:min-h-[36px] py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                                className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 min-h-[44px] sm:min-h-[36px] py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                                     viewMode === 'enrolled'
                                         ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm'
                                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
@@ -214,8 +274,9 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                             </button>
                             <button
                                 type="button"
+                                aria-pressed={viewMode === 'add'}
                                 onClick={() => setViewMode('add')}
-                                className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] sm:min-h-[36px] py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                                className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 min-h-[44px] sm:min-h-[36px] py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                                     viewMode === 'add'
                                         ? 'bg-amber-500 text-white shadow-sm'
                                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
@@ -243,14 +304,14 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                         }
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full min-h-[44px] pl-9 pr-9 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all"
+                        className="w-full min-h-[44px] pl-9 pr-11 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all"
                     />
                     {searchTerm && (
                         <button
                             type="button"
                             onClick={() => setSearchTerm('')}
                             aria-label="Bersihkan pencarian"
-                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600"
+                            className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                         >
                             <X className="w-4 h-4" />
                         </button>
@@ -306,8 +367,10 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                     {canEdit && (
                         <button
                             type="button"
+                            disabled={isActionDisabled}
+                            title={isSemesterLocked ? 'Semester dikunci' : undefined}
                             onClick={onAddExternalStudent}
-                            className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 bg-slate-800 dark:bg-white text-white dark:text-slate-900 text-xs sm:text-sm font-semibold rounded-xl hover:bg-slate-700 dark:hover:bg-slate-100 active:scale-[0.98] transition-all whitespace-nowrap"
+                            className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 bg-slate-800 dark:bg-white text-white dark:text-slate-900 text-xs sm:text-sm font-semibold rounded-xl hover:bg-slate-700 dark:hover:bg-slate-100 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             <Plus className="w-4 h-4 shrink-0" />
                             <span>Siswa Ekskul Baru</span>
@@ -316,6 +379,20 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                 </div>
             </div>
 
+            {/* Quota Warning Banner */}
+            {viewMode === 'add' && (quotaWarning || remainingQuota === 0) && (
+                <div
+                    role="alert"
+                    className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-medium"
+                >
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>
+                        {quotaWarning ||
+                            `Kuota maksimal peserta (${maxCap}) sudah terpenuhi. Keluarkan anggota terlebih dahulu untuk mendaftarkan siswa baru.`}
+                    </span>
+                </div>
+            )}
+
             {/* Bulk Selection Banner in Add Mode */}
             {viewMode === 'add' && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50">
@@ -323,8 +400,8 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                         <button
                             type="button"
                             onClick={toggleSelectAllCandidates}
-                            disabled={selectableCandidates.length === 0}
-                            className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:text-amber-600 disabled:opacity-50"
+                            disabled={selectableCandidates.length === 0 || isActionDisabled || remainingQuota <= 0}
+                            className="inline-flex items-center gap-2 min-h-[44px] sm:min-h-0 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             {allSelectableChecked ? (
                                 <CheckSquare className="w-4 h-4 text-amber-600" />
@@ -351,16 +428,24 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                             </span>
                             <button
                                 type="button"
-                                onClick={() => setSelectedCandidates(new Set())}
-                                className="px-3.5 sm:px-2.5 min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 text-xs font-semibold sm:font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 sm:bg-transparent sm:hover:bg-white/60 rounded-xl sm:rounded-lg shrink-0"
+                                disabled={isEnrolling}
+                                onClick={() => {
+                                    setSelectedCandidates(new Set());
+                                    setQuotaWarning(null);
+                                }}
+                                className="px-3.5 sm:px-2.5 min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 text-xs font-semibold sm:font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 sm:bg-transparent sm:hover:bg-white/60 dark:sm:hover:bg-slate-800/60 rounded-xl sm:rounded-lg shrink-0 disabled:opacity-50"
                             >
                                 Batal
                             </button>
                             <button
                                 type="button"
-                                disabled={isEnrolling}
+                                disabled={
+                                    isActionDisabled ||
+                                    remainingQuota <= 0 ||
+                                    selectedCandidates.size > remainingQuota
+                                }
                                 onClick={handleBulkEnrollSubmit}
-                                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-0 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md sm:shadow-sm active:scale-[0.98] transition-all disabled:opacity-60"
+                                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-0 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md sm:shadow-sm active:scale-[0.98] transition-all disabled:opacity-60 disabled:cursor-not-allowed"
                             >
                                 <UserPlus className="w-4 h-4 shrink-0" />
                                 {isEnrolling
@@ -387,8 +472,10 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                             {canEdit && (
                                 <button
                                     type="button"
+                                    disabled={isSemesterLocked}
+                                    title={isSemesterLocked ? 'Semester dikunci' : undefined}
                                     onClick={() => setViewMode('add')}
-                                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl shadow-md transition-all"
+                                    className="inline-flex items-center gap-2 px-5 min-h-[44px] sm:min-h-0 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     <UserPlus className="w-4 h-4" />
                                     Daftarkan Anggota Sekarang
@@ -443,7 +530,7 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                                                                 <span>{member.name}</span>
                                                                 {member.gender && (
                                                                     <span
-                                                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                                                        className={`px-1.5 py-0.5 rounded text-xxs font-bold ${
                                                                             member.gender === 'Laki-laki'
                                                                                 ? 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300'
                                                                                 : 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300'
@@ -483,10 +570,12 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                                                         {member.participantType === 'extracurricular_student' && (
                                                             <button
                                                                 type="button"
+                                                                disabled={isActionDisabled}
+                                                                title={isSemesterLocked ? 'Semester dikunci' : undefined}
                                                                 onClick={() =>
                                                                     onEditExternalStudent(member.participantId)
                                                                 }
-                                                                className="flex-1 lg:flex-none inline-flex items-center justify-center gap-1 px-3 min-h-[40px] lg:min-h-0 py-2 lg:py-1.5 text-xs font-semibold rounded-xl lg:rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors border border-slate-200 dark:border-slate-600"
+                                                                className="flex-1 lg:flex-none inline-flex items-center justify-center gap-1 px-3 min-h-[44px] lg:min-h-0 py-2 lg:py-1.5 text-xs font-semibold rounded-xl lg:rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors border border-slate-200 dark:border-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
                                                             >
                                                                 <Pencil className="w-3.5 h-3.5" />
                                                                 Edit
@@ -494,9 +583,11 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                                                         )}
                                                         <button
                                                             type="button"
+                                                            disabled={isActionDisabled}
+                                                            title={isSemesterLocked ? 'Semester dikunci' : undefined}
                                                             onClick={() => setConfirmUnenrollTarget(member)}
                                                             aria-label={`Keluarkan ${member.name}`}
-                                                            className="flex-1 lg:flex-none inline-flex items-center justify-center gap-1 px-3.5 min-h-[40px] lg:min-h-0 py-2 lg:py-1.5 text-xs font-semibold rounded-xl lg:rounded-lg bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 transition-colors"
+                                                            className="flex-1 lg:flex-none inline-flex items-center justify-center gap-1 px-3.5 min-h-[44px] lg:min-h-0 py-2 lg:py-1.5 text-xs font-semibold rounded-xl lg:rounded-lg bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                                         >
                                                             <UserMinus className="w-3.5 h-3.5" />
                                                             Keluarkan
@@ -550,6 +641,11 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                                         const key = `${student.type}:${student.id}`;
                                         const isEnrolled = enrolledParticipantIds.has(key);
                                         const isChecked = selectedCandidates.has(key);
+                                        const isQuotaBlocked = !isEnrolled && remainingQuota <= 0;
+                                        const isCheckboxDisabled =
+                                            isActionDisabled ||
+                                            isQuotaBlocked ||
+                                            (!isChecked && selectedCandidates.size >= remainingQuota);
 
                                         return (
                                             <tr
@@ -568,8 +664,9 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                                                             type="checkbox"
                                                             aria-label={`Pilih ${student.name}`}
                                                             checked={isChecked}
+                                                            disabled={isCheckboxDisabled}
                                                             onChange={() => toggleCandidateSelection(key)}
-                                                            className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                                                            className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                                         />
                                                     )}
                                                 </td>
@@ -581,15 +678,16 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                                                                     type="checkbox"
                                                                     aria-label={`Pilih ${student.name}`}
                                                                     checked={isChecked}
+                                                                    disabled={isCheckboxDisabled}
                                                                     onChange={() => toggleCandidateSelection(key)}
-                                                                    className="lg:hidden mt-0.5 w-5 h-5 rounded-md border-slate-300 text-amber-600 focus:ring-amber-500 shrink-0"
+                                                                    className="lg:hidden mt-0.5 w-5 h-5 rounded-md border-slate-300 text-amber-600 focus:ring-amber-500 shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                                                                 />
                                                             )}
                                                             <div className="min-w-0">
                                                                 <div className="font-medium text-sm sm:text-base text-slate-800 dark:text-white flex items-center gap-2 flex-wrap">
                                                                     <span>{student.name}</span>
                                                                     {student.gender && (
-                                                                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                                                        <span className="text-xxs font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
                                                                             {student.gender === 'Laki-laki' ? 'L' : 'P'}
                                                                         </span>
                                                                     )}
@@ -636,27 +734,45 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                                                     <div className="flex items-center justify-end lg:justify-center gap-2">
                                                         <button
                                                             type="button"
-                                                            onClick={() =>
+                                                            disabled={isActionDisabled || isQuotaBlocked}
+                                                            title={
+                                                                isSemesterLocked
+                                                                    ? 'Semester dikunci'
+                                                                    : isQuotaBlocked
+                                                                        ? `Kuota penuh (${enrollments.length}/${maxCap})`
+                                                                        : undefined
+                                                            }
+                                                            onClick={() => {
+                                                                if (isActionDisabled) return;
+                                                                if (!isEnrolled && remainingQuota <= 0) {
+                                                                    setQuotaWarning(
+                                                                        `Kuota peserta sudah penuh (${enrollments.length}/${maxCap}).`
+                                                                    );
+                                                                    return;
+                                                                }
+                                                                setQuotaWarning(null);
                                                                 onEnrollmentChange(
                                                                     student.id,
                                                                     student.type,
                                                                     isEnrolled ? 'unenroll' : 'enroll'
-                                                                )
-                                                            }
-                                                            className={`px-4 min-h-[40px] lg:min-h-0 py-2 lg:py-1.5 text-xs sm:text-sm font-semibold rounded-xl lg:rounded-lg transition-all active:scale-[0.98] w-full lg:w-auto ${
+                                                                );
+                                                            }}
+                                                            className={`px-4 min-h-[44px] lg:min-h-0 py-2 lg:py-1.5 text-xs sm:text-sm font-semibold rounded-xl lg:rounded-lg transition-all active:scale-[0.98] w-full lg:w-auto disabled:opacity-50 disabled:cursor-not-allowed ${
                                                                 isEnrolled
-                                                                    ? 'bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400'
+                                                                    ? 'bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40'
                                                                     : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
                                                             }`}
                                                         >
-                                                            {isEnrolled ? 'Keluarkan' : 'Daftarkan'}
+                                                            {isEnrolled ? 'Keluarkan' : isQuotaBlocked ? 'Kuota Penuh' : 'Daftarkan'}
                                                         </button>
 
                                                         {student.type === 'extracurricular_student' && (
                                                             <button
                                                                 type="button"
+                                                                disabled={isActionDisabled}
+                                                                title={isSemesterLocked ? 'Semester dikunci' : undefined}
                                                                 onClick={() => onEditExternalStudent(student.id)}
-                                                                className="px-3 min-h-[40px] lg:min-h-0 py-2 lg:py-1.5 text-xs sm:text-sm font-medium rounded-xl lg:rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors border border-slate-200 dark:border-slate-600 w-full lg:w-auto"
+                                                                className="px-3 min-h-[44px] lg:min-h-0 py-2 lg:py-1.5 text-xs sm:text-sm font-medium rounded-xl lg:rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors border border-slate-200 dark:border-slate-600 w-full lg:w-auto disabled:opacity-50 disabled:cursor-not-allowed"
                                                             >
                                                                 Edit
                                                             </button>
@@ -679,27 +795,44 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                     <div
                         role="presentation"
                         aria-hidden="true"
-                        onClick={() => setConfirmUnenrollTarget(null)}
+                        onClick={() => {
+                            if (!isEnrolling) setConfirmUnenrollTarget(null);
+                        }}
                         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
                     />
-                    <div className="relative w-full max-w-sm bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6 border border-slate-200 dark:border-slate-700">
-                        <h4 className="text-lg font-bold text-slate-800 dark:text-white mb-2">
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="unenroll-dialog-title"
+                        aria-describedby="unenroll-dialog-desc"
+                        className="relative w-full max-w-sm bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6 border border-slate-200 dark:border-slate-700"
+                    >
+                        <h4
+                            id="unenroll-dialog-title"
+                            className="text-lg font-bold text-slate-800 dark:text-white mb-2"
+                        >
                             Keluarkan Anggota?
                         </h4>
-                        <p className="text-sm text-slate-600 dark:text-slate-300 mb-5">
+                        <p
+                            id="unenroll-dialog-desc"
+                            className="text-sm text-slate-600 dark:text-slate-300 mb-5"
+                        >
                             Keluarkan <strong>{confirmUnenrollTarget.name}</strong> dari ekstrakurikuler ini? Riwayat presensi dan nilai sebelumnya tetap aman.
                         </p>
                         <div className="flex gap-3">
                             <button
                                 type="button"
+                                disabled={isEnrolling}
                                 onClick={() => setConfirmUnenrollTarget(null)}
-                                className="flex-1 min-h-[44px] py-2 rounded-xl border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700"
+                                className="flex-1 min-h-[44px] py-2 rounded-xl border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
                             >
                                 Batal
                             </button>
                             <button
                                 type="button"
+                                disabled={isActionDisabled}
                                 onClick={() => {
+                                    if (isActionDisabled) return;
                                     onEnrollmentChange(
                                         confirmUnenrollTarget.participantId,
                                         confirmUnenrollTarget.participantType,
@@ -707,7 +840,7 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                                     );
                                     setConfirmUnenrollTarget(null);
                                 }}
-                                className="flex-1 min-h-[44px] py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold"
+                                className="flex-1 min-h-[44px] py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 Ya, Keluarkan
                             </button>

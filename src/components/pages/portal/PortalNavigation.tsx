@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ClipboardCheck, HelpCircle, Star, X } from 'lucide-react';
 import {
@@ -483,6 +483,79 @@ interface PortalMoreBottomSheetProps {
     onConfirmLogout: () => void;
 }
 
+const FOCUSABLE_SELECTOR = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
+function useModalFocusLock(
+    isOpen: boolean,
+    containerRef: React.RefObject<HTMLDivElement | null>,
+    onEscape: () => void
+) {
+    useEffect(() => {
+        if (!isOpen) return;
+        const previousActive = document.activeElement as HTMLElement | null;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        const container = containerRef.current;
+        const getFocusable = () => (
+            container
+                ? Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+                    .filter((el) => el.offsetParent !== null)
+                : []
+        );
+
+        const rafId = window.requestAnimationFrame(() => {
+            const focusable = getFocusable();
+            if (focusable.length > 0) {
+                focusable[0].focus();
+            } else {
+                container?.focus();
+            }
+        });
+
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                onEscape();
+                return;
+            }
+            if (e.key !== 'Tab') return;
+            const focusable = getFocusable();
+            if (focusable.length === 0) {
+                e.preventDefault();
+                return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            const active = document.activeElement as HTMLElement | null;
+            if (e.shiftKey) {
+                if (!active || active === first || !container?.contains(active)) {
+                    e.preventDefault();
+                    last.focus();
+                }
+            } else if (!active || active === last || !container?.contains(active)) {
+                e.preventDefault();
+                first.focus();
+            }
+        };
+
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            window.cancelAnimationFrame(rafId);
+            document.removeEventListener('keydown', onKeyDown);
+            document.body.style.overflow = previousOverflow;
+            previousActive?.focus();
+        };
+    }, [isOpen, containerRef, onEscape]);
+}
+
 export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
     isOpen,
     activeTab,
@@ -496,20 +569,14 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
     onConfirmLogout,
 }) => {
     const [confirmingLogout, setConfirmingLogout] = useState(false);
+    const sheetRef = useRef<HTMLDivElement>(null);
 
-    const handleClose = React.useCallback(() => {
+    const handleClose = useCallback(() => {
         setConfirmingLogout(false);
         onClose();
     }, [onClose]);
 
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') handleClose();
-        };
-        document.addEventListener('keydown', onKeyDown);
-        return () => document.removeEventListener('keydown', onKeyDown);
-    }, [isOpen, handleClose]);
+    useModalFocusLock(isOpen, sheetRef, handleClose);
 
     if (!isOpen) return null;
 
@@ -522,7 +589,9 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
             aria-label="Menu lainnya Portal Siswa"
         >
             <div
-                className="w-full max-w-lg rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
+                ref={sheetRef}
+                tabIndex={-1}
+                className="w-full max-w-lg rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col outline-none"
                 style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 1rem)' }}
                 onClick={(e) => e.stopPropagation()}
             >
@@ -539,7 +608,7 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
                     </div>
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={handleClose}
                         aria-label="Tutup menu lainnya"
                         className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
                     >
@@ -557,7 +626,7 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
                         <button
                             type="button"
                             onClick={() => {
-                                onClose();
+                                handleClose();
                                 onOpenSettings();
                             }}
                             className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
@@ -569,14 +638,14 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
 
                     {/* Section: Ujian & Akademik */}
                     <div className="space-y-2">
-                        <p className="text-xxs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 px-1">
+                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 px-1">
                             Ujian & Akademik
                         </p>
                         <div className="grid grid-cols-2 gap-2.5">
                             <button
                                 type="button"
                                 onClick={() => {
-                                    onClose();
+                                    handleClose();
                                     onOpenCbt();
                                 }}
                                 className="flex items-center gap-3 p-3.5 min-h-[56px] rounded-2xl border border-emerald-200 dark:border-emerald-700/50 bg-emerald-50/80 dark:bg-emerald-950/30 text-left text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
@@ -589,7 +658,7 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
                                 type="button"
                                 onClick={() => {
                                     onSelectTab('bintang');
-                                    onClose();
+                                    handleClose();
                                 }}
                                 aria-current={activeTab === 'bintang' ? 'page' : undefined}
                                 className={`flex items-center gap-3 p-3.5 min-h-[56px] rounded-2xl border text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
@@ -606,7 +675,7 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
 
                     {/* Section: Layanan & Dokumen */}
                     <div className="space-y-2">
-                        <p className="text-xxs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 px-1">
+                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 px-1">
                             Layanan & Dokumen
                         </p>
                         <div className="grid grid-cols-2 gap-2.5">
@@ -618,7 +687,7 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
                                         type="button"
                                         onClick={() => {
                                             onSelectMoreSection(item.section);
-                                            onClose();
+                                            handleClose();
                                         }}
                                         aria-current={isActive ? 'page' : undefined}
                                         className={`flex items-center gap-3 p-3.5 min-h-[56px] rounded-2xl border text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
@@ -639,7 +708,7 @@ export const PortalMoreBottomSheet: React.FC<PortalMoreBottomSheetProps> = ({
                         <button
                             type="button"
                             onClick={() => {
-                                onClose();
+                                handleClose();
                                 onOpenTutorial();
                             }}
                             className="flex items-center justify-center w-full gap-2 min-h-[46px] rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
@@ -711,14 +780,9 @@ export const PortalLogoutConfirmModal: React.FC<PortalLogoutConfirmModalProps> =
     onCancel,
     onConfirm,
 }) => {
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onCancel();
-        };
-        document.addEventListener('keydown', onKeyDown);
-        return () => document.removeEventListener('keydown', onKeyDown);
-    }, [isOpen, onCancel]);
+    const dialogRef = useRef<HTMLDivElement>(null);
+
+    useModalFocusLock(isOpen, dialogRef, onCancel);
 
     if (!isOpen) return null;
 
@@ -731,7 +795,9 @@ export const PortalLogoutConfirmModal: React.FC<PortalLogoutConfirmModalProps> =
             aria-labelledby="portal-logout-title"
         >
             <div
-                className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4"
+                ref={dialogRef}
+                tabIndex={-1}
+                className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4 outline-none"
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="space-y-1.5">

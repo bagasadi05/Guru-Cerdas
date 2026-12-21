@@ -44,19 +44,41 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
     onRefresh,
     statsLoading,
 }) => {
+    const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+
+    const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+        let nextIndex: number | null = null;
+        if (event.key === 'ArrowRight') {
+            nextIndex = (currentIndex + 1) % TABS.length;
+        } else if (event.key === 'ArrowLeft') {
+            nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+        } else if (event.key === 'Home') {
+            nextIndex = 0;
+        } else if (event.key === 'End') {
+            nextIndex = TABS.length - 1;
+        }
+
+        if (nextIndex !== null) {
+            event.preventDefault();
+            const nextTab = TABS[nextIndex];
+            onTabChange(nextTab.id);
+            tabRefs.current[nextTab.id]?.focus();
+        }
+    };
+
     return (
         <header className="mb-8">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
                     <div className="p-3 bg-gradient-to-br from-brand-600 to-brand-700 rounded-2xl text-white shadow-lg shadow-brand-600/30">
-                        <ShieldCheck size={28} />
+                        <ShieldCheck size={28} aria-hidden="true" />
                     </div>
                     <div>
                         <h1 className="text-2xl md:text-3xl font-bold bg-gradient-to-r from-slate-900 to-slate-800 dark:from-white dark:to-gray-400 bg-clip-text text-transparent">
                             Dasbor Admin
                         </h1>
-                        <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                            <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+                        <p className="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-2">
+                            <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" aria-hidden="true" />
                             Portal Manajemen Sistem
                         </p>
                     </div>
@@ -72,7 +94,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
                                 second: '2-digit',
                             })}
                         </p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                        <p className="text-xs text-gray-600 dark:text-gray-400">
                             {currentTime.toLocaleDateString('id-ID', {
                                 weekday: 'long',
                                 day: 'numeric',
@@ -84,32 +106,48 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
                     <button
                         type="button"
                         onClick={onRefresh}
-                        className="flex items-center gap-2 px-4 py-2 min-h-[44px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl hover:border-brand-500/50 transition-all duration-150 shadow-sm cursor-pointer active:scale-95"
+                        className="flex items-center gap-2 px-4 py-2 min-h-[44px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl hover:border-brand-500/50 transition-all duration-150 shadow-sm cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                         aria-label="Muat ulang data admin"
                     >
-                        <RefreshCw size={16} className={statsLoading ? 'animate-spin text-brand-600' : ''} />
+                        <RefreshCw size={16} className={statsLoading ? 'animate-spin text-brand-600' : ''} aria-hidden="true" />
                         <span className="text-sm font-medium">Muat Ulang</span>
                     </button>
                 </div>
             </div>
 
             {/* Tab Navigation */}
-            <div className="mt-6 flex gap-2 overflow-x-auto pb-2 scrollbar-hide -mx-4 px-4 sm:mx-0 sm:px-0">
-                {TABS.map((tab) => (
-                    <button
-                        type="button"
-                        key={tab.id}
-                        onClick={() => onTabChange(tab.id)}
-                        className={`flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer active:scale-95 ${
-                            activeTab === tab.id
-                                ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/30'
-                                : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700'
-                        }`}
-                    >
-                        {tab.icon}
-                        {tab.label}
-                    </button>
-                ))}
+            <div
+                role="tablist"
+                aria-label="Navigasi Dasbor Admin"
+                className="mt-6 flex gap-2 overflow-x-auto pb-2 scrollbar-hide -mx-4 px-4 sm:mx-0 sm:px-0"
+            >
+                {TABS.map((tab, index) => {
+                    const isSelected = activeTab === tab.id;
+                    return (
+                        <button
+                            ref={(el) => {
+                                tabRefs.current[tab.id] = el;
+                            }}
+                            type="button"
+                            key={tab.id}
+                            id={`admin-tab-${tab.id}`}
+                            role="tab"
+                            aria-selected={isSelected}
+                            aria-controls={`admin-tabpanel-${tab.id}`}
+                            tabIndex={isSelected ? 0 : -1}
+                            onClick={() => onTabChange(tab.id)}
+                            onKeyDown={(e) => handleTabKeyDown(e, index)}
+                            className={`flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 ${
+                                isSelected
+                                    ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/30'
+                                    : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700'
+                            }`}
+                        >
+                            <span aria-hidden="true">{tab.icon}</span>
+                            {tab.label}
+                        </button>
+                    );
+                })}
             </div>
         </header>
     );

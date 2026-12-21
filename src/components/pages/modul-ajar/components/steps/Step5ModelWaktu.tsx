@@ -101,7 +101,7 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
           </div>
 
           {/* Category Tabs */}
-          <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl gap-1">
+          <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl gap-1 overflow-x-auto">
             {[
               { id: 'hots', label: '🔥 HOTS', count: LEARNING_MODELS.filter(m => m.kategori === 'hots').length },
               { id: 'retensi', label: '💡 Retensi', count: LEARNING_MODELS.filter(m => m.kategori === 'retensi').length },
@@ -111,11 +111,12 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
               <button
                 key={tab.id}
                 type="button"
+                aria-pressed={activeCategoryTab === tab.id}
                 onClick={() => setActiveCategoryTab(tab.id as ModelCategory)}
-                className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold transition-all text-center cursor-pointer ${
+                className={`flex-1 min-h-[38px] whitespace-nowrap py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-all text-center cursor-pointer ${
                   activeCategoryTab === tab.id
                     ? 'bg-white dark:bg-slate-700 text-brand-600 dark:text-white shadow-sm'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {tab.label}
@@ -173,22 +174,22 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
                     <span className="font-bold text-brand-700 dark:text-brand-300 shrink-0">{idx + 1}.</span>
                     <div>
                       <span className="font-semibold text-slate-800 dark:text-slate-200">{step.langkah}</span>
-                      <span className="text-slate-500 dark:text-slate-400 block text-[10px]">{step.deskripsi}</span>
+                      <span className="text-slate-600 dark:text-slate-300 block text-[10px]">{step.deskripsi}</span>
                     </div>
                   </div>
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-brand-200/60 dark:border-brand-800/40 text-[10px]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-brand-200/60 dark:border-brand-800/40 text-[10px]">
                 <div>
                   <span className="font-bold text-emerald-700 dark:text-emerald-400 block mb-0.5">✓ Kelebihan Model:</span>
-                  <ul className="list-disc pl-3 space-y-0.5 text-slate-600 dark:text-slate-400">
+                  <ul className="list-disc pl-3 space-y-0.5 text-slate-600 dark:text-slate-300">
                     {selectedModelObj.kelebihan.map((k, i) => <li key={i}>{k}</li>)}
                   </ul>
                 </div>
                 <div>
                   <span className="font-bold text-amber-700 dark:text-amber-400 block mb-0.5">⚠️ Catatan Pelaksanaan:</span>
-                  <ul className="list-disc pl-3 space-y-0.5 text-slate-600 dark:text-slate-400">
+                  <ul className="list-disc pl-3 space-y-0.5 text-slate-600 dark:text-slate-300">
                     {selectedModelObj.kekurangan.map((k, i) => <li key={i}>{k}</li>)}
                   </ul>
                 </div>
@@ -199,8 +200,8 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
 
         {/* Pendekatan Pembelajaran */}
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Fokus Pendekatan Pembelajaran</label>
-          <div className="grid grid-cols-2 gap-2">
+          <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Fokus Pendekatan Pembelajaran</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {[
               { id: 'Student Centered', label: 'Student Centered', desc: 'Berpusat pada keaktifan dan eksplorasi siswa' },
               { id: 'Teacher Centered', label: 'Teacher Centered', desc: 'Berpusat pada pengarahan dan bimbingan guru' }
@@ -208,15 +209,16 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
               <button
                 key={p.id}
                 type="button"
+                aria-pressed={(formState.pendekatanPembelajaran || 'Student Centered') === p.id}
                 onClick={() => onChange('pendekatanPembelajaran', p.id)}
-                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                className={`p-2.5 min-h-[44px] rounded-lg border text-left transition-all cursor-pointer ${
                   (formState.pendekatanPembelajaran || 'Student Centered') === p.id
                     ? 'bg-brand-50 border-brand-500 text-brand-700 dark:bg-brand-950/40 dark:border-brand-500 dark:text-brand-300 shadow-xs'
                     : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 hover:border-slate-300'
                 }`}
               >
                 <div className="text-xs font-bold">{p.label}</div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">{p.desc}</div>
+                <div className="text-[10px] text-slate-600 dark:text-slate-300">{p.desc}</div>
               </button>
             ))}
           </div>
@@ -224,19 +226,20 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
 
         {/* Metode Pembelajaran */}
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2 font-medium">
+          <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
             Metode Pembelajaran (Pilih yang Digunakan)
-          </label>
+          </span>
           <div className="flex flex-wrap gap-2">
             {METODE_OPTIONS.map(metode => (
               <button
                 key={metode}
                 type="button"
+                aria-pressed={formState.metodePembelajaran.includes(metode)}
                 onClick={() => onMetodeToggle(metode)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+                className={`px-3 py-1.5 min-h-[38px] rounded-full text-xs font-semibold border transition-all cursor-pointer ${
                   formState.metodePembelajaran.includes(metode)
                     ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-900/40 dark:border-emerald-700/60 dark:text-emerald-200 shadow-xs'
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
                 }`}
               >
                 {metode}
@@ -247,7 +250,7 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
           {/* Verbalism Warning Banner */}
           {formState.metodePembelajaran.length === 1 && formState.metodePembelajaran[0] === 'Ceramah' && (
             <div className="mt-2.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <div className="font-bold mb-0.5">Saran Pedagogis: Variasi Metode Pembelajaran</div>
                 <div className="text-[11px] text-amber-800 dark:text-amber-300 leading-snug">
@@ -261,27 +264,33 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
         {/* Jumlah Pertemuan, JP & Durasi */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Jumlah Pertemuan (KBM)</label>
+            <label htmlFor="step5-pertemuan" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Jumlah Pertemuan (KBM)</label>
             <input 
+              id="step5-pertemuan"
               type="number" 
+              min={1}
               value={formState.jumlahPertemuan}
               onChange={(e) => onChange('jumlahPertemuan', parseInt(e.target.value) || 1)}
               className="w-full p-2.5 rounded-lg border border-slate-200 text-sm text-center dark:bg-slate-800 dark:border-slate-700 dark:text-white"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Jam Pelajaran (JP) / Pertemuan</label>
+            <label htmlFor="step5-jp" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Jam Pelajaran (JP) / Pertemuan</label>
             <input 
+              id="step5-jp"
               type="number" 
+              min={1}
               value={formState.jpPerPertemuan}
               onChange={(e) => onChange('jpPerPertemuan', parseInt(e.target.value) || 1)}
               className="w-full p-2.5 rounded-lg border border-slate-200 text-sm text-center dark:bg-slate-800 dark:border-slate-700 dark:text-white"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Durasi 1 JP (Menit)</label>
+            <label htmlFor="step5-durasi" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Durasi 1 JP (Menit)</label>
             <input 
+              id="step5-durasi"
               type="number" 
+              min={15}
               value={formState.durasiPerJp}
               onChange={(e) => onChange('durasiPerJp', parseInt(e.target.value) || 35)}
               className="w-full p-2.5 rounded-lg border border-slate-200 text-sm text-center dark:bg-slate-800 dark:border-slate-700 dark:text-white"
@@ -358,49 +367,52 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
           <div className="space-y-3 pt-1">
             <div>
               <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-300 mb-1">
-                <span className="font-semibold">1. Kegiatan Pendahuluan</span>
+                <label htmlFor="step5-alokasi-pendahuluan" className="font-semibold">1. Kegiatan Pendahuluan</label>
                 <span className="font-bold text-emerald-700 dark:text-emerald-400">{formState.alokasiPendahuluan} Menit</span>
               </div>
               <input 
+                id="step5-alokasi-pendahuluan"
                 type="range"
                 min={5}
                 max={Math.max(5, totalMeetingMinutes - 20)}
                 step={5}
                 value={formState.alokasiPendahuluan}
                 onChange={(e) => adjustPendahuluan(parseInt(e.target.value))}
-                className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-600"
+                className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-600"
               />
             </div>
 
             <div>
               <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-300 mb-1">
-                <span className="font-semibold">2. Kegiatan Inti</span>
+                <label htmlFor="step5-alokasi-inti" className="font-semibold">2. Kegiatan Inti</label>
                 <span className="font-bold text-brand-700 dark:text-brand-400">{formState.alokasiInti} Menit</span>
               </div>
               <input 
+                id="step5-alokasi-inti"
                 type="range"
                 min={10}
                 max={Math.max(10, totalMeetingMinutes - 10)}
                 step={5}
                 value={formState.alokasiInti}
                 onChange={(e) => adjustInti(parseInt(e.target.value))}
-                className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-brand-600"
+                className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-brand-600"
               />
             </div>
 
             <div>
               <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-300 mb-1">
-                <span className="font-semibold">3. Kegiatan Penutup</span>
+                <label htmlFor="step5-alokasi-penutup" className="font-semibold">3. Kegiatan Penutup</label>
                 <span className="font-bold text-amber-700 dark:text-amber-400">{formState.alokasiPenutup} Menit</span>
               </div>
               <input 
+                id="step5-alokasi-penutup"
                 type="range"
                 min={5}
                 max={Math.max(5, totalMeetingMinutes - 20)}
                 step={5}
                 value={formState.alokasiPenutup}
                 onChange={(e) => adjustPenutup(parseInt(e.target.value))}
-                className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-600"
+                className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-600"
               />
             </div>
           </div>
@@ -408,10 +420,10 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
 
         {/* Pilihan Ukuran Kertas Cetak & Dokumen */}
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+          <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
             Pilihan Ukuran Kertas Dokumen
-          </label>
-          <div className="grid grid-cols-2 gap-2">
+          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {[
               { id: 'A4', label: '📄 A4 (210 × 297 mm)', desc: 'Standar Nasional & Printer Biasa' },
               { id: 'F4', label: '📑 F4 / Folio (215 × 330 mm)', desc: 'Format Populer Arsip Perangkat Guru' }
@@ -419,15 +431,16 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
               <button
                 key={paper.id}
                 type="button"
+                aria-pressed={(formState.paperSize || 'A4') === paper.id}
                 onClick={() => onChange('paperSize', paper.id)}
-                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                className={`p-2.5 min-h-[44px] rounded-lg border text-left transition-all cursor-pointer ${
                   (formState.paperSize || 'A4') === paper.id
                     ? 'bg-brand-50 border-brand-500 text-brand-700 dark:bg-brand-950/40 dark:border-brand-500 dark:text-brand-300 shadow-xs'
                     : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 hover:border-slate-300'
                 }`}
               >
                 <div className="text-xs font-bold">{paper.label}</div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{paper.desc}</div>
+                <div className="text-[10px] text-slate-600 dark:text-slate-300 mt-0.5">{paper.desc}</div>
               </button>
             ))}
           </div>
@@ -437,25 +450,25 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
         <div className="bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-800 space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-1.5">
             <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300">{t.lessonPlan.rubricAsesmen}</h4>
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1">
               <button
                 type="button"
                 onClick={() => handleSelectRubrik(rubrikDiskusi)}
-                className="px-2 py-1 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 rounded text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition-colors cursor-pointer"
+                className="px-2.5 py-1.5 min-h-[34px] bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 rounded text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition-colors cursor-pointer"
               >
                 {t.lessonPlan.rubricDiskusi}
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectRubrik(rubrikPresentasi)}
-                className="px-2 py-1 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/30 rounded text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 transition-colors cursor-pointer"
+                className="px-2.5 py-1.5 min-h-[34px] bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/30 rounded text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 transition-colors cursor-pointer"
               >
                 {t.lessonPlan.rubricPresentasi}
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectRubrik(rubrikSikap)}
-                className="px-2 py-1 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/30 rounded text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition-colors cursor-pointer"
+                className="px-2.5 py-1.5 min-h-[34px] bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/30 rounded text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition-colors cursor-pointer"
               >
                 {t.lessonPlan.rubricSikap}
               </button>
@@ -466,9 +479,10 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
             <div className="space-y-3 max-h-56 overflow-y-auto pr-1">
               {formState.rubrikAsesmen.map((row: RubrikRow, idx: number) => (
                 <div key={idx} className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-700 relative space-y-2.5">
-                  <div className="flex justify-between items-center">
+                  <div className="flex justify-between items-center gap-2">
                     <input
                       type="text"
+                      aria-label={`Nama kriteria rubrik ${idx + 1}`}
                       value={row.kriteria}
                       onChange={(e) => {
                         const updated = [...formState.rubrikAsesmen];
@@ -476,25 +490,27 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
                         onChange('rubrikAsesmen', updated);
                       }}
                       placeholder="Nama Kriteria Penilaian..."
-                      className="w-full mr-2 p-1 font-bold text-xs border-b border-slate-200 dark:border-slate-700 dark:bg-transparent dark:text-white outline-none focus:border-brand-500"
+                      className="w-full p-1 font-bold text-xs border-b border-slate-200 dark:border-slate-700 dark:bg-transparent dark:text-white outline-none focus:border-brand-500"
                     />
                     <button
                       type="button"
+                      aria-label={`Hapus kriteria rubrik ${idx + 1}`}
                       onClick={() => {
                         const updated = formState.rubrikAsesmen.filter((_, i) => i !== idx);
                         onChange('rubrikAsesmen', updated);
                       }}
-                      className="text-red-500 hover:text-red-700 text-xs px-1 cursor-pointer"
+                      className="min-w-[32px] min-h-[32px] flex items-center justify-center text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/40 rounded text-sm cursor-pointer"
                       title="Hapus Kriteria"
                     >
                       &times;
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
                     <div>
-                      <label className="text-[10px] text-slate-400 block font-semibold">{t.lessonPlan.rubricSangatBaik}</label>
+                      <label htmlFor={`rubrik-${idx}-sb`} className="text-[10px] text-slate-600 dark:text-slate-300 block font-semibold">{t.lessonPlan.rubricSangatBaik}</label>
                       <textarea
+                        id={`rubrik-${idx}-sb`}
                         value={row.sangatBaik}
                         onChange={(e) => {
                           const updated = [...formState.rubrikAsesmen];
@@ -506,8 +522,9 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-slate-400 block font-semibold">{t.lessonPlan.rubricBaik}</label>
+                      <label htmlFor={`rubrik-${idx}-b`} className="text-[10px] text-slate-600 dark:text-slate-300 block font-semibold">{t.lessonPlan.rubricBaik}</label>
                       <textarea
+                        id={`rubrik-${idx}-b`}
                         value={row.baik}
                         onChange={(e) => {
                           const updated = [...formState.rubrikAsesmen];
@@ -519,8 +536,9 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-slate-400 block font-semibold">{t.lessonPlan.rubricCukup}</label>
+                      <label htmlFor={`rubrik-${idx}-c`} className="text-[10px] text-slate-600 dark:text-slate-300 block font-semibold">{t.lessonPlan.rubricCukup}</label>
                       <textarea
+                        id={`rubrik-${idx}-c`}
                         value={row.cukup}
                         onChange={(e) => {
                           const updated = [...formState.rubrikAsesmen];
@@ -532,8 +550,9 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-slate-400 block font-semibold">{t.lessonPlan.rubricPerluBimbingan}</label>
+                      <label htmlFor={`rubrik-${idx}-pb`} className="text-[10px] text-slate-600 dark:text-slate-300 block font-semibold">{t.lessonPlan.rubricPerluBimbingan}</label>
                       <textarea
+                        id={`rubrik-${idx}-pb`}
                         value={row.perluBimbingan}
                         onChange={(e) => {
                           const updated = [...formState.rubrikAsesmen];
@@ -549,7 +568,7 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
               ))}
             </div>
           ) : (
-            <div className="text-center py-4 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg text-slate-400 dark:text-slate-600 text-xs">
+            <div className="text-center py-4 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg text-slate-600 dark:text-slate-300 text-xs">
               {t.lessonPlan.rubricEmpty}
             </div>
           )}
@@ -560,7 +579,7 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
               const newRow: RubrikRow = { kriteria: '', sangatBaik: '', baik: '', cukup: '', perluBimbingan: '' };
               onChange('rubrikAsesmen', [...(formState.rubrikAsesmen || []), newRow]);
             }}
-            className="w-full py-2 bg-brand-50 hover:bg-brand-100 dark:bg-brand-950/20 dark:hover:bg-brand-950/40 text-brand-700 dark:text-brand-400 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+            className="w-full py-2 min-h-[40px] bg-brand-50 hover:bg-brand-100 dark:bg-brand-950/20 dark:hover:bg-brand-950/40 text-brand-700 dark:text-brand-400 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
           >
             {t.lessonPlan.rubricAddCustom}
           </button>
@@ -568,7 +587,7 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
 
         {/* Lampiran & Referensi Belajar: Glosarium & Daftar Pustaka */}
         <div className="bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
               Lampiran Dokumen: Glosarium & Sumber Referensi
             </h4>
@@ -580,12 +599,13 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <div className="flex flex-wrap justify-between items-end mb-1">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label htmlFor="step5-glosarium" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   📖 Glosarium (Daftar Istilah Kunci)
                 </label>
                 <AiButton field="manualGlosarium" label="Bantu Tulis AI" {...aiProps} />
               </div>
               <textarea
+                id="step5-glosarium"
                 value={formState.manualGlosarium || ''}
                 onChange={(e) => onChange('manualGlosarium', e.target.value)}
                 rows={3}
@@ -596,12 +616,13 @@ export const Step5ModelWaktu: React.FC<Step5ModelWaktuProps> = ({
 
             <div>
               <div className="flex flex-wrap justify-between items-end mb-1">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label htmlFor="step5-daftar-pustaka" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   📚 Sumber / Daftar Pustaka
                 </label>
                 <AiButton field="manualDaftarPustaka" label="Bantu Tulis AI" {...aiProps} />
               </div>
               <textarea
+                id="step5-daftar-pustaka"
                 value={formState.manualDaftarPustaka || ''}
                 onChange={(e) => onChange('manualDaftarPustaka', e.target.value)}
                 rows={3}

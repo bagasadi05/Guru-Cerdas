@@ -15,50 +15,64 @@ export const useAdminStats = () => {
         students: 0,
     });
     const [statsLoading, setStatsLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
 
     const fetchStats = useCallback(async () => {
         setStatsLoading(true);
+        setError(null);
         try {
             const [
-                { count: usersCount },
-                { count: classesCount },
-                { count: studentsCount },
-                { count: attendanceCount },
-                { count: gradesCount },
-                { count: tasksCount },
+                usersRes,
+                classesRes,
+                studentsRes,
+                attendanceRes,
+                gradesRes,
+                tasksRes,
+                adminsRes,
+                teachersRes,
+                studentRolesRes,
             ] = await Promise.all([
                 supabase.from('user_roles').select('*', { count: 'exact', head: true }).is('deleted_at', null),
-                supabase.from('classes').select('*', { count: 'exact', head: true }),
+                supabase.from('classes').select('*', { count: 'exact', head: true }).is('deleted_at', null).eq('is_archived', false),
                 supabase.from('students').select('*', { count: 'exact', head: true }).is('deleted_at', null).eq('status', 'active'),
-                supabase.from('attendance').select('*', { count: 'exact', head: true }),
-                supabase.from('academic_records').select('*', { count: 'exact', head: true }),
-                supabase.from('tasks').select('*', { count: 'exact', head: true }),
+                supabase.from('attendance').select('*', { count: 'exact', head: true }).is('deleted_at', null),
+                supabase.from('academic_records').select('*', { count: 'exact', head: true }).is('deleted_at', null),
+                supabase.from('tasks').select('*', { count: 'exact', head: true }).is('deleted_at', null),
+                supabase.from('user_roles').select('*', { count: 'exact', head: true }).is('deleted_at', null).eq('role', 'admin'),
+                supabase.from('user_roles').select('*', { count: 'exact', head: true }).is('deleted_at', null).eq('role', 'teacher'),
+                supabase.from('user_roles').select('*', { count: 'exact', head: true }).is('deleted_at', null).eq('role', 'student'),
             ]);
 
-            // Get role breakdown
-            const { data: roleData } = await supabase.from('user_roles').select('role').is('deleted_at', null);
-            let admins = 0;
-            let teachers = 0;
-            let students = 0;
-            roleData?.forEach((r) => {
-                if (r.role === 'admin') admins++;
-                else if (r.role === 'teacher') teachers++;
-                else if (r.role === 'student') students++;
-            });
+            const firstError =
+                usersRes.error ||
+                classesRes.error ||
+                studentsRes.error ||
+                attendanceRes.error ||
+                gradesRes.error ||
+                tasksRes.error ||
+                adminsRes.error ||
+                teachersRes.error ||
+                studentRolesRes.error;
+
+            if (firstError) {
+                throw firstError;
+            }
 
             setStats({
-                totalUsers: usersCount || 0,
-                totalClasses: classesCount || 0,
-                totalStudents: studentsCount || 0,
-                totalAttendance: attendanceCount || 0,
-                totalGrades: gradesCount || 0,
-                totalTasks: tasksCount || 0,
-                admins,
-                teachers,
-                students,
+                totalUsers: usersRes.count ?? 0,
+                totalClasses: classesRes.count ?? 0,
+                totalStudents: studentsRes.count ?? 0,
+                totalAttendance: attendanceRes.count ?? 0,
+                totalGrades: gradesRes.count ?? 0,
+                totalTasks: tasksRes.count ?? 0,
+                admins: adminsRes.count ?? 0,
+                teachers: teachersRes.count ?? 0,
+                students: studentRolesRes.count ?? 0,
             });
-        } catch (err) {
+        } catch (err: unknown) {
+            const msg = (err as Error)?.message || 'Gagal memuat statistik sistem.';
             console.error('Error fetching stats:', err);
+            setError(msg);
         } finally {
             setStatsLoading(false);
         }
@@ -67,6 +81,7 @@ export const useAdminStats = () => {
     return {
         stats,
         statsLoading,
+        error,
         fetchStats,
     };
 };

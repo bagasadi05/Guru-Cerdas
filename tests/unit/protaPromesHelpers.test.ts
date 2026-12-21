@@ -80,7 +80,7 @@ describe('listProta', () => {
     localStorage.setItem(
       'guru_cerdas_perangkat_ajar_prota_local-1',
       JSON.stringify({
-        header: { id: 'local-1', subject: 'Bahasa Jawa', gradeLevel: 'Kelas 3', academicYear: '2026/2027' },
+        header: { id: 'local-1', userId: 'user-1', subject: 'Bahasa Jawa', gradeLevel: 'Kelas 3', academicYear: '2026/2027' },
         updatedAt: '2026-10-05T08:00:00.000Z',
       })
     );

@@ -31,7 +31,7 @@ export const WizardStepIdentity: React.FC<WizardStepIdentityProps> = ({
   initialAcademicYear,
 }) => {
   return (
-    <div className="space-y-4 animate-in fade-in duration-150">
+    <div className="space-y-4">
       <div>
         <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
           1. Pilih Kelas

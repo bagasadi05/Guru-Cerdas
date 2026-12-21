@@ -42,27 +42,30 @@ export const StudentsClassManageModal: React.FC<StudentsClassManageModalProps> =
                     <Button
                       size="icon"
                       variant="ghost"
-                      className="h-10 w-10"
+                      className="min-h-[44px] min-w-[44px]"
                       onClick={() => onGenerateCodes(classItem)}
                       title="Buat kode akses massal"
+                      aria-label={`Buat kode akses massal untuk kelas ${classItem.name}`}
                     >
                       <KeyRoundIcon className="h-4 w-4 text-emerald-500" />
                     </Button>
                     <Button
                       size="icon"
                       variant="ghost"
-                      className="h-10 w-10"
+                      className="min-h-[44px] min-w-[44px]"
                       onClick={() => onEditClass(classItem)}
                       title="Edit Kelas"
+                      aria-label={`Edit kelas ${classItem.name}`}
                     >
                       <PencilIcon className="h-4 w-4" />
                     </Button>
                     <Button
                       size="icon"
                       variant="ghost"
-                      className="h-10 w-10 text-red-500"
+                      className="min-h-[44px] min-w-[44px] text-red-500"
                       onClick={() => onDeleteClass(classItem)}
                       title="Hapus Kelas"
+                      aria-label={`Hapus kelas ${classItem.name}`}
                     >
                       <TrashIcon className="h-4 w-4" />
                     </Button>

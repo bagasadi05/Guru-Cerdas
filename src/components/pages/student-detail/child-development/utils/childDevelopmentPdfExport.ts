@@ -12,6 +12,7 @@ export interface ExportSingleChildDevelopmentPdfParams {
   studentData: ChildDevelopmentData;
   schoolName: string;
   principalName?: string;
+  cityName?: string;
   subjectAverages: Array<{ subject: string; average: number }>;
   kkm?: number;
   semesterLabel?: string;
@@ -24,6 +25,7 @@ export interface ExportComparativeChildDevelopmentPdfParams {
   studentData: ChildDevelopmentData;
   schoolName: string;
   principalName?: string;
+  cityName?: string;
   activeAcademicYearName?: string;
   avgScoreSem1: number;
   avgScoreSem2: number;
@@ -52,6 +54,14 @@ function resolveDefaultAcademicYearLabel(): string {
   return `${startYear}/${startYear + 1}`;
 }
 
+function sanitizePdfFileName(raw: string, maxLen = 80): string {
+  const cleaned = (raw || 'siswa')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return (cleaned || 'siswa').slice(0, maxLen);
+}
+
 /**
  * Export Single Semester Child Development Analysis to PDF
  */
@@ -59,7 +69,8 @@ export async function exportSingleChildDevelopmentPDF({
   analysis,
   studentData,
   schoolName,
-  principalName = 'H. Masturi, S.Pd.I.',
+  principalName = '',
+  cityName = '',
   subjectAverages,
   kkm: kkmParam,
   semesterLabel,
@@ -146,9 +157,9 @@ export async function exportSingleChildDevelopmentPDF({
       startY: y,
       head: [['Hal yang Membanggakan', 'Perlu Ditingkatkan', 'Saran di Rumah']],
       body: [[
-        parentBriefing.talkingPoints.apresiasi.map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n'),
-        parentBriefing.talkingPoints.perluPerhatian.map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n'),
-        parentBriefing.talkingPoints.saranRumah.map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n'),
+        (parentBriefing.talkingPoints?.apresiasi ?? []).map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n') || '-',
+        (parentBriefing.talkingPoints?.perluPerhatian ?? []).map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n') || '-',
+        (parentBriefing.talkingPoints?.saranRumah ?? []).map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n') || '-',
       ]],
       theme: 'grid',
       headStyles: { fillColor: [16, 185, 129], textColor: 255, fontStyle: 'bold', fontSize: 8.5, halign: 'center' },
@@ -170,18 +181,20 @@ export async function exportSingleChildDevelopmentPDF({
   y += 5;
 
   // Academic data mapping
-  const academicData = subjectAverages.map((sub, idx) => [
-    idx + 1,
-    sub.subject,
-    sub.average,
-    sub.average >= 85
-      ? 'Sangat Baik'
-      : sub.average >= kkm
-      ? 'Baik'
-      : sub.average >= Math.max(60, kkm - 10)
-      ? 'Cukup'
-      : 'Perlu Pendampingan',
-  ]);
+  const academicData = subjectAverages.length > 0
+    ? subjectAverages.map((sub, idx) => [
+        idx + 1,
+        cleanTextForPDF(sub.subject),
+        sub.average,
+        sub.average >= 85
+          ? 'Sangat Baik'
+          : sub.average >= kkm
+          ? 'Baik'
+          : sub.average >= Math.max(60, kkm - 10)
+          ? 'Cukup'
+          : 'Perlu Pendampingan',
+      ])
+    : [['-', 'Belum ada data nilai akademik', '-', '-']];
 
   autoTable(doc, {
     startY: y,
@@ -203,10 +216,11 @@ export async function exportSingleChildDevelopmentPDF({
 
   // Attendance Rekap
   const totalAttend = studentData.attendanceRecords.length;
-  const hadir = studentData.attendanceRecords.filter((a) => a.status === 'Hadir').length;
-  const sakit = studentData.attendanceRecords.filter((a) => a.status === 'Sakit').length;
-  const izin = studentData.attendanceRecords.filter((a) => a.status === 'Izin').length;
-  const alpha = studentData.attendanceRecords.filter((a) => a.status === 'Alpha').length;
+  const normalizeAttStatus = (status?: string | null) => (status || '').trim().toLowerCase();
+  const hadir = studentData.attendanceRecords.filter((a) => normalizeAttStatus(a.status) === 'hadir').length;
+  const sakit = studentData.attendanceRecords.filter((a) => normalizeAttStatus(a.status) === 'sakit').length;
+  const izin = studentData.attendanceRecords.filter((a) => normalizeAttStatus(a.status) === 'izin').length;
+  const alpha = studentData.attendanceRecords.filter((a) => normalizeAttStatus(a.status) === 'alpha').length;
   const percentage = totalAttend > 0 ? ((hadir / totalAttend) * 100).toFixed(1) : '100';
 
   autoTable(doc, {
@@ -270,16 +284,18 @@ export async function exportSingleChildDevelopmentPDF({
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  doc.text(`• Gaya Belajar: ${cleanTextForPDF(analysis.cognitive.learningStyle)}`, margin + 3, y);
-  y += 4.5;
-  doc.text(`• Berpikir Kritis: ${cleanTextForPDF(analysis.cognitive.criticalThinking)}`, margin + 3, y);
-  y += 4.5;
+  const learningStyleLines = doc.splitTextToSize(`• Gaya Belajar: ${cleanTextForPDF(analysis.cognitive?.learningStyle)}`, pageWidth - margin * 2 - 3);
+  doc.text(learningStyleLines, margin + 3, y);
+  y += learningStyleLines.length * 4.5;
+  const criticalThinkingLines = doc.splitTextToSize(`• Berpikir Kritis: ${cleanTextForPDF(analysis.cognitive?.criticalThinking)}`, pageWidth - margin * 2 - 3);
+  doc.text(criticalThinkingLines, margin + 3, y);
+  y += criticalThinkingLines.length * 4.5;
 
   doc.setFont('helvetica', 'bold');
   doc.text('Kekuatan Utama Kognitif:', margin + 3, y);
   y += 4;
   doc.setFont('helvetica', 'normal');
-  analysis.cognitive.strengths.slice(0, 2).forEach((str) => {
+  (analysis.cognitive?.strengths ?? []).slice(0, 2).forEach((str) => {
     const lines = doc.splitTextToSize(`- ${cleanTextForPDF(str)}`, pageWidth - margin * 2 - 6);
     doc.text(lines, margin + 5, y);
     y += lines.length * 4.5;
@@ -301,16 +317,18 @@ export async function exportSingleChildDevelopmentPDF({
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  doc.text(`• Kemampuan Sosial: ${cleanTextForPDF(analysis.affective.socialSkills)}`, margin + 3, y);
-  y += 4.5;
-  doc.text(`• Kedisiplinan: ${cleanTextForPDF(analysis.affective.discipline)}`, margin + 3, y);
-  y += 4.5;
+  const socialSkillsLines = doc.splitTextToSize(`• Kemampuan Sosial: ${cleanTextForPDF(analysis.affective?.socialSkills)}`, pageWidth - margin * 2 - 3);
+  doc.text(socialSkillsLines, margin + 3, y);
+  y += socialSkillsLines.length * 4.5;
+  const disciplineLines = doc.splitTextToSize(`• Kedisiplinan: ${cleanTextForPDF(analysis.affective?.discipline)}`, pageWidth - margin * 2 - 3);
+  doc.text(disciplineLines, margin + 3, y);
+  y += disciplineLines.length * 4.5;
 
   doc.setFont('helvetica', 'bold');
   doc.text('Karakter Positif Menonjol:', margin + 3, y);
   y += 4;
   doc.setFont('helvetica', 'normal');
-  analysis.affective.positiveCharacters.slice(0, 2).forEach((char) => {
+  (analysis.affective?.positiveCharacters ?? []).slice(0, 2).forEach((char) => {
     const lines = doc.splitTextToSize(`- ${cleanTextForPDF(char)}`, pageWidth - margin * 2 - 6);
     doc.text(lines, margin + 5, y);
     y += lines.length * 4.5;
@@ -332,16 +350,18 @@ export async function exportSingleChildDevelopmentPDF({
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  doc.text(`• Kemampuan Motorik: ${cleanTextForPDF(analysis.psychomotor.motorSkills)}`, margin + 3, y);
-  y += 4.5;
-  doc.text(`• Koordinasi Fisik: ${cleanTextForPDF(analysis.psychomotor.coordination)}`, margin + 3, y);
-  y += 4.5;
+  const motorSkillsLines = doc.splitTextToSize(`• Kemampuan Motorik: ${cleanTextForPDF(analysis.psychomotor?.motorSkills)}`, pageWidth - margin * 2 - 3);
+  doc.text(motorSkillsLines, margin + 3, y);
+  y += motorSkillsLines.length * 4.5;
+  const coordinationLines = doc.splitTextToSize(`• Koordinasi Fisik: ${cleanTextForPDF(analysis.psychomotor?.coordination)}`, pageWidth - margin * 2 - 3);
+  doc.text(coordinationLines, margin + 3, y);
+  y += coordinationLines.length * 4.5;
 
   doc.setFont('helvetica', 'bold');
   doc.text('Keterampilan Fisik Terbaik:', margin + 3, y);
   y += 4;
   doc.setFont('helvetica', 'normal');
-  analysis.psychomotor.outstandingSkills.slice(0, 2).forEach((skill) => {
+  (analysis.psychomotor?.outstandingSkills ?? []).slice(0, 2).forEach((skill) => {
     const lines = doc.splitTextToSize(`- ${cleanTextForPDF(skill)}`, pageWidth - margin * 2 - 6);
     doc.text(lines, margin + 5, y);
     y += lines.length * 4.5;
@@ -369,7 +389,7 @@ export async function exportSingleChildDevelopmentPDF({
   y += 4.5;
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  analysis.recommendations.homeSupport.slice(0, 3).forEach((support, idx) => {
+  (analysis.recommendations?.homeSupport ?? []).slice(0, 3).forEach((support, idx) => {
     const lines = doc.splitTextToSize(`${idx + 1}. ${cleanTextForPDF(support)}`, pageWidth - margin * 2 - 4);
     doc.text(lines, margin + 2, y);
     y += lines.length * 4.5;
@@ -381,8 +401,8 @@ export async function exportSingleChildDevelopmentPDF({
     startY: y,
     head: [['Rencana Target 3 Bulan', 'Rencana Target 6 Bulan']],
     body: [[
-      analysis.recommendations.developmentPlan.threeMonths.slice(0, 3).map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n'),
-      analysis.recommendations.developmentPlan.sixMonths.slice(0, 3).map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n')
+      (analysis.recommendations?.developmentPlan?.threeMonths ?? []).slice(0, 3).map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n') || '-',
+      (analysis.recommendations?.developmentPlan?.sixMonths ?? []).slice(0, 3).map((t) => `• ${cleanTextForPDF(t)}`).join('\n\n') || '-'
     ]],
     theme: 'grid',
     headStyles: { fillColor: [245, 158, 11], textColor: 255, fontStyle: 'bold', fontSize: 9, halign: 'center' },
@@ -407,7 +427,7 @@ export async function exportSingleChildDevelopmentPDF({
   doc.setTextColor(51, 65, 85);
 
   const printDateStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-  doc.text(`Madiun, ${printDateStr}`, pageWidth - 70, y);
+  doc.text(cityName ? `${cityName}, ${printDateStr}` : printDateStr, pageWidth - 70, y);
 
   doc.text('Mengetahui,', margin + 10, y + 5);
   doc.text('Kepala Madrasah,', margin + 10, y + 10);
@@ -417,10 +437,10 @@ export async function exportSingleChildDevelopmentPDF({
   // Names signatures place
   y += 32;
   doc.setFont('helvetica', 'bold');
-  doc.text(`( ${principalName} )`, margin + 10, y);
+  doc.text(`( ${principalName || '.........................'} )`, margin + 10, y);
   doc.text(`( ${studentData.student.class ? 'Guru Wali Kelas' : 'Wali Kelas'} )`, pageWidth - 70, y);
 
-  const safeName = analysis.summary.name.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_');
+  const safeName = sanitizePdfFileName(displayName);
   doc.save(`Perkembangan_Siswa_${safeName}_${formatExportDate()}.pdf`);
 }
 
@@ -431,7 +451,8 @@ export async function exportComparativeChildDevelopmentPDF({
   comparativeAnalysis,
   studentData,
   schoolName,
-  principalName = 'H. Masturi, S.Pd.I.',
+  principalName = '',
+  cityName = '',
   activeAcademicYearName = '-',
   avgScoreSem1,
   avgScoreSem2,
@@ -469,7 +490,7 @@ export async function exportComparativeChildDevelopmentPDF({
   autoTable(doc, {
     startY: y,
     body: [
-      ['Nama Siswa', `: ${comparativeAnalysis.summary.name}`, 'Kelas / TA', `: ${comparativeAnalysis.summary.class} / ${activeAcademicYearName}`],
+      ['Nama Siswa', `: ${cleanTextForPDF(comparativeAnalysis.summary?.name || studentData.student.name || '-')}`, 'Kelas / TA', `: ${cleanTextForPDF(comparativeAnalysis.summary?.class || studentData.student.class || '-')} / ${cleanTextForPDF(activeAcademicYearName)}`],
       ['Rata-Rata S1', `: ${avgScoreSem1}`, 'Rata-Rata S2', `: ${avgScoreSem2} (${avgScoreDiff >= 0 ? '+' : ''}${avgScoreDiff})`],
       ['Tanggal Cetak', `: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`, 'Metode', `: ${comparativeAnalysis.generatedBy === 'Offline Fallback' ? 'Offline Standard' : 'AI Comparative'}`],
     ],
@@ -499,16 +520,18 @@ export async function exportComparativeChildDevelopmentPDF({
   y += 5;
 
   // Create comparative rows
-  const academicRows = compSubjectAverages.map((item, idx) => {
-    const s1Val = item.sem1 !== null ? item.sem1 : '-';
-    const s2Val = item.sem2 !== null ? item.sem2 : '-';
-    let status = 'Stabil';
-    if (item.sem1 !== null && item.sem2 !== null) {
-      const diff = item.sem2 - item.sem1;
-      status = diff > 0 ? `Naik ${diff} Poin` : diff < 0 ? `Turun ${Math.abs(diff)} Poin` : 'Stabil';
-    }
-    return [idx + 1, item.subject, s1Val, s2Val, status];
-  });
+  const academicRows = compSubjectAverages.length > 0
+    ? compSubjectAverages.map((item, idx) => {
+        const s1Val = item.sem1 !== null ? item.sem1 : '-';
+        const s2Val = item.sem2 !== null ? item.sem2 : '-';
+        let status = 'Stabil';
+        if (item.sem1 !== null && item.sem2 !== null) {
+          const diff = item.sem2 - item.sem1;
+          status = diff > 0 ? `Naik ${diff} Poin` : diff < 0 ? `Turun ${Math.abs(diff)} Poin` : 'Stabil';
+        }
+        return [idx + 1, cleanTextForPDF(item.subject), s1Val, s2Val, status];
+      })
+    : [['-', 'Belum ada data nilai akademik', '-', '-', '-']];
 
   autoTable(doc, {
     startY: y,
@@ -670,10 +693,31 @@ export async function exportComparativeChildDevelopmentPDF({
 
     // Render standard comparison bullets using a two-column clean style
     const colWidth = (pageWidth - (margin * 2) - 8) / 2;
+    const lineHeight = 3.5;
+
+    doc.setFontSize(8.5);
+    doc.setFont('helvetica', 'normal');
+    const s1LinesList = (sem1Bullets ?? []).slice(0, 2).map((b) =>
+      doc.splitTextToSize(`• ${cleanTextForPDF(b)}`, colWidth - 6)
+    );
+    const s2LinesList = (sem2Bullets ?? []).slice(0, 2).map((b) =>
+      doc.splitTextToSize(`• ${cleanTextForPDF(b)}`, colWidth - 6)
+    );
+
+    const s1ContentHeight = s1LinesList.reduce((acc, lines) => acc + lines.length * lineHeight, 0);
+    const s2ContentHeight = s2LinesList.reduce((acc, lines) => acc + lines.length * lineHeight, 0);
+    const s1YEnd = y + 10 + s1ContentHeight;
+    const s2YEnd = y + 10 + s2ContentHeight;
+    const boxHeight = Math.max(24, Math.max(s1YEnd, s2YEnd) - y + 3);
+
+    if (y + boxHeight > pageHeight - 25) {
+      doc.addPage();
+      y = addPdfHeader(doc, { schoolName: schoolName, orientation: 'portrait' }) + 8;
+    }
     
     // Semester 1 Col
     doc.setFillColor(248, 250, 252);
-    doc.roundedRect(margin, y, colWidth, 32, 2, 2, 'F');
+    doc.roundedRect(margin, y, colWidth, boxHeight, 2, 2, 'F');
     doc.setFontSize(8.5);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(100, 116, 139);
@@ -682,15 +726,14 @@ export async function exportComparativeChildDevelopmentPDF({
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(71, 85, 105);
     let s1Y = y + 10;
-    sem1Bullets.slice(0, 2).forEach(b => {
-      const splitB = doc.splitTextToSize(`• ${cleanTextForPDF(b)}`, colWidth - 6);
+    s1LinesList.forEach(splitB => {
       doc.text(splitB, margin + 3, s1Y);
-      s1Y += (splitB.length * 3.5);
+      s1Y += (splitB.length * lineHeight);
     });
 
     // Semester 2 Col
     doc.setFillColor(248, 250, 252);
-    doc.roundedRect(margin + colWidth + 8, y, colWidth, 32, 2, 2, 'F');
+    doc.roundedRect(margin + colWidth + 8, y, colWidth, boxHeight, 2, 2, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(79, 70, 229);
     doc.text('Semester 2 (Genap):', margin + colWidth + 11, y + 5);
@@ -698,13 +741,12 @@ export async function exportComparativeChildDevelopmentPDF({
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(71, 85, 105);
     let s2Y = y + 10;
-    sem2Bullets.slice(0, 2).forEach(b => {
-      const splitB = doc.splitTextToSize(`• ${cleanTextForPDF(b)}`, colWidth - 6);
+    s2LinesList.forEach(splitB => {
       doc.text(splitB, margin + colWidth + 11, s2Y);
-      s2Y += (splitB.length * 3.5);
+      s2Y += (splitB.length * lineHeight);
     });
 
-    y += 36;
+    y = Math.max(s1Y, s2Y, y + boxHeight) + 4;
 
     // Narrative below columns
     doc.setFont('helvetica', 'italic');
@@ -718,25 +760,25 @@ export async function exportComparativeChildDevelopmentPDF({
   // Aspect 1: Kognitif
   drawAspectComparison(
     'B. EVALUASI ASPEK KOGNITIF (AKADEMIK & CARA BELAJAR)',
-    comparativeAnalysis.cognitive.semester1Strengths,
-    comparativeAnalysis.cognitive.semester2Strengths,
-    comparativeAnalysis.cognitive.comparisonNarrative
+    comparativeAnalysis.cognitive?.semester1Strengths ?? [],
+    comparativeAnalysis.cognitive?.semester2Strengths ?? [],
+    comparativeAnalysis.cognitive?.comparisonNarrative ?? ''
   );
 
   // Aspect 2: Afektif
   drawAspectComparison(
     'C. EVALUASI ASPEK AFEKTIF (KARAKTER & SOSIAL-EMOSIONAL)',
-    comparativeAnalysis.affective.semester1PositiveCharacters,
-    comparativeAnalysis.affective.semester2PositiveCharacters,
-    comparativeAnalysis.affective.comparisonNarrative
+    comparativeAnalysis.affective?.semester1PositiveCharacters ?? [],
+    comparativeAnalysis.affective?.semester2PositiveCharacters ?? [],
+    comparativeAnalysis.affective?.comparisonNarrative ?? ''
   );
 
   // Aspect 3: Psikomotorik
   drawAspectComparison(
     'D. EVALUASI ASPEK PSIKOMOTORIK (KETERAMPILAN & AKTIVITAS FISIK)',
-    comparativeAnalysis.psychomotor.semester1Skills,
-    comparativeAnalysis.psychomotor.semester2Skills,
-    comparativeAnalysis.psychomotor.comparisonNarrative
+    comparativeAnalysis.psychomotor?.semester1Skills ?? [],
+    comparativeAnalysis.psychomotor?.semester2Skills ?? [],
+    comparativeAnalysis.psychomotor?.comparisonNarrative ?? ''
   );
 
   // Add one more page for recommendations & signature
@@ -759,7 +801,10 @@ export async function exportComparativeChildDevelopmentPDF({
   doc.text('A. Dukungan Pembelajaran di Rumah (Home Support)', margin, y);
   y += 4;
 
-  const homeSupportRows = comparativeAnalysis.recommendations.homeSupport.map((support, idx) => [idx + 1, cleanTextForPDF(support)]);
+  const homeSupportItems = comparativeAnalysis.recommendations?.homeSupport ?? [];
+  const homeSupportRows = homeSupportItems.length > 0
+    ? homeSupportItems.map((support, idx) => [idx + 1, cleanTextForPDF(support)])
+    : [['-', 'Belum ada rekomendasi dukungan rumah']];
   autoTable(doc, {
     startY: y,
     body: homeSupportRows,
@@ -781,9 +826,9 @@ export async function exportComparativeChildDevelopmentPDF({
   y += 4;
 
   const stimulationRows = [
-    ['Stimulasi Kognitif', cleanTextForPDF(comparativeAnalysis.recommendations.stimulation.cognitive.join('\n'))],
-    ['Stimulasi Afektif', cleanTextForPDF(comparativeAnalysis.recommendations.stimulation.affective.join('\n'))],
-    ['Stimulasi Psikomotorik', cleanTextForPDF(comparativeAnalysis.recommendations.stimulation.psychomotor.join('\n'))]
+    ['Stimulasi Kognitif', cleanTextForPDF((comparativeAnalysis.recommendations?.stimulation?.cognitive ?? []).join('\n')) || '-'],
+    ['Stimulasi Afektif', cleanTextForPDF((comparativeAnalysis.recommendations?.stimulation?.affective ?? []).join('\n')) || '-'],
+    ['Stimulasi Psikomotorik', cleanTextForPDF((comparativeAnalysis.recommendations?.stimulation?.psychomotor ?? []).join('\n')) || '-']
   ];
 
   autoTable(doc, {
@@ -811,7 +856,8 @@ export async function exportComparativeChildDevelopmentPDF({
   doc.setFontSize(9.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(51, 65, 85);
-  doc.text('Madiun, ' + new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }), pageWidth - 70, y);
+  const compPrintDateStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  doc.text(cityName ? `${cityName}, ${compPrintDateStr}` : compPrintDateStr, pageWidth - 70, y);
   y += 4;
 
   doc.text('Mengetahui,', margin + 10, y);
@@ -822,9 +868,9 @@ export async function exportComparativeChildDevelopmentPDF({
   // Names signatures place
   y += 28;
   doc.setFont('helvetica', 'bold');
-  doc.text(`( ${principalName} )`, margin + 10, y);
+  doc.text(`( ${principalName || '.........................'} )`, margin + 10, y);
   doc.text(`( ${studentData.student.class ? 'Guru Wali Kelas' : 'Wali Kelas'} )`, pageWidth - 70, y);
 
-  const safeName = comparativeAnalysis.summary.name.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_');
+  const safeName = sanitizePdfFileName(comparativeAnalysis.summary?.name || studentData.student.name || 'siswa');
   doc.save(`Komparasi_Perkembangan_${safeName}_${formatExportDate()}.pdf`);
 }

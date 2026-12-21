@@ -79,10 +79,10 @@ export const useModulAjarExport = ({
    * leaves the text.
    */
   const persistPreviewEdits = async (html: string) => {
-    setGeneratedDocument(html);
+    const cleanHtml = sanitizeContent(html);
+    setGeneratedDocument(cleanHtml);
     if (!hasUnsavedEdits || !currentLessonPlanId) return;
     const lessonPlanId = currentLessonPlanId;
-    const cleanHtml = sanitizeContent(html);
     setEditStatus('saving');
     const { error } = await supabase
       .from('lesson_plans')

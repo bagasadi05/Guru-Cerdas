@@ -4,6 +4,9 @@ import { Database } from '../../../../../services/database.types';
 import { AcademicRecordRow } from '../../types';
 import { dedupeAcademicRecords } from '../../../../../utils/academicRecordUtils';
 import { recordAction } from '../../../../../services/UndoManager';
+import { fetchAllPages } from '../../../../../utils/fetchAllPages';
+
+const STUDENT_ID_CHUNK_SIZE = 100;
 
 /** Safe RFC 4122 v4 UUID generator with fallback for non-secure contexts */
 const selfCryptoUUID = (): string => {
@@ -108,6 +111,8 @@ interface ExecuteSubjectGradeMutationParams {
     baselineScores?: Record<string, string> | null;
     /** Save even though the server changed since the baseline was loaded. */
     overwriteConflicts?: boolean;
+    /** Reject writes when the target semester is locked. */
+    isSemesterLocked?: boolean;
 }
 
 export async function executeSubjectGradeMutation({
@@ -119,7 +124,11 @@ export async function executeSubjectGradeMutation({
     existingGrades,
     baselineScores,
     overwriteConflicts = false,
+    isSemesterLocked = false,
 }: ExecuteSubjectGradeMutationParams): Promise<string> {
+    if (isSemesterLocked) {
+        throw new Error('Semester ini sedang terkunci dan tidak dapat diubah.');
+    }
     if (!subjectGradeInfo.subject || !subjectGradeInfo.assessment_name || gradedCount === 0) {
         throw new Error('Mata pelajaran, nama penilaian, dan setidaknya satu nilai harus diisi.');
     }
@@ -162,23 +171,61 @@ export async function executeSubjectGradeMutation({
 
     // Read the current server rows for every student about to be written. The
     // form's copy may be minutes old; this is what the save is compared to.
+    // Match subject and assessment_name normalized (trim + lower-case) so
+    // casing/whitespace variants reuse the existing row instead of crashing with 23505.
     const pendingStudentIds = pendingScores.map(item => item.student_id);
-    let keyQuery = supabase
-        .from('academic_records')
-        .select('id, student_id, deleted_at, notes, score, version')
-        .eq('subject', subjectGradeInfo.subject)
-        .eq('assessment_name', subjectGradeInfo.assessment_name)
-        .in('student_id', pendingStudentIds);
+    const normalizedSubject = subjectGradeInfo.subject.trim().toLowerCase();
+    const normalizedAssessment = subjectGradeInfo.assessment_name.trim().toLowerCase();
 
-    keyQuery = subjectGradeInfo.semester
-        ? keyQuery.eq('semester_id', subjectGradeInfo.semester)
-        : keyQuery.is('semester_id', null);
+    type KeyRow = {
+        id: string;
+        student_id: string;
+        subject?: string | null;
+        assessment_name?: string | null;
+        deleted_at: string | null;
+        notes: string | null;
+        score: number;
+        version?: number | null;
+    };
 
-    const { data: keyRows, error: keyError } = await keyQuery;
-    if (keyError) throw keyError;
+    const keyRows: KeyRow[] = [];
+    for (let i = 0; i < pendingStudentIds.length; i += STUDENT_ID_CHUNK_SIZE) {
+        const chunk = pendingStudentIds.slice(i, i + STUDENT_ID_CHUNK_SIZE);
+        const buildKeyQuery = () => {
+            const q = supabase
+                .from('academic_records')
+                .select('id, student_id, subject, assessment_name, deleted_at, notes, score, version')
+                .in('student_id', chunk);
+
+            return subjectGradeInfo.semester
+                ? q.eq('semester_id', subjectGradeInfo.semester)
+                : q.is('semester_id', null);
+        };
+
+        const baseQuery = buildKeyQuery();
+        let chunkRows: KeyRow[];
+        if (typeof baseQuery.order === 'function' && typeof baseQuery.range === 'function') {
+            chunkRows = await fetchAllPages<KeyRow>((from, to) => buildKeyQuery().order('id').range(from, to));
+        } else {
+            const { data, error: keyError } = await baseQuery;
+            if (keyError) throw keyError;
+            chunkRows = (data || []) as KeyRow[];
+        }
+        keyRows.push(...chunkRows);
+    }
+
+    const matchingKeyRows = keyRows.filter(row => {
+        if (typeof row.subject === 'string' && row.subject.trim().toLowerCase() !== normalizedSubject) {
+            return false;
+        }
+        if (typeof row.assessment_name === 'string' && row.assessment_name.trim().toLowerCase() !== normalizedAssessment) {
+            return false;
+        }
+        return true;
+    });
 
     const liveScoreByStudent = new Map<string, number>();
-    (keyRows || []).forEach(row => {
+    matchingKeyRows.forEach(row => {
         if (row.deleted_at === null) {
             recordIdByStudent.set(row.student_id, row.id);
             liveScoreByStudent.set(row.student_id, Number(row.score));

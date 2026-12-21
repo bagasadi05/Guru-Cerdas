@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Lock } from 'lucide-react';
 import { useSemester } from '../../../contexts/SemesterContext';
 import {
     Step1_ModeSelection,
@@ -109,6 +110,7 @@ export interface MassInputPageViewProps {
     studentFilter: StudentFilter;
     setStudentFilter: (v: StudentFilter) => void;
     isLoadingStudents: boolean;
+    studentsError?: Error | null;
     students: StudentRow[];
     isAllSelected: boolean;
     handleSelectAllStudents: (checked: boolean) => void;
@@ -196,7 +198,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
         assessmentNames, pasteData, setPasteData, isParsing, handleAiParse, isOnline,
         showImportModal, setShowImportModal,
         searchTerm, setSearchTerm, filterOptions, studentFilter, setStudentFilter,
-        isLoadingStudents, students, isAllSelected, handleSelectAllStudents,
+        isLoadingStudents, studentsError, students, isAllSelected, handleSelectAllStudents,
         selectedStudentIds, handleStudentSelect, scores, handleScoreChange, handleBatchScoreChange, onScoreFieldFocus, validationErrors,
         existingGrades,
         summaryText, gradedCount, setScores,
@@ -252,7 +254,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
     }
 
     return (
-        <div className="w-full min-h-full py-2 sm:p-5 md:p-6 pb-44 lg:pb-24 flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white">
+        <div className="w-full min-h-full py-2 sm:p-5 md:p-6 pb-56 lg:pb-28 flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white">
             <div className="w-full max-w-7xl mx-auto flex flex-col flex-grow">
                 {/* Header */}
                 <MassInputHeader
@@ -302,6 +304,26 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                     assessmentName={mode === 'academic_print' ? (resolvedKatrolAssessment || subjectGradeInfo.assessment_name) : subjectGradeInfo.assessment_name}
                     onDiscardRestoredDraft={discardRestoredDraft}
                 />
+
+                {/* Locked Semester Banner */}
+                {isSelectedSemesterLocked && (
+                    <div
+                        role="alert"
+                        className="mb-4 rounded-2xl border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex items-start gap-3 text-amber-900 dark:text-amber-100 shadow-sm"
+                    >
+                        <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/50 border border-amber-200 dark:border-amber-700/60 flex items-center justify-center shrink-0">
+                            <Lock className="w-4 h-4 text-amber-700 dark:text-amber-300" />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                                Semester Dikunci
+                            </p>
+                            <p className="text-xs text-amber-800/90 dark:text-amber-300/90 mt-0.5 leading-relaxed">
+                                Semester yang dipilih telah dikunci. Input nilai, impor Excel, penyimpanan, dan penghapusan data dinonaktifkan untuk menjaga integritas arsip.
+                            </p>
+                        </div>
+                    </div>
+                )}
 
                 {/* Main 2/3 column layout */}
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-grow">
@@ -370,6 +392,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                                     frequentViolations={frequentViolations}
                                     onOpenImport={mode === 'subject_grade' ? () => setShowImportModal(true) : undefined}
                                     configResetKey={configResetKey}
+                                    isLocked={isSelectedSemesterLocked}
                                 />
                             </div>
                             <div className={`${isConfigOpen ? 'lg:col-span-2' : 'lg:col-span-3'} transition-all duration-300`}>
@@ -381,6 +404,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                                     studentFilter={studentFilter}
                                     setStudentFilter={setStudentFilter}
                                     isLoadingStudents={isLoadingStudents}
+                                    studentsError={studentsError}
                                     students={students}
                                     isAllSelected={isAllSelected}
                                     handleSelectAllStudents={handleSelectAllStudents}
@@ -406,6 +430,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                                     kkm={kkm}
                                     onClearRequest={requestClear}
                                     violationStatusMap={violationStatusMap}
+                                    isLocked={isSelectedSemesterLocked}
                                 />
                             </div>
                         </>
@@ -434,6 +459,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                         onPrintGrades={() => handleSubmit()}
                         onDeleteSelected={onDeleteSelected}
                         isSelectedSemesterLocked={isSelectedSemesterLocked}
+                        isLocked={isSelectedSemesterLocked}
                     />
                 )}
 
@@ -525,6 +551,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                     offlineSaveState={offlineSaveState}
                     isQueuedSaveCurrent={isQueuedSaveCurrent}
                     isOnline={isOnline}
+                    isLocked={isSelectedSemesterLocked}
                 />
             </div>
         </div>

@@ -146,6 +146,7 @@ export class PushNotificationService {
         .eq("endpoint", local.subscription.endpoint);
       if (error) {
         logger.warn("Failed to mark subscription inactive", "PushNotificationService", error);
+        throw new Error(`Gagal menonaktifkan subscription di server: ${error.message}`);
       }
     }
 
@@ -170,6 +171,7 @@ export class PushNotificationService {
 
     // Confirm the server has an active row matching this endpoint.
     let serverRegistered = false;
+    let statusError: string | undefined;
     if (local.subscription) {
       const { data, error } = await db
         .from("push_subscriptions")
@@ -181,12 +183,18 @@ export class PushNotificationService {
 
       if (error) {
         logger.warn("Failed to query server subscription", "PushNotificationService", error);
+        statusError = error.message;
       } else {
         serverRegistered = !!data;
       }
     }
 
-    return { ...local, enabled, serverRegistered };
+    return {
+      ...local,
+      enabled,
+      serverRegistered,
+      ...(statusError ? { error: statusError } : {}),
+    };
   }
 
   /**

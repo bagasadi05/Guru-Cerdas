@@ -23,6 +23,8 @@ interface SessionTimeoutOptions {
     events?: string[];
 }
 
+const DEFAULT_TIMEOUT_EVENTS = ['mousedown', 'keydown', 'scroll', 'touchstart'] as const;
+
 interface SessionTimeoutState {
     isWarningVisible: boolean;
     remainingSeconds: number;
@@ -38,11 +40,20 @@ export const useSessionTimeout = (options: SessionTimeoutOptions = {}): SessionT
         logoutTime = 30 * 60 * 1000,  // 30 minutes
         onWarning,
         onLogout,
-        events = ['mousedown', 'keydown', 'scroll', 'touchstart'],
+        events = DEFAULT_TIMEOUT_EVENTS,
     } = options;
 
     const [isWarningVisible, setIsWarningVisible] = useState(false);
     const [remainingSeconds, setRemainingSeconds] = useState(0);
+
+    const onWarningRef = useRef(onWarning);
+    const onLogoutRef = useRef(onLogout);
+    useEffect(() => {
+        onWarningRef.current = onWarning;
+    }, [onWarning]);
+    useEffect(() => {
+        onLogoutRef.current = onLogout;
+    }, [onLogout]);
 
     const warningTimerRef = useRef<NodeJS.Timeout | null>(null);
     const logoutTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -65,10 +76,10 @@ export const useSessionTimeout = (options: SessionTimeoutOptions = {}): SessionT
             if (remaining <= 0) {
                 clearAllTimers();
                 setIsWarningVisible(false);
-                onLogout?.();
+                onLogoutRef.current?.();
             }
         }, 1000);
-    }, [logoutTime, onLogout, clearAllTimers]);
+    }, [logoutTime, clearAllTimers]);
 
     const resetTimers = useCallback(() => {
         clearAllTimers();
@@ -81,7 +92,7 @@ export const useSessionTimeout = (options: SessionTimeoutOptions = {}): SessionT
             const remaining = Math.ceil((logoutTime - warningTime) / 1000);
             setRemainingSeconds(remaining);
             setIsWarningVisible(true);
-            onWarning?.(remaining);
+            onWarningRef.current?.(remaining);
             startCountdown();
         }, warningTime);
 
@@ -89,9 +100,9 @@ export const useSessionTimeout = (options: SessionTimeoutOptions = {}): SessionT
         logoutTimerRef.current = setTimeout(() => {
             clearAllTimers();
             setIsWarningVisible(false);
-            onLogout?.();
+            onLogoutRef.current?.();
         }, logoutTime);
-    }, [warningTime, logoutTime, onWarning, onLogout, clearAllTimers, startCountdown]);
+    }, [warningTime, logoutTime, clearAllTimers, startCountdown]);
 
     const extendSession = useCallback(() => {
         resetTimers();

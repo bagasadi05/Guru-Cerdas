@@ -59,12 +59,13 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
   const { activeSemester } = useSemester();
   const [activeTab, setActiveTab] = useState<'mengajar' | 'ph'>('mengajar');
 
-  const todayStr = useMemo(() => formatLocalDate(new Date()), []);
+  const todayStr = formatLocalDate(currentTime);
   const sevenDaysLaterStr = useMemo(() => {
-    const d = new Date();
+    const [y, m, day] = todayStr.split('-').map(Number);
+    const d = new Date(y, m - 1, day);
     d.setDate(d.getDate() + 7);
     return formatLocalDate(d);
-  }, []);
+  }, [todayStr]);
 
   // Fast class name lookup
   const classNameMap = useMemo(() => {
@@ -80,7 +81,7 @@ export const TodayAgendaCard: React.FC<TodayAgendaCardProps> = ({
 
   // Query PH schedules
   const { data: rawPhSchedules = [], isLoading: isPhLoading } = useQuery<PhScheduleRow[]>({
-    queryKey: ['dashboard-ph-schedules', user?.id, activeSemester?.id],
+    queryKey: ['dashboard-ph-schedules', user?.id, activeSemester?.id, todayStr],
     queryFn: async () => {
       if (!user?.id) return [];
       let query = supabase

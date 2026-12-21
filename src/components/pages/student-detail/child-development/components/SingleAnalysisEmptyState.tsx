@@ -58,7 +58,7 @@ export const SingleAnalysisEmptyState: React.FC<SingleAnalysisEmptyStateProps> =
           </div>
           <div className="bg-gradient-to-br from-amber-700 to-orange-800 rounded-xl p-4 text-white shadow-lg shadow-amber-500/20">
             <p className="text-xs opacity-80">Nilai Terendah</p>
-            <p className="text-2xl font-bold">{Math.min(...studentScores, 0)}</p>
+            <p className="text-2xl font-bold">{studentScores.length > 0 ? Math.min(...studentScores) : 0}</p>
           </div>
           <div className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-xl p-4 text-white shadow-lg shadow-slate-500/20">
             <p className="text-xs opacity-80">Jumlah Mapel</p>

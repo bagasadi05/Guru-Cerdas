@@ -66,7 +66,7 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
 
       <div className="space-y-5">
         <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Metode Penyusunan Dokumen</label>
+          <span className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Metode Penyusunan Dokumen</span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {[
               { id: 'Manual', label: '⚡ Isian Standar (Tanpa AI)', desc: 'Disusun langsung dari isian Anda dan referensi resmi. Cepat, stabil, dan hemat kuota.' },
@@ -75,27 +75,29 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
               <button
                 key={method.id}
                 type="button"
+                aria-pressed={formState.generationMethod === method.id}
                 onClick={() => onChange('generationMethod', method.id)}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
+                className={`p-3.5 min-h-[44px] rounded-xl border text-left transition-all ${
                   formState.generationMethod === method.id
                     ? 'bg-brand-50 border-brand-500 text-brand-700 dark:bg-brand-900/40 dark:border-brand-500 font-semibold shadow-sm'
                     : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 hover:border-slate-300'
                 }`}
               >
                 <div className="font-bold text-sm">{method.label}</div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-snug">{method.desc}</div>
+                <div className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-snug">{method.desc}</div>
               </button>
             ))}
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">{t.lessonPlan.documentType}</label>
+          <span className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">{t.lessonPlan.documentType}</span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {['Modul Ajar', 'RPP'].map(type => (
               <button
                 key={type}
                 type="button"
+                aria-pressed={formState.documentType === type}
                 onClick={() => onChange('documentType', type)}
                 className={`p-3 min-h-[44px] rounded-xl border text-sm font-bold transition-all ${
                   formState.documentType === type
@@ -110,12 +112,13 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">{t.lessonPlan.curriculumApproach}</label>
+          <span className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">{t.lessonPlan.curriculumApproach}</span>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {['Merdeka', 'Berbasis Cinta', 'Hybrid'].map(approach => (
               <button
                 key={approach}
                 type="button"
+                aria-pressed={formState.curriculumApproach === approach}
                 onClick={() => {
                   onChange('curriculumApproach', approach);
                   if (approach === 'Berbasis Cinta') {
@@ -124,7 +127,7 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
                     onChange('isKbcIntegrated', false);
                   }
                 }}
-                className={`p-3 rounded-xl border text-xs sm:text-sm font-bold transition-all ${
+                className={`p-3 min-h-[44px] rounded-xl border text-xs sm:text-sm font-bold transition-all ${
                   formState.curriculumApproach === approach
                     ? 'bg-emerald-50 border-emerald-500 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-500 dark:text-emerald-200'
                     : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
@@ -141,7 +144,7 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
           <div className="p-4 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/50 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Heart className="w-4 h-4 text-emerald-600 dark:text-emerald-400 fill-emerald-500/20" />
+                <Heart className="w-4 h-4 text-emerald-600 dark:text-emerald-400 fill-emerald-500/20" aria-hidden="true" />
                 <h4 className="text-xs font-bold text-emerald-900 dark:text-emerald-200 uppercase tracking-wide">
                   Integrasi Kurikulum Berbasis Cinta (KBC Kemenag)
                 </h4>
@@ -153,9 +156,9 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
 
             {/* Topik Panca Cinta Selection */}
             <div>
-              <label className="block text-xs font-semibold text-emerald-800 dark:text-emerald-300 mb-1.5">
+              <span className="block text-xs font-semibold text-emerald-800 dark:text-emerald-300 mb-1.5">
                 Pilar Nilai Panca Cinta (Pilih 1 atau 2 Pilar Utama)
-              </label>
+              </span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {topicsToDisplay.map(topic => {
                   const isSelected = formState.temaKbc.includes(topic.id);
@@ -163,6 +166,7 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
                     <button
                       key={topic.id}
                       type="button"
+                      aria-pressed={isSelected}
                       onClick={() => {
                         let newTopics = [...formState.temaKbc];
                         if (isSelected) {
@@ -173,7 +177,7 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
                         }
                         onChange('temaKbc', newTopics);
                       }}
-                      className={`p-2.5 rounded-lg border text-left transition-all text-xs flex items-start gap-2 ${
+                      className={`p-2.5 min-h-[44px] rounded-lg border text-left transition-all text-xs flex items-start gap-2 ${
                         isSelected
                           ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                           : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-emerald-100 dark:border-emerald-900/50 hover:border-emerald-400'
@@ -181,14 +185,14 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
                     >
                       <div className="mt-0.5 shrink-0">
                         {isSelected ? (
-                          <CheckCircle2 className="w-4 h-4 text-white" />
+                          <CheckCircle2 className="w-4 h-4 text-white" aria-hidden="true" />
                         ) : (
-                          <Heart className="w-3.5 h-3.5 text-emerald-500" />
+                          <Heart className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
                         )}
                       </div>
                       <div>
                         <div className="font-bold text-xs">{topic.nama_tema}</div>
-                        <div className={`text-[11px] mt-0.5 line-clamp-2 ${isSelected ? 'text-emerald-100' : 'text-slate-400 dark:text-slate-500'}`}>
+                        <div className={`text-[11px] mt-0.5 line-clamp-2 ${isSelected ? 'text-emerald-100' : 'text-slate-600 dark:text-slate-300'}`}>
                           {topic.deskripsi}
                         </div>
                       </div>
@@ -200,7 +204,7 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
 
             {/* Materi Insersi Preset & Custom */}
             <div>
-              <label className="block text-xs font-semibold text-emerald-800 dark:text-emerald-300 mb-1">
+              <label htmlFor="step1-materi-insersi" className="block text-xs font-semibold text-emerald-800 dark:text-emerald-300 mb-1">
                 Uraian Insersi Nilai Cinta pada Pembelajaran
               </label>
               
@@ -215,7 +219,7 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
                         key={idx}
                         type="button"
                         onClick={() => onChange('materiInsersi', kontenText)}
-                        className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 hover:border-emerald-500 rounded-lg text-xs text-emerald-800 dark:text-emerald-300 font-medium text-left transition-colors shadow-2xs"
+                        className="px-2.5 py-1.5 min-h-[36px] bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 hover:border-emerald-500 rounded-lg text-xs text-emerald-800 dark:text-emerald-300 font-medium text-left transition-colors shadow-xs"
                       >
                         + {kontenText}
                       </button>
@@ -225,6 +229,7 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
               )}
 
               <textarea
+                id="step1-materi-insersi"
                 rows={2}
                 value={formState.materiInsersi}
                 onChange={(e) => onChange('materiInsersi', e.target.value)}
@@ -236,8 +241,9 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
         )}
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Nama Satuan Pendidikan (Sekolah / Madrasah)</label>
+          <label htmlFor="step1-satuan-pendidikan" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Nama Satuan Pendidikan (Sekolah / Madrasah)</label>
           <input 
+            id="step1-satuan-pendidikan"
             type="text" 
             value={formState.satuanPendidikan}
             onChange={(e) => onChange('satuanPendidikan', e.target.value)}
@@ -245,13 +251,13 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Tahun Ajaran</label>
+              <label htmlFor="step1-tahun-ajaran" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Tahun Ajaran</label>
               {formState.tahunAjaran === currentActiveYearName ? (
-                <span className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold px-1.5 py-0.2 rounded-full flex items-center gap-0.5">
-                  <Check className="w-3 h-3" /> TA Aktif
+                <span className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
+                  <Check className="w-3 h-3" aria-hidden="true" /> TA Aktif
                 </span>
               ) : (
                 <button
@@ -265,6 +271,7 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
               )}
             </div>
             <input 
+              id="step1-tahun-ajaran"
               type="text" 
               value={formState.tahunAjaran}
               onChange={(e) => onChange('tahunAjaran', e.target.value)}
@@ -274,14 +281,15 @@ export const Step1Kurikulum: React.FC<Step1KurikulumProps> = ({
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Semester</label>
+              <label htmlFor="step1-semester" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Semester</label>
               {formState.semester === currentActiveSemName && (
-                <span className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold px-1.5 py-0.2 rounded-full flex items-center gap-0.5">
-                  <Check className="w-3 h-3" /> Aktif
+                <span className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
+                  <Check className="w-3 h-3" aria-hidden="true" /> Aktif
                 </span>
               )}
             </div>
             <select 
+              id="step1-semester"
               value={formState.semester}
               onChange={(e) => onChange('semester', e.target.value)}
               className="w-full p-2.5 rounded-lg border border-slate-200 text-sm bg-white dark:bg-slate-800 dark:border-slate-700 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"

@@ -71,7 +71,10 @@ export const BintangStudentHistoryModal: React.FC<BintangStudentHistoryModalProp
       parentName
     );
     const link = createWhatsAppLink(parentPhone, message);
-    window.open(link, '_blank', 'noopener,noreferrer');
+    const win = window.open(link, '_blank', 'noopener,noreferrer');
+    if (!win) {
+      toast.error('Pop-up diblokir browser. Izinkan pop-up untuk membuka WhatsApp.');
+    }
   };
 
   const studentViolations = violations.filter(v => v.student_id === studentId);

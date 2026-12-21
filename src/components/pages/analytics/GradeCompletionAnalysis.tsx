@@ -334,10 +334,11 @@ const GradeCompletionAnalysis: React.FC<GradeCompletionAnalysisProps> = ({
                 >
                     {classOptions.length > 1 && (
                         <div>
-                            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                            <label htmlFor="gca-class-filter" className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
                                 Kelas
                             </label>
                             <Select
+                                id="gca-class-filter"
                                 value={classFilter}
                                 onChange={(e) => setClassFilter(e.target.value)}
                             >
@@ -351,10 +352,11 @@ const GradeCompletionAnalysis: React.FC<GradeCompletionAnalysisProps> = ({
                         </div>
                     )}
                     <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                        <label htmlFor="gca-subject-filter" className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
                             Mata Pelajaran
                         </label>
                         <Select
+                            id="gca-subject-filter"
                             value={effectiveSubject}
                             onChange={(e) => {
                                 setSubjectFilter(e.target.value);
@@ -377,10 +379,11 @@ const GradeCompletionAnalysis: React.FC<GradeCompletionAnalysisProps> = ({
                         </Select>
                     </div>
                     <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                        <label htmlFor="gca-assessment-filter" className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
                             Jenis Penilaian {phOnly && <span className="normal-case font-normal text-slate-500">(filter ASH / PH)</span>}
                         </label>
                         <Select
+                            id="gca-assessment-filter"
                             value={assessmentFilter}
                             onChange={(e) => setAssessmentFilter(e.target.value)}
                             disabled={!effectiveSubject || assessmentOptions.length === 0}
@@ -513,7 +516,7 @@ const GradeCompletionAnalysis: React.FC<GradeCompletionAnalysisProps> = ({
                                             onChange={(e) => setStudentSearch(e.target.value)}
                                             placeholder="Cari nama siswa..."
                                             aria-label="Cari nama siswa yang belum dinilai"
-                                            className="w-full min-h-[36px] pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                                            className="w-full min-h-[44px] sm:min-h-[36px] pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
                                         />
                                     </div>
                                 )}
@@ -571,7 +574,7 @@ const GradeCompletionAnalysis: React.FC<GradeCompletionAnalysisProps> = ({
                                                             >
                                                                 {s.studentName}
                                                             </Link>
-                                                            <span className="flex-shrink-0 text-[11px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400">
+                                                            <span className="flex-shrink-0 text-xxs font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400">
                                                                 {s.missingItems.length > 0
                                                                     ? `Belum ${s.missingItems.length} PH`
                                                                     : 'Belum'}
@@ -597,7 +600,7 @@ const GradeCompletionAnalysis: React.FC<GradeCompletionAnalysisProps> = ({
                                                                                 })
                                                                             }
                                                                             title={`Sudah dinilai ${item.gradedCount}/${item.classSize} siswa di kelas — klik untuk input nilai ${item.subject} (${item.assessmentName})`}
-                                                                            className="inline-flex items-center gap-1 min-h-[28px] px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors cursor-pointer"
+                                                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors cursor-pointer"
                                                                         >
                                                                             <span>{label}</span>
                                                                         </button>
@@ -617,7 +620,7 @@ const GradeCompletionAnalysis: React.FC<GradeCompletionAnalysisProps> = ({
                                                                     assessmentName: firstItem?.assessmentName,
                                                                 })
                                                             }
-                                                            className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg bg-brand-50 dark:bg-brand-950/40 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800/60 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-xs font-bold transition-colors cursor-pointer"
+                                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[34px] px-2.5 py-1 rounded-lg bg-brand-50 dark:bg-brand-950/40 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800/60 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-xs font-bold transition-colors cursor-pointer"
                                                         >
                                                             <ClipboardPenIcon className="w-3.5 h-3.5" />
                                                             <span>Input Nilai</span>

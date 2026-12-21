@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LogOut } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { useOfflineStatus } from '../../hooks/useOfflineStatus';
@@ -12,7 +13,7 @@ import { ShieldIcon } from '../Icons';
 import { SettingsCard } from './SettingsCard';
 
 interface AccountSectionProps {
-    onLogout: () => void;
+    onLogout: () => Promise<void> | void;
 }
 
 const AccountSection: React.FC<AccountSectionProps> = ({ onLogout }) => {
@@ -22,39 +23,85 @@ const AccountSection: React.FC<AccountSectionProps> = ({ onLogout }) => {
     const isOnline = useOfflineStatus();
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const [isDeleteModalOpen, setDeleteModalOpen] = useState(false);
     const [deleteConfirmText, setDeleteConfirmText] = useState('');
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+    const handleCloseDeleteModal = () => {
+        if (isDeleting) return;
+        setDeleteModalOpen(false);
+        setDeleteConfirmText('');
+    };
 
     const handlePasswordChange = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (password !== confirmPassword) {
+        if (isSubmitting) return;
+
+        const trimmedPassword = password.trim();
+        const trimmedConfirm = confirmPassword.trim();
+
+        if (trimmedPassword !== trimmedConfirm) {
             toast.error("Password tidak cocok.");
             return;
         }
-        if (password.length < 6) {
-            toast.error("Password minimal harus 6 karakter.");
+        if (trimmedPassword.length < 8) {
+            toast.error("Password minimal harus 8 karakter.");
             return;
         }
-        const { error } = await updateUser({ password });
-        if (error) {
-            toast.error(`Gagal mengubah password: ${error.message}`);
-        } else {
-            toast.success("Password berhasil diubah!");
-            setPassword('');
-            setConfirmPassword('');
+
+        setIsSubmitting(true);
+        try {
+            const { error } = await updateUser({ password: trimmedPassword });
+            if (error) {
+                toast.error(`Gagal mengubah password: ${error.message}`);
+            } else {
+                toast.success("Password berhasil diubah!");
+                setPassword('');
+                setConfirmPassword('');
+            }
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Terjadi kesalahan.';
+            toast.error(`Gagal mengubah password: ${message}`);
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const handleLogout = async () => {
+        if (isLoggingOut) return;
+        setIsLoggingOut(true);
+        try {
+            await onLogout();
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Terjadi kesalahan.';
+            toast.error(`Gagal keluar dari akun: ${message}`);
+            setIsLoggingOut(false);
         }
     };
 
     const handleDeleteAccount = async () => {
-        const { error } = await supabase.rpc('delete_user_account');
-        if (error) {
-            toast.error(`Gagal menghapus akun: ${error.message}`);
-        } else {
+        if (isDeleting || deleteConfirmText !== 'HAPUS' || !isOnline) return;
+
+        setIsDeleting(true);
+        try {
+            const { error } = await supabase.rpc('delete_user_account');
+            if (error) {
+                toast.error(`Gagal menghapus akun: ${error.message}`);
+                return;
+            }
             toast.success("Akun berhasil dihapus. Anda akan logout.");
             await queryClient.clear();
-            onLogout();
+            setDeleteModalOpen(false);
+            setDeleteConfirmText('');
+            await onLogout();
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Terjadi kesalahan.';
+            toast.error(`Gagal menghapus akun: ${message}`);
+        } finally {
+            setIsDeleting(false);
         }
-        setDeleteModalOpen(false);
     };
 
     return (
@@ -70,18 +117,65 @@ const AccountSection: React.FC<AccountSectionProps> = ({ onLogout }) => {
                         <form onSubmit={handlePasswordChange} className="space-y-6 max-w-xl">
                             <div className="space-y-2">
                                 <label htmlFor="account-new-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Password Baru</label>
-                                <Input id="account-new-password" aria-label="Password Baru" type="password" value={password} onChange={e => setPassword(e.target.value)} required className="h-12 rounded-xl border-slate-200 dark:border-slate-700" placeholder="Minimal 6 karakter" />
+                                <Input
+                                    id="account-new-password"
+                                    aria-label="Password Baru"
+                                    type="password"
+                                    value={password}
+                                    onChange={e => setPassword(e.target.value)}
+                                    required
+                                    minLength={8}
+                                    disabled={isSubmitting}
+                                    className="h-12 rounded-xl border-slate-200 dark:border-slate-700"
+                                    placeholder="Minimal 8 karakter"
+                                />
                             </div>
                             <div className="space-y-2">
                                 <label htmlFor="account-confirm-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Konfirmasi Password Baru</label>
-                                <Input id="account-confirm-password" aria-label="Konfirmasi Password Baru" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required className="h-12 rounded-xl border-slate-200 dark:border-slate-700" placeholder="Ulangi password baru" />
+                                <Input
+                                    id="account-confirm-password"
+                                    aria-label="Konfirmasi Password Baru"
+                                    type="password"
+                                    value={confirmPassword}
+                                    onChange={e => setConfirmPassword(e.target.value)}
+                                    required
+                                    minLength={8}
+                                    disabled={isSubmitting}
+                                    className="h-12 rounded-xl border-slate-200 dark:border-slate-700"
+                                    placeholder="Ulangi password baru"
+                                />
                             </div>
                             <div className="flex justify-end pt-4">
-                                <Button type="submit" disabled={!isOnline} className="px-6 sm:px-8 min-h-[44px] rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 font-medium cursor-pointer active:scale-95 transition-all duration-150">
-                                    Perbarui Password
+                                <Button
+                                    type="submit"
+                                    disabled={!isOnline || isSubmitting}
+                                    className="px-6 sm:px-8 min-h-[44px] rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 font-medium cursor-pointer active:scale-95 transition-all duration-150 disabled:opacity-60 disabled:cursor-not-allowed"
+                                >
+                                    {isSubmitting ? 'Memperbarui...' : 'Perbarui Password'}
                                 </Button>
                             </div>
                         </form>
+                    </CardContent>
+                </SettingsCard>
+
+                <SettingsCard id="account-logout-section" className="overflow-hidden relative">
+                    <CardContent className="p-5 sm:p-6">
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                            <div>
+                                <p className="font-bold text-base sm:text-lg text-slate-800 dark:text-slate-100">Keluar dari Sesi</p>
+                                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">Keluar dari akun Portal Guru di perangkat ini secara aman.</p>
+                            </div>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={handleLogout}
+                                disabled={isLoggingOut}
+                                className="w-full sm:w-auto px-6 min-h-[44px] rounded-xl font-medium cursor-pointer active:scale-95 transition-all duration-150 flex-shrink-0"
+                            >
+                                <LogOut className="w-4 h-4 mr-2" />
+                                {isLoggingOut ? 'Keluar...' : 'Keluar Akun'}
+                            </Button>
+                        </div>
                     </CardContent>
                 </SettingsCard>
 
@@ -92,13 +186,13 @@ const AccountSection: React.FC<AccountSectionProps> = ({ onLogout }) => {
                             <ShieldIcon className="w-6 h-6" />
                             Zona Berbahaya
                         </CardTitle>
-                        <CardDescription className="text-red-600/70 dark:text-red-400/70 text-base">Tindakan di area ini berisiko tinggi dan tidak dapat dibatalkan.</CardDescription>
+                        <CardDescription className="text-red-700/80 dark:text-red-300/80 text-base">Tindakan di area ini berisiko tinggi dan tidak dapat dibatalkan.</CardDescription>
                     </CardHeader>
                     <CardContent className="pt-8">
                         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 sm:p-6 bg-white/50 dark:bg-red-950/20 rounded-2xl border border-red-100 dark:border-red-900/30">
                             <div>
                                 <p className="font-bold text-base sm:text-lg text-red-700 dark:text-red-300">Hapus Akun Permanen</p>
-                                <p className="text-xs sm:text-sm text-red-600/80 dark:text-red-400/80 mt-1">Menghapus seluruh data siswa, nilai, dan laporan Anda dari sistem.</p>
+                                <p className="text-xs sm:text-sm text-red-700/80 dark:text-red-300/80 mt-1">Menghapus seluruh data siswa, nilai, dan laporan Anda dari sistem.</p>
                             </div>
                             <Button variant="destructive" onClick={() => setDeleteModalOpen(true)} disabled={!isOnline} className="w-full sm:w-auto px-6 sm:px-8 min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 shadow-lg shadow-red-500/20 font-medium cursor-pointer active:scale-95 transition-all duration-150 flex-shrink-0">
                                 Hapus Akun Saya
@@ -107,14 +201,25 @@ const AccountSection: React.FC<AccountSectionProps> = ({ onLogout }) => {
                     </CardContent>
                 </SettingsCard>
             </div>
-            <Modal isOpen={isDeleteModalOpen} onClose={() => setDeleteModalOpen(false)} title="Konfirmasi Penghapusan Akun">
+            <Modal isOpen={isDeleteModalOpen} onClose={handleCloseDeleteModal} title="Konfirmasi Penghapusan Akun">
                 <div className="space-y-4">
                     <p>Ini adalah tindakan permanen. Semua data siswa, laporan, dan jadwal Anda akan hilang. Untuk melanjutkan, ketik <strong className="text-red-500">HAPUS</strong> di bawah ini.</p>
-                    <Input aria-label="Ketik HAPUS untuk konfirmasi" value={deleteConfirmText} onChange={e => setDeleteConfirmText(e.target.value)} placeholder="HAPUS" />
+                    <Input
+                        aria-label="Ketik HAPUS untuk konfirmasi"
+                        value={deleteConfirmText}
+                        onChange={e => setDeleteConfirmText(e.target.value)}
+                        placeholder="HAPUS"
+                        disabled={isDeleting}
+                    />
                     <div className="flex justify-end gap-2">
-                        <Button variant="ghost" onClick={() => setDeleteModalOpen(false)} className="px-6">Batal</Button>
-                        <Button variant="destructive" onClick={handleDeleteAccount} disabled={deleteConfirmText !== 'HAPUS' || !isOnline}>
-                            Saya Mengerti, Hapus Akun Saya
+                        <Button variant="ghost" onClick={handleCloseDeleteModal} disabled={isDeleting} className="min-h-[44px] px-6">Batal</Button>
+                        <Button
+                            variant="destructive"
+                            onClick={handleDeleteAccount}
+                            disabled={deleteConfirmText !== 'HAPUS' || !isOnline || isDeleting}
+                            className="min-h-[44px]"
+                        >
+                            {isDeleting ? 'Menghapus...' : 'Saya Mengerti, Hapus Akun Saya'}
                         </Button>
                     </div>
                 </div>

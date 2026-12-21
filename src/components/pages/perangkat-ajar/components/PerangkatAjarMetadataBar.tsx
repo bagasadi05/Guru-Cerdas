@@ -93,10 +93,14 @@ export const PerangkatAjarMetadataBar: React.FC<PerangkatAjarMetadataBarProps> =
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <div>
-          <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+          <label
+            htmlFor="prota-meta-academic-year"
+            className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+          >
             Tahun Ajaran
           </label>
           <select
+            id="prota-meta-academic-year"
             value={academicYear}
             aria-label="Pilih Tahun Ajaran"
             onChange={(e) => onChangeAcademicYear(e.target.value)}
@@ -111,10 +115,14 @@ export const PerangkatAjarMetadataBar: React.FC<PerangkatAjarMetadataBarProps> =
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+          <label
+            htmlFor="prota-meta-subject"
+            className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+          >
             Mata Pelajaran
           </label>
           <input
+            id="prota-meta-subject"
             type="text"
             value={subject}
             aria-label="Mata Pelajaran"
@@ -125,10 +133,14 @@ export const PerangkatAjarMetadataBar: React.FC<PerangkatAjarMetadataBarProps> =
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+          <label
+            htmlFor="prota-meta-grade"
+            className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+          >
             Kelas
           </label>
           <input
+            id="prota-meta-grade"
             type="text"
             value={gradeLevel}
             aria-label="Tingkat Kelas"
@@ -139,10 +151,14 @@ export const PerangkatAjarMetadataBar: React.FC<PerangkatAjarMetadataBarProps> =
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+          <label
+            htmlFor="prota-meta-phase"
+            className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+          >
             Fase Belajar
           </label>
           <select
+            id="prota-meta-phase"
             value={phase || 'B'}
             aria-label="Fase Kurikulum Merdeka"
             onChange={(e) => onChangePhase((e.target.value as PhaseType) || undefined)}
@@ -158,10 +174,14 @@ export const PerangkatAjarMetadataBar: React.FC<PerangkatAjarMetadataBarProps> =
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+          <label
+            htmlFor="prota-meta-curriculum"
+            className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+          >
             Kurikulum
           </label>
           <select
+            id="prota-meta-curriculum"
             value={curriculum}
             aria-label="Format Kurikulum"
             onChange={(e) => onChangeCurriculum(e.target.value as CurriculumType)}

@@ -1,8 +1,9 @@
-import { useEffect, useCallback, useState } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import { Database } from '../services/database.types';
 import { logger } from '../services/logger';
 import {
     checkAndNotify,
+    clearNotifications,
     getDueTasks,
     DueTask,
     getUnreadCount
@@ -23,37 +24,28 @@ interface UseTaskNotificationsReturn {
 /**
  * Hook for managing task notifications
  * 
- * Combines service worker push notifications with in-app notification tracking.
  * Automatically checks for due tasks and provides counts for UI badges.
  */
-export const useTaskNotifications = (tasks?: Task[]): UseTaskNotificationsReturn => {
+export const useTaskNotifications = (_tasks?: Task[]): UseTaskNotificationsReturn => {
     const { user } = useAuth();
+    const lastUserIdRef = useRef<string | null>(null);
     const [dueTasks, setDueTasks] = useState<DueTask[]>([]);
     const [unreadCount, setUnreadCount] = useState(0);
     const [isLoading, setIsLoading] = useState(false);
 
-    // Push notification sync with service worker (original functionality)
+    // Clear previous user's notification cache on logout
     useEffect(() => {
-        if (!tasks || tasks.length === 0) return;
-        if (!('serviceWorker' in navigator) || !('Notification' in window)) return;
-        if (Notification.permission !== 'granted') return;
-
-        const syncTasks = async () => {
-            try {
-                const registration = await navigator.serviceWorker.getRegistration();
-                if (registration?.active) {
-                    registration.active.postMessage({
-                        type: 'TASKS_UPDATED',
-                        payload: tasks
-                    });
-                }
-            } catch (error) {
-                logger.error('Error syncing task notifications', error as Error, undefined, 'TaskNotifications');
-            }
-        };
-
-        syncTasks();
-    }, [tasks]);
+        if (user?.id) {
+            lastUserIdRef.current = user.id;
+            return;
+        }
+        if (lastUserIdRef.current) {
+            clearNotifications(lastUserIdRef.current);
+            lastUserIdRef.current = null;
+        }
+        setDueTasks([]);
+        setUnreadCount(0);
+    }, [user?.id]);
 
     // In-app notification check
     const checkNow = useCallback(async () => {
@@ -85,7 +77,7 @@ export const useTaskNotifications = (tasks?: Task[]): UseTaskNotificationsReturn
     // Update unread count when storage changes
     useEffect(() => {
         const syncUnreadCount = () => {
-            setUnreadCount(getUnreadCount());
+            setUnreadCount(user?.id ? getUnreadCount(user.id) : 0);
         };
         window.addEventListener('portal-guru-notifications-updated', syncUnreadCount);
         window.addEventListener('storage', syncUnreadCount);
@@ -93,7 +85,7 @@ export const useTaskNotifications = (tasks?: Task[]): UseTaskNotificationsReturn
             window.removeEventListener('portal-guru-notifications-updated', syncUnreadCount);
             window.removeEventListener('storage', syncUnreadCount);
         };
-    }, []);
+    }, [user?.id]);
 
     const overdueCount = dueTasks.filter(t => t.isOverdue).length;
     const upcomingCount = dueTasks.filter(t => !t.isOverdue).length;

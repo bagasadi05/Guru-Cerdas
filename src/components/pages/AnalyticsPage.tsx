@@ -319,16 +319,42 @@ const AnalyticsPage: React.FC = () => {
             )}
 
             {/* Smart Navigation Tabs */}
-            <div id="tour-tabs" className="flex overflow-x-auto scrollbar-hide gap-2 p-1 sm:p-1.5 bg-slate-100 dark:bg-slate-800/50 rounded-2xl snap-x">
+            <div
+                id="tour-tabs"
+                role="tablist"
+                aria-label="Navigasi tab analitik perkembangan siswa"
+                className="flex overflow-x-auto scrollbar-hide gap-2 p-1 sm:p-1.5 bg-slate-100 dark:bg-slate-800/50 rounded-2xl snap-x"
+                onKeyDown={(e) => {
+                    const visibleTabs = TABS.filter(tab => isLeadership || (tab.id !== 'comparison' && tab.id !== 'predictive'));
+                    const currentIdx = visibleTabs.findIndex(t => t.id === activeTab);
+                    if (currentIdx === -1) return;
+                    let nextIdx = -1;
+                    if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % visibleTabs.length;
+                    else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + visibleTabs.length) % visibleTabs.length;
+                    else if (e.key === 'Home') nextIdx = 0;
+                    else if (e.key === 'End') nextIdx = visibleTabs.length - 1;
+                    if (nextIdx !== -1) {
+                        e.preventDefault();
+                        const target = visibleTabs[nextIdx];
+                        setActiveTab(target.id);
+                        document.getElementById(`analytics-tab-${target.id}`)?.focus();
+                    }
+                }}
+            >
                 {TABS.filter(tab => isLeadership || (tab.id !== 'comparison' && tab.id !== 'predictive')).map(tab => (
-                    <button type="button"
+                    <button
+                        type="button"
                         key={tab.id}
+                        id={`analytics-tab-${tab.id}`}
+                        role="tab"
+                        aria-selected={activeTab === tab.id}
+                        aria-controls={`analytics-tabpanel-${tab.id}`}
+                        tabIndex={activeTab === tab.id ? 0 : -1}
                         onClick={() => setActiveTab(tab.id)}
-                        aria-pressed={activeTab === tab.id}
                         className={`snap-start relative flex-shrink-0 sm:flex-1 min-w-[110px] min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-bold whitespace-nowrap transition-all duration-150 cursor-pointer active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500
                             ${activeTab === tab.id
                                 ? 'text-brand-600 dark:text-brand-400 scale-100'
-                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800 scale-95 hover:scale-100'}`}
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800 scale-95 hover:scale-100'}`}
                     >
                         {activeTab === tab.id && (
                             <MotionDiv
@@ -344,7 +370,12 @@ const AnalyticsPage: React.FC = () => {
             </div>
 
             {/* Tab Content Rendering */}
-            <div className="mt-6 min-h-[400px]">
+            <div
+                id={`analytics-tabpanel-${activeTab}`}
+                role="tabpanel"
+                aria-labelledby={`analytics-tab-${activeTab}`}
+                className="mt-6 min-h-[400px]"
+            >
                 <Suspense fallback={<div className="flex justify-center items-center h-64"><div className="w-8 h-8 border-4 border-brand-500 border-t-transparent rounded-full animate-spin"></div></div>}>
                     {renderTab()}
                 </Suspense>

@@ -8,6 +8,7 @@
 import { supabase } from './supabase';
 import { getAutoTable, getJsPDF, getXLSX } from '../utils/dynamicImports';
 import { addPdfHeader, ensureLogosLoaded } from '../utils/pdfHeaderUtils';
+import { isDateOnly, parseDateOnly } from '../utils/dateHelpers';
 import type { TeachingJournal, TeachingJournalRekap } from '../types/teachingJournal';
 
 export interface JournalExcelExportOptions {
@@ -19,6 +20,7 @@ export interface JournalExcelExportOptions {
     subject?: string;   // Optional overall filter context
     startDate?: string;
     endDate?: string;
+    allTeachers?: boolean;
 }
 
 export interface JournalPdfExportOptions {
@@ -30,6 +32,30 @@ export interface JournalPdfExportOptions {
     startDate?: string;
     endDate?: string;
 }
+
+const ID_CHUNK_SIZE = 100;
+
+/**
+ * Prevent CSV/Excel formula injection (OWASP) by prefixing dangerous leading chars with `'`.
+ */
+const sanitizeExcelCell = (value: string | number | null | undefined): string | number => {
+    if (typeof value === 'number') return value;
+    if (value == null) return '';
+    const str = String(value);
+    return /^[=+\-@\t\r]/.test(str.trimStart()) ? `'${str}` : str;
+};
+
+/**
+ * Sanitize export filename by replacing unsafe characters with underscores.
+ */
+const sanitizeFileName = (raw: string): string =>
+    raw.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+
+/**
+ * Parse YYYY-MM-DD as local midnight (avoiding UTC shift).
+ */
+export const parseLocalDate = (dateStr: string): Date =>
+    isDateOnly(dateStr) ? parseDateOnly(dateStr) : new Date(dateStr);
 
 const getTeacherSignatureText = (teacherName?: string) =>
     teacherName?.trim() ? `(${teacherName.trim()})` : '(___________________)';
@@ -49,7 +75,9 @@ const formatFileDate = () => {
 
 const formatDateString = (dateStr: string) => {
     try {
-        return new Date(dateStr).toLocaleDateString('id-ID', {
+        const d = parseLocalDate(dateStr);
+        if (Number.isNaN(d.getTime())) return dateStr;
+        return d.toLocaleDateString('id-ID', {
             day: '2-digit',
             month: '2-digit',
             year: 'numeric',
@@ -60,34 +88,42 @@ const formatDateString = (dateStr: string) => {
 };
 
 /**
- * Fetch class names map for the given class IDs.
+ * Fetch class names map for the given class IDs in chunks.
  */
 const fetchClassMap = async (classIds: string[]): Promise<Record<string, string>> => {
     const uniqueIds = [...new Set(classIds)].filter(Boolean);
     if (uniqueIds.length === 0) return {};
 
-    try {
-        const { data: classes } = await supabase
-            .from('classes')
-            .select('id, name')
-            .in('id', uniqueIds);
+    const classMap: Record<string, string> = {};
+    for (let i = 0; i < uniqueIds.length; i += ID_CHUNK_SIZE) {
+        const chunk = uniqueIds.slice(i, i + ID_CHUNK_SIZE);
+        try {
+            const { data: classes, error } = await supabase
+                .from('classes')
+                .select('id, name')
+                .in('id', chunk);
 
-        if (!classes) return {};
-        return classes.reduce((acc: Record<string, string>, c: any) => {
-            acc[c.id] = c.name;
-            return acc;
-        }, {} as Record<string, string>);
-    } catch {
-        // Return empty map on failure — export will proceed with fallback class names
-        return {};
+            if (error) {
+                console.error('Failed to fetch class names for journal export:', error);
+                continue;
+            }
+            if (classes) {
+                for (const c of classes as { id: string; name: string }[]) {
+                    classMap[c.id] = c.name;
+                }
+            }
+        } catch (err) {
+            console.error('Unexpected error fetching class names for journal export:', err);
+        }
     }
+    return classMap;
 };
 
 /**
  * Export Teaching Journals to Excel (xlsx)
  */
 export const exportJournalsToExcel = async (options: JournalExcelExportOptions): Promise<void> => {
-    const { journals, rekap, schoolName, teacherName, className, subject, startDate, endDate } = options;
+    const { journals, rekap, schoolName, teacherName, className, subject, startDate, endDate, allTeachers } = options;
     const XLSX = await getXLSX();
     const wb = XLSX.utils.book_new();
 
@@ -95,43 +131,53 @@ export const exportJournalsToExcel = async (options: JournalExcelExportOptions):
         ? `${formatDateString(startDate)} - ${formatDateString(endDate)}`
         : 'Semua Periode';
 
+    const showTeacherCol = Boolean(allTeachers);
+
     // ----------------------------------------------------
     // Sheet 1: Rekap (if provided)
     // ----------------------------------------------------
     if (rekap && rekap.length > 0) {
-        const ws_rekap_data: any[][] = [
-            [schoolName],
+        const rekapHeader = showTeacherCol
+            ? ['No', 'Guru', 'Kelas', 'Mata Pelajaran', 'Pertemuan Terisi', 'Tanggal Jurnal Terakhir']
+            : ['No', 'Kelas', 'Mata Pelajaran', 'Pertemuan Terisi', 'Tanggal Jurnal Terakhir'];
+
+        const ws_rekap_data: (string | number)[][] = [
+            [sanitizeExcelCell(schoolName)],
             ['REKAPITULASI JURNAL MENGAJAR (AGENDA KBM)'],
             [],
-            ['Wali Kelas / Guru', teacherName || '-'],
-            ['Periode', periodStr],
-            ['Filter Kelas', className || 'Semua Kelas'],
-            ['Filter Mapel', subject || 'Semua Mapel'],
-            ['Tanggal Unduh', formatExportDate()],
+            ['Wali Kelas / Guru', sanitizeExcelCell(teacherName || '-')],
+            ['Periode', sanitizeExcelCell(periodStr)],
+            ['Filter Kelas', sanitizeExcelCell(className || 'Semua Kelas')],
+            ['Filter Mapel', sanitizeExcelCell(subject || 'Semua Mapel')],
+            ['Tanggal Unduh', sanitizeExcelCell(formatExportDate())],
             [],
-            ['No', 'Kelas', 'Mata Pelajaran', 'Pertemuan Terisi', 'Tanggal Jurnal Terakhir']
+            rekapHeader
         ];
 
         rekap.forEach((item, index) => {
-            ws_rekap_data.push([
+            const baseRow: (string | number)[] = [
                 index + 1,
-                item.className,
-                item.subject,
+                ...(showTeacherCol ? [sanitizeExcelCell(item.teacherName || 'Guru')] : []),
+                sanitizeExcelCell(item.className),
+                sanitizeExcelCell(item.subject),
                 item.journalsFilled,
-                item.lastJournalDate ? formatDateString(item.lastJournalDate) : '-'
-            ]);
+                sanitizeExcelCell(item.lastJournalDate ? formatDateString(item.lastJournalDate) : '-')
+            ];
+            ws_rekap_data.push(baseRow);
         });
 
         ws_rekap_data.push([]);
-        ws_rekap_data.push(['', 'Mengetahui,', '', '', 'Mengetahui,']);
-        ws_rekap_data.push(['', 'Orang Tua/Wali', '', '', 'Wali Kelas / Guru']);
+        const sigPad = showTeacherCol ? ['', '', ''] : ['', ''];
+        ws_rekap_data.push(['', 'Mengetahui,', ...sigPad, 'Mengetahui,']);
+        ws_rekap_data.push(['', 'Orang Tua/Wali', ...sigPad, 'Wali Kelas / Guru']);
         ws_rekap_data.push([]);
         ws_rekap_data.push([]);
-        ws_rekap_data.push(['', '(___________________)', '', '', getTeacherSignatureText(teacherName)]);
+        ws_rekap_data.push(['', '(___________________)', ...sigPad, sanitizeExcelCell(getTeacherSignatureText(teacherName))]);
 
         const ws_rekap = XLSX.utils.aoa_to_sheet(ws_rekap_data);
         ws_rekap['!cols'] = [
             { wch: 5 },  // No
+            ...(showTeacherCol ? [{ wch: 24 }] : []), // Guru
             { wch: 20 }, // Kelas
             { wch: 25 }, // Mapel
             { wch: 18 }, // Pertemuan Terisi
@@ -147,26 +193,26 @@ export const exportJournalsToExcel = async (options: JournalExcelExportOptions):
         const classIds = journals.map(j => j.class_id).filter((id): id is string => !!id);
         const classMap = await fetchClassMap(classIds);
 
-        const ws_detail_data: any[][] = [
-            [schoolName],
+        const ws_detail_data: (string | number)[][] = [
+            [sanitizeExcelCell(schoolName)],
             ['DETAIL JURNAL MENGAJAR (AGENDA KBM)'],
             [],
-            ['Wali Kelas / Guru', teacherName || '-'],
-            ['Periode', periodStr],
-            ['Filter Kelas', className || 'Semua Kelas'],
-            ['Filter Mapel', subject || 'Semua Mapel'],
-            ['Tanggal Unduh', formatExportDate()],
+            ['Wali Kelas / Guru', sanitizeExcelCell(teacherName || '-')],
+            ['Periode', sanitizeExcelCell(periodStr)],
+            ['Filter Kelas', sanitizeExcelCell(className || 'Semua Kelas')],
+            ['Filter Mapel', sanitizeExcelCell(subject || 'Semua Mapel')],
+            ['Tanggal Unduh', sanitizeExcelCell(formatExportDate())],
             [],
             [
-                'No', 
-                'Tanggal', 
-                'Kelas', 
-                'Mata Pelajaran', 
-                'Pertemuan Ke', 
-                'Topik / Materi KBM', 
-                'Tujuan Pembelajaran', 
-                'Kegiatan Pembelajaran', 
-                'Catatan / Hambatan', 
+                'No',
+                'Tanggal',
+                'Kelas',
+                'Mata Pelajaran',
+                'Pertemuan Ke',
+                'Topik / Materi KBM',
+                'Tujuan Pembelajaran',
+                'Kegiatan Pembelajaran',
+                'Catatan / Hambatan',
                 'Lampiran'
             ]
         ];
@@ -175,14 +221,14 @@ export const exportJournalsToExcel = async (options: JournalExcelExportOptions):
             const rowClassName = j.className || classMap[j.class_id || ''] || '-';
             ws_detail_data.push([
                 index + 1,
-                formatDateString(j.date),
-                rowClassName,
-                j.subject,
+                sanitizeExcelCell(formatDateString(j.date)),
+                sanitizeExcelCell(rowClassName),
+                sanitizeExcelCell(j.subject),
                 j.meeting_number ?? '-',
-                j.topic,
-                j.objectives || '-',
-                j.activities || '-',
-                j.notes || '-',
+                sanitizeExcelCell(j.topic),
+                sanitizeExcelCell(j.objectives || '-'),
+                sanitizeExcelCell(j.activities || '-'),
+                sanitizeExcelCell(j.notes || '-'),
                 j.attachment_url ? 'Ada' : 'Tidak Ada'
             ]);
         });
@@ -192,7 +238,7 @@ export const exportJournalsToExcel = async (options: JournalExcelExportOptions):
         ws_detail_data.push(['', 'Orang Tua/Wali', '', '', '', 'Wali Kelas / Guru']);
         ws_detail_data.push([]);
         ws_detail_data.push([]);
-        ws_detail_data.push(['', '(___________________)', '', '', '', getTeacherSignatureText(teacherName)]);
+        ws_detail_data.push(['', '(___________________)', '', '', '', sanitizeExcelCell(getTeacherSignatureText(teacherName))]);
 
         const ws_detail = XLSX.utils.aoa_to_sheet(ws_detail_data);
         ws_detail['!cols'] = [
@@ -211,7 +257,7 @@ export const exportJournalsToExcel = async (options: JournalExcelExportOptions):
     }
 
     const filePrefix = journals && journals.length > 0 ? 'Detail' : 'Rekap';
-    const cleanFileName = `Jurnal_Mengajar_${filePrefix}_${periodStr.replace(/[\s/]+/g, '_')}_${formatFileDate()}.xlsx`;
+    const cleanFileName = sanitizeFileName(`Jurnal_Mengajar_${filePrefix}_${periodStr}_${formatFileDate()}.xlsx`);
     await XLSX.writeFile(wb, cleanFileName);
 };
 
@@ -261,9 +307,24 @@ export const exportJournalsToPDF = async (options: JournalPdfExportOptions): Pro
         `Filter Mapel : ${subject || 'Semua Mapel'}`,
     ];
 
-    doc.text(metaLeft.join('\n'), 14, y);
-    doc.text(metaRight.join('\n'), pageWidth - 14, y, { align: 'right' });
-    y += 14;
+    const contentWidth = pageWidth - 28;
+    const metaColWidth = Math.floor((contentWidth - 6) / 2);
+
+    const metaLeftLines = metaLeft.flatMap((line) =>
+        typeof doc.splitTextToSize === 'function'
+            ? (doc.splitTextToSize(line, metaColWidth) as string[])
+            : [line]
+    );
+    const metaRightLines = metaRight.flatMap((line) =>
+        typeof doc.splitTextToSize === 'function'
+            ? (doc.splitTextToSize(line, metaColWidth) as string[])
+            : [line]
+    );
+
+    doc.text(metaLeftLines, 14, y);
+    doc.text(metaRightLines, pageWidth - 14, y, { align: 'right' });
+    const maxMetaLines = Math.max(metaLeftLines.length, metaRightLines.length);
+    y += Math.max(14, maxMetaLines * 4.5 + 5);
 
     // -- Table Data --
     const tableBody = journals.map((j, index) => {
@@ -362,6 +423,6 @@ export const exportJournalsToPDF = async (options: JournalPdfExportOptions): Pro
     doc.text(getTeacherSignatureText(teacherName), rightX, signatureLineY + 5, { align: 'center' });
 
     // 4. Save file
-    const cleanFileName = `Jurnal_Mengajar_${periodStr.replace(/[\s/]+/g, '_')}_${formatFileDate()}.pdf`;
+    const cleanFileName = sanitizeFileName(`Jurnal_Mengajar_${periodStr}_${formatFileDate()}.pdf`);
     doc.save(cleanFileName);
 };

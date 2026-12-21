@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../ui/Button';
 import {
@@ -31,6 +31,9 @@ interface GradePromotionModalProps {
     onRequestCreateAcademicYear?: (suggested: SuggestedAcademicYear | null) => void;
 }
 
+const FOCUSABLE_SELECTOR =
+    'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /**
  * Full-screen wizard modal for annual grade promotion, Grade 3->4 deliberation, Excel export, and batch rollback.
  */
@@ -45,23 +48,68 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
         academicYears,
     });
 
+    const dialogRef = useRef<HTMLDivElement>(null);
+    const previousFocusRef = useRef<HTMLElement | null>(null);
+    const isBusy = wizard.executing || wizard.savingDraft || wizard.rollingBack;
+
     useEffect(() => {
         if (!isOpen) return;
+        previousFocusRef.current = document.activeElement as HTMLElement | null;
         const prevOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
 
+        const focusTimer = window.setTimeout(() => {
+            dialogRef.current?.focus();
+        }, 0);
+
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
+                if (isBusy) {
+                    e.preventDefault();
+                    return;
+                }
                 onClose();
+                return;
+            }
+
+            if (e.key === 'Tab' && dialogRef.current) {
+                const focusables = Array.from(
+                    dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+                ).filter(el => el.offsetParent !== null);
+
+                if (focusables.length === 0) {
+                    e.preventDefault();
+                    dialogRef.current.focus();
+                    return;
+                }
+
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                const active = document.activeElement as HTMLElement | null;
+
+                if (e.shiftKey) {
+                    if (!active || active === first || !dialogRef.current.contains(active)) {
+                        e.preventDefault();
+                        last.focus();
+                    }
+                } else {
+                    if (!active || active === last || !dialogRef.current.contains(active)) {
+                        e.preventDefault();
+                        first.focus();
+                    }
+                }
             }
         };
+
         window.addEventListener('keydown', handleKeyDown);
 
         return () => {
+            window.clearTimeout(focusTimer);
             document.body.style.overflow = prevOverflow;
             window.removeEventListener('keydown', handleKeyDown);
+            previousFocusRef.current?.focus?.();
         };
-    }, [isOpen, onClose]);
+    }, [isOpen, onClose, isBusy]);
 
     if (!isOpen) return null;
 
@@ -80,10 +128,12 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
 
     return createPortal(
         <div
+            ref={dialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
-            aria-label="Kenaikan Kelas dan Pembagian Rombel"
-            className="fixed inset-0 z-50 flex flex-col bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 overflow-hidden"
+            aria-labelledby="grade-promotion-modal-title"
+            className="fixed inset-0 z-50 flex flex-col bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 overflow-hidden focus:outline-none"
         >
             {/* Top Bar */}
             <header className="shrink-0 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -91,7 +141,8 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                     <button
                         type="button"
                         onClick={onClose}
-                        className="inline-flex items-center gap-2 min-h-[40px] px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                        disabled={isBusy}
+                        className="inline-flex items-center gap-2 min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                     >
                         <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                         <span>Kembali</span>
@@ -100,7 +151,10 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                     <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block" />
 
                     <div className="min-w-0">
-                        <h1 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white truncate">
+                        <h1
+                            id="grade-promotion-modal-title"
+                            className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white truncate"
+                        >
                             Kenaikan Kelas &amp; Pembagian Rombel — {wizard.effectiveYearName}
                         </h1>
                     </div>
@@ -134,7 +188,8 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                     <button
                         type="button"
                         onClick={onClose}
-                        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                        disabled={isBusy}
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                         title="Tutup (Esc)"
                         aria-label="Tutup"
                     >
@@ -200,7 +255,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                         id="promotion-from-year"
                                         value={wizard.fromAcademicYearId}
                                         onChange={e => wizard.handleChangeFromAcademicYear(e.target.value)}
-                                        className="w-full min-h-[40px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                                        className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                                     >
                                         <option value="">Pilih tahun sumber</option>
                                         {wizard.availableAcademicYears.map(y => (
@@ -224,13 +279,14 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                         value={wizard.fromSemesterId}
                                         onChange={e => wizard.handleChangeFromSemester(e.target.value)}
                                         disabled={wizard.fromSemesters.length === 0}
-                                        className="w-full min-h-[40px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                                        className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                                     >
                                         <option value="">Pilih semester sumber</option>
                                         {wizard.fromSemesters.map(s => (
                                             <option key={s.id} value={s.id}>
                                                 Semester {s.semester_number} ({s.name})
                                                 {s.is_active ? ' • Aktif' : ''}
+                                                {s.is_locked ? ' • Terkunci' : ''}
                                             </option>
                                         ))}
                                     </select>
@@ -253,7 +309,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                         id="promotion-to-year"
                                         value={wizard.toAcademicYearId}
                                         onChange={e => wizard.handleChangeToAcademicYear(e.target.value)}
-                                        className={`w-full min-h-[40px] px-3 py-1.5 text-sm rounded-lg border bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                                        className={`w-full min-h-[44px] sm:min-h-[40px] px-3 py-1.5 text-sm rounded-lg border bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
                                             !wizard.periodValidation.isValid
                                                 ? 'border-amber-400 dark:border-amber-600'
                                                 : 'border-slate-200 dark:border-slate-700'
@@ -285,12 +341,13 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                         value={wizard.toSemesterId}
                                         onChange={e => wizard.handleChangeToSemester(e.target.value)}
                                         disabled={wizard.toSemesters.length === 0}
-                                        className="w-full min-h-[40px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                                        className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                                     >
                                         <option value="">Pilih semester tujuan</option>
                                         {wizard.toSemesters.map(s => (
                                             <option key={s.id} value={s.id}>
                                                 Semester {s.semester_number} ({s.name})
+                                                {s.is_locked ? ' • Terkunci' : ''}
                                             </option>
                                         ))}
                                     </select>
@@ -369,6 +426,11 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                                 <p className="text-amber-800 dark:text-amber-300 mt-0.5 text-xs">
                                                     Jika ada kesalahan pembagian rombel, Anda dapat membatalkan perubahan ini untuk mengembalikan siswa ke kelas semula dan menghapus penugasan guru hasil salinan.
                                                 </p>
+                                                {wizard.hasLockedSemester && (
+                                                    <p className="text-rose-700 dark:text-rose-300 mt-1 text-xs font-medium">
+                                                        Rollback dinonaktifkan karena semester sumber atau tujuan sedang dikunci.
+                                                    </p>
+                                                )}
                                             </div>
                                         </div>
                                         {wizard.isAdmin && !wizard.rollbackConfirmOpen && (
@@ -378,7 +440,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                                 onClick={() =>
                                                     wizard.handleRequestRollback(wizard.workspace!.appliedBatch!)
                                                 }
-                                                disabled={wizard.rollingBack}
+                                                disabled={wizard.rollingBack || wizard.hasLockedSemester}
                                                 className="shrink-0"
                                             >
                                                 <RotateCcw className="w-4 h-4 mr-1.5" aria-hidden="true" />
@@ -441,7 +503,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                                                     wizard.workspace!.appliedBatch!.id
                                                                 )
                                                             }
-                                                            disabled={wizard.rollingBack}
+                                                            disabled={wizard.rollingBack || wizard.hasLockedSemester}
                                                             className="bg-rose-600 hover:bg-rose-700 text-white"
                                                         >
                                                             {wizard.rollingBack
@@ -543,7 +605,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                                 Sebelumnya
                             </Button>
                         ) : (
-                            <Button type="button" variant="ghost" onClick={onClose}>
+                            <Button type="button" variant="ghost" onClick={onClose} disabled={isBusy}>
                                 Tutup
                             </Button>
                         )}
@@ -554,7 +616,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                             size="icon"
                             onClick={wizard.handleExportExcel}
                             disabled={wizard.loading || wizard.plannedMoves.length === 0}
-                            className="sm:hidden min-h-[40px] min-w-[40px]"
+                            className="sm:hidden min-h-[44px] min-w-[44px]"
                             title="Unduh Excel"
                             aria-label="Unduh Excel"
                         >
@@ -567,7 +629,7 @@ export const GradePromotionModal: React.FC<GradePromotionModalProps> = ({
                             size="sm"
                             onClick={wizard.handleSaveDraft}
                             disabled={wizard.savingDraft || wizard.loading}
-                            className="sm:hidden min-h-[40px]"
+                            className="sm:hidden min-h-[44px]"
                         >
                             <Save className="w-4 h-4 mr-1" aria-hidden="true" />
                             {wizard.savingDraft ? 'Menyimpan...' : 'Draf'}

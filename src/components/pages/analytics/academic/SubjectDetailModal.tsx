@@ -42,7 +42,7 @@ export const SubjectDetailModal: React.FC<SubjectDetailModalProps> = ({ subject,
             maxWidth="max-w-2xl"
             icon={<BookOpen className="w-5 h-5 text-brand-500" />}
         >
-            <div className="space-y-5 p-1 max-h-[75vh] overflow-y-auto">
+            <div className="space-y-5 p-1">
                 {/* Stats Row */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-center">

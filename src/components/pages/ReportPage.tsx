@@ -10,16 +10,19 @@ import { generateStudentReport, ReportData, ensureLogoLoaded } from '../../servi
 import { resolveHistoricalClassName } from '../../services/gradePromotionService';
 import { Button } from '../ui/Button';
 import { PrinterIcon, ArrowLeftIcon, SettingsIcon, CalendarIcon, PencilIcon, SparklesIcon, Share2Icon } from '../Icons';
+import { Loader2 } from 'lucide-react';
 import { createWhatsAppLink, generateReportMessage } from '../../utils/whatsappUtils';
 import { getJsPDF } from '../../utils/dynamicImports';
 import { useToast } from '../../hooks/useToast';
 import { useSemester } from '../../contexts/SemesterContext';
 import { formatExportDate } from '../../utils/exportFormatUtils';
+import { fetchAllPages } from '../../utils/fetchAllPages';
 import { dedupeAcademicRecords, dedupeQuizPoints, dedupeViolations } from '../../utils/academicRecordUtils';
 import { ReportPageSkeleton } from '../skeletons';
 import { StudentAchievement } from '../../types';
 
 type AcademicRecordRow = Database['public']['Tables']['academic_records']['Row'];
+type AttendanceRow = Database['public']['Tables']['attendance']['Row'];
 
 const DEFAULT_ACADEMIC_DESCRIPTION = 'Capaian sesuai dengan nilai yang diperoleh.';
 
@@ -31,21 +34,94 @@ const fetchReportData = async (studentId: string): Promise<ReportData> => {
         .is('deleted_at', null)
         .single();
     if (studentRes.error) throw new Error(studentRes.error.message);
-    const [reportsRes, attendanceRes, academicRes, violationsRes, quizPointsRes, achievementsRes, schoolInfoRes] = await Promise.all([
-        supabase.from('reports').select('id, user_id, student_id, title, notes, date, category, attachment_url, tags, created_at, deleted_at').eq('student_id', studentId).is('deleted_at', null),
-        supabase.from('attendance').select('id, student_id, user_id, date, status, notes, semester_id, created_at, deleted_at, official_at, official_by, official_status, teacher_id, teacher_status').eq('student_id', studentId).is('deleted_at', null),
-        supabase.from('academic_records').select('id, student_id, user_id, subject, score, assessment_name, notes, semester_id, created_at, version, deleted_at').eq('student_id', studentId).is('deleted_at', null),
-        supabase.from('violations').select('id, student_id, user_id, date, description, context_notes, points, type, severity, semester_id, follow_up_status, follow_up_notes, evidence_url, parent_notified, parent_notified_at, created_at, deleted_at').eq('student_id', studentId).is('deleted_at', null),
-        supabase.from('quiz_points').select('id, student_id, user_id, quiz_date, quiz_name, subject, points, max_points, category, is_used, used_at, used_for_subject, semester_id, created_at, deleted_at').eq('student_id', studentId).is('deleted_at', null),
-        supabase.from('student_achievements').select('*').eq('student_id', studentId).is('deleted_at', null),
-        supabase.from('school_info').select('school_name, school_address, school_phone').is('deleted_at', null).order('updated_at', { ascending: false }).limit(1).maybeSingle()
+
+    const [reports, attendance, attendanceArchive, academicRecords, violations, quizPoints, achievements, schoolInfoRes] = await Promise.all([
+        fetchAllPages<ReportData['reports'][number]>((from, to) =>
+            supabase
+                .from('reports')
+                .select('id, user_id, student_id, title, notes, date, category, attachment_url, tags, created_at, deleted_at')
+                .eq('student_id', studentId)
+                .is('deleted_at', null)
+                .order('id')
+                .range(from, to),
+        ),
+        fetchAllPages<AttendanceRow>((from, to) =>
+            supabase
+                .from('attendance')
+                .select('id, student_id, user_id, date, status, notes, semester_id, created_at, deleted_at, official_at, official_by, official_status, teacher_id, teacher_status')
+                .eq('student_id', studentId)
+                .is('deleted_at', null)
+                .order('id')
+                .range(from, to),
+        ),
+        fetchAllPages<AttendanceRow>((from, to) =>
+            supabase
+                .from('attendance_archive' as any)
+                .select('id, student_id, user_id, date, status, notes, semester_id, created_at, deleted_at, official_at, official_by, official_status, teacher_id, teacher_status')
+                .eq('student_id', studentId)
+                .is('deleted_at', null)
+                .order('id')
+                .range(from, to),
+        ).catch(() => [] as AttendanceRow[]),
+        fetchAllPages<AcademicRecordRow>((from, to) =>
+            supabase
+                .from('academic_records')
+                .select('id, student_id, user_id, subject, score, assessment_name, notes, semester_id, created_at, version, deleted_at')
+                .eq('student_id', studentId)
+                .is('deleted_at', null)
+                .order('id')
+                .range(from, to),
+        ),
+        fetchAllPages<ReportData['violations'][number]>((from, to) =>
+            supabase
+                .from('violations')
+                .select('id, student_id, user_id, date, description, context_notes, points, type, severity, semester_id, follow_up_status, follow_up_notes, evidence_url, parent_notified, parent_notified_at, created_at, deleted_at')
+                .eq('student_id', studentId)
+                .is('deleted_at', null)
+                .order('id')
+                .range(from, to),
+        ),
+        fetchAllPages<ReportData['quizPoints'][number]>((from, to) =>
+            supabase
+                .from('quiz_points')
+                .select('id, student_id, user_id, quiz_date, quiz_name, subject, points, max_points, category, is_used, used_at, used_for_subject, semester_id, created_at, deleted_at')
+                .eq('student_id', studentId)
+                .is('deleted_at', null)
+                .order('id')
+                .range(from, to),
+        ),
+        fetchAllPages<StudentAchievement>((from, to) =>
+            supabase
+                .from('student_achievements')
+                .select('*')
+                .eq('student_id', studentId)
+                .is('deleted_at', null)
+                .order('id')
+                .range(from, to),
+        ),
+        supabase.from('school_info').select('school_name, school_address, school_phone').is('deleted_at', null).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
-    const errors = [reportsRes, attendanceRes, academicRes, violationsRes, quizPointsRes, achievementsRes].map(r => r.error).filter(Boolean);
-    if (errors.length > 0) throw new Error(errors.map(e => e!.message).join(', '));
+
+    if (schoolInfoRes.error) {
+        throw new Error(schoolInfoRes.error.message);
+    }
+
+    const attendanceById = new Map<string, AttendanceRow>();
+    attendance.forEach((row) => attendanceById.set(row.id, row));
+    attendanceArchive.forEach((row) => {
+        if (!attendanceById.has(row.id)) {
+            attendanceById.set(row.id, row);
+        }
+    });
+
     return {
-        student: studentRes.data, reports: reportsRes.data || [], attendanceRecords: attendanceRes.data || [],
-        academicRecords: academicRes.data || [], violations: violationsRes.data || [], quizPoints: quizPointsRes.data || [],
-        achievements: (achievementsRes.data || []) as StudentAchievement[],
+        student: studentRes.data,
+        reports,
+        attendanceRecords: Array.from(attendanceById.values()),
+        academicRecords,
+        violations,
+        quizPoints,
+        achievements,
         schoolInfo: schoolInfoRes.data || null,
     };
 };
@@ -179,11 +255,11 @@ const ReportPage: React.FC = () => {
 
         setIsGeneratingAi(true);
         try {
-            const avgScore = Math.round(data.academicRecords.reduce((a, b) => a + b.score, 0) / (data.academicRecords.length || 1));
-            const attendanceRate = data.attendanceRecords.length > 0
-                ? Math.round((data.attendanceRecords.filter(r => r.status === 'Hadir').length / data.attendanceRecords.length) * 100)
+            const avgScore = Math.round(filteredAcademicRecords.reduce((a, b) => a + b.score, 0) / (filteredAcademicRecords.length || 1));
+            const attendanceRate = filteredAttendance.length > 0
+                ? Math.round((filteredAttendance.filter(r => r.status === 'Hadir').length / filteredAttendance.length) * 100)
                 : 100;
-            const violationCount = data.violations.length;
+            const violationCount = filteredViolations.length;
 
             const systemPrompt = `Anda adalah wali kelas yang menulis catatan rapor. ATURAN KETAT:
 1. Tulis HANYA 2-3 kalimat singkat (maksimal 50 kata)
@@ -285,7 +361,10 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
                 violations: filteredViolations,
                 achievements: filteredAchievements
             }, customNote, reportDate, semesterName, academicYear, user);
-            doc.save(`Rapor_${data.student.name.replace(/\s+/g, '_')}_${(historicalClassName || 'Kelas').replace(/\s+/g, '_')}_${semesterName}_${formatExportDate()}.pdf`);
+            const safeName = data.student.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+            const safeClass = (historicalClassName || 'Kelas').replace(/[^a-zA-Z0-9_-]/g, '_');
+            const safeSemester = (semesterName || 'Semester').replace(/[^a-zA-Z0-9_-]/g, '_');
+            doc.save(`Rapor_${safeName}_${safeClass}_${safeSemester}_${formatExportDate()}.pdf`);
             toast.success("Rapor berhasil diunduh sebagai PDF!");
         } catch (e: unknown) {
             toast.error(`Gagal membuat PDF: ${(e as Error).message}`);
@@ -360,7 +439,7 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
         data.student.parent_phone || '',
         generateReportMessage(
             data.student.name,
-            Math.round(data.academicRecords.reduce((a, b) => a + b.score, 0) / (data.academicRecords.length || 1)),
+            Math.round(filteredAcademicRecords.reduce((a, b) => a + b.score, 0) / (filteredAcademicRecords.length || 1)),
             semesterName,
         ),
     );
@@ -389,10 +468,11 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
                     {/* Academic Info Settings */}
                     <div className="space-y-4">
                         <div className="space-y-2">
-                            <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                            <label htmlFor="report-academic-year" className="text-sm font-semibold text-slate-700 dark:text-slate-300">
                                 Tahun Ajaran
                             </label>
                             <input
+                                id="report-academic-year"
                                 type="text"
                                 value={academicYear}
                                 onChange={(e) => setAcademicYear(e.target.value)}
@@ -401,10 +481,11 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
                             />
                         </div>
                         <div className="space-y-2">
-                            <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                            <label htmlFor="report-semester" className="text-sm font-semibold text-slate-700 dark:text-slate-300">
                                 Semester
                             </label>
                             <select
+                                id="report-semester"
                                 value={selectedSemesterId}
                                 onChange={(e) => setSelectedSemesterId(e.target.value)}
                                 className="w-full min-h-[44px] rounded-xl border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm focus:border-emerald-500 focus:ring-emerald-500 transition-all font-medium text-sm"
@@ -420,11 +501,12 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
 
                     {/* Date Picker */}
                     <div className="space-y-2">
-                        <label className="text-sm font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                        <label htmlFor="report-date" className="text-sm font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-2">
                             <CalendarIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                             Tanggal Rapor
                         </label>
                         <input
+                            id="report-date"
                             type="date"
                             value={reportDate}
                             onChange={(e) => setReportDate(e.target.value)}
@@ -435,7 +517,7 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
                     {/* Teacher Note Editor */}
                     <div className="space-y-2">
                         <div className="flex justify-between items-center gap-2">
-                            <label className="text-sm font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                            <label htmlFor="report-teacher-note" className="text-sm font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-2">
                                 <PencilIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                                 Catatan Wali Kelas
                             </label>
@@ -444,13 +526,14 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
                                 variant="outline"
                                 onClick={generateAiNote}
                                 disabled={isGeneratingAi}
-                                className="text-emerald-600 border-emerald-200 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-900/30 text-xs min-h-[40px] sm:min-h-0 sm:h-8 px-3 rounded-lg"
+                                className="text-emerald-600 border-emerald-200 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-900/30 text-xs min-h-[44px] sm:min-h-0 sm:h-8 px-3 rounded-lg"
                             >
-                                {isGeneratingAi ? <span className="animate-spin mr-1">⏳</span> : <SparklesIcon className="w-3 h-3 mr-1" />}
+                                {isGeneratingAi ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <SparklesIcon className="w-3 h-3 mr-1" />}
                                 Buat dengan AI
                             </Button>
                         </div>
                         <textarea
+                            id="report-teacher-note"
                             value={customNote}
                             onChange={(e) => setCustomNote(e.target.value)}
                             rows={6}
@@ -464,9 +547,9 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
 
                     {/* Subject Filter */}
                     <div className="space-y-2">
-                        <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                        <span className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
                             Filter Mata Pelajaran
-                        </label>
+                        </span>
                         <div className="flex flex-wrap gap-2">
                             <button type="button"
                                 onClick={() => { setShowAllSubjects(true); setSelectedSubjects(new Set(allSubjects)); }}
@@ -492,7 +575,7 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
                                     <button type="button"
                                         key={subject}
                                         onClick={() => toggleSubject(subject)}
-                                        className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:px-2 sm:py-1 text-xs rounded-md border transition-all ${selectedSubjects.has(subject)
+                                        className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 sm:px-2 sm:py-1 text-xs rounded-md border transition-all ${selectedSubjects.has(subject)
                                             ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-900/30 dark:border-emerald-800 dark:text-emerald-300'
                                             : 'bg-white border-slate-200 text-slate-500 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-400'}`}
                                     >
@@ -585,7 +668,7 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
                                         <h1 className="text-lg md:text-3xl font-bold uppercase tracking-[0.08em] font-serif text-slate-900 dark:text-white mt-2">Laporan Hasil Belajar Siswa</h1>
                                         <h2 className="text-sm md:text-lg font-bold mt-2 text-emerald-800 dark:text-emerald-300">{(data.schoolInfo?.school_name || schoolName || 'Portal Guru').toUpperCase()}</h2>
                                         {(data.schoolInfo?.school_address || data.schoolInfo?.school_phone) && (
-                                            <p className="text-[11px] md:text-sm mt-2 text-slate-600 dark:text-slate-400">
+                                            <p className="text-xxs md:text-sm mt-2 text-slate-600 dark:text-slate-400">
                                                 {[
                                                     data.schoolInfo?.school_address,
                                                     data.schoolInfo?.school_phone ? `Telp. ${data.schoolInfo.school_phone}` : null,
@@ -842,7 +925,7 @@ Tulis catatan sesuai format di atas (2-3 kalimat saja):`;
                                 <p className="border-t border-slate-400 dark:border-slate-600 pt-2 mx-8 text-slate-800 dark:text-slate-300 font-medium">( ....................................... )</p>
                             </div>
                             <div className="text-center w-full md:w-64">
-                                <p className="mb-1 text-slate-600 dark:text-slate-400">Madiun, {new Date(reportDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                                <p className="mb-1 text-slate-600 dark:text-slate-400">{new Date(reportDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
                                 <p className="mb-24 font-medium text-slate-600 dark:text-slate-400">Wali Kelas</p>
                                 <p className="font-bold border-b border-slate-400 dark:border-slate-600 pb-1 mx-8 text-slate-800 dark:text-slate-200">{user?.name}</p>
                             </div>

@@ -14,8 +14,9 @@ interface ExecuteViolationMutationParams {
     selectedStudentIds: Set<string>;
     violationDate: string;
     violationNotes: string;
-    activeSemester: { id: string } | null | undefined;
+    activeSemester: { id: string; is_locked?: boolean | null } | null | undefined;
     shouldBypassGuard: boolean;
+    isSemesterLocked?: boolean;
 }
 
 const buildViolationRecords = (
@@ -64,7 +65,11 @@ export async function executeViolationMutation({
     violationNotes,
     activeSemester,
     shouldBypassGuard,
+    isSemesterLocked = false,
 }: ExecuteViolationMutationParams): Promise<string> {
+    if (isSemesterLocked || activeSemester?.is_locked) {
+        throw new Error('Semester ini sedang terkunci dan tidak dapat diubah.');
+    }
     if (!selectedViolation || selectedStudentIds.size === 0) {
         throw new Error('Jenis pelanggaran dan siswa harus dipilih.');
     }

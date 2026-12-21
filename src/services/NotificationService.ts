@@ -11,6 +11,7 @@
 import { supabase } from './supabase';
 import { logger } from './logger';
 import { daysUntilDeadline, schoolDate } from '../utils/reminderDates';
+import { fetchAllPages } from '../utils/fetchAllPages';
 
 /**
  * Notification types
@@ -64,12 +65,25 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
     messageNotifications: true,
 };
 
+const getActiveOwner = (userId?: string): string | null =>
+    userId ?? localStorage.getItem(PREFERENCES_OWNER_KEY);
+
+const getNotificationsKey = (userId?: string): string => {
+    const owner = getActiveOwner(userId);
+    return owner ? `${NOTIFICATIONS_KEY}:${owner}` : NOTIFICATIONS_KEY;
+};
+
+const getLastCheckKey = (userId?: string): string => {
+    const owner = getActiveOwner(userId);
+    return owner ? `${LAST_CHECK_KEY}:${owner}` : LAST_CHECK_KEY;
+};
+
 /**
  * Get notifications from storage
  */
-export const getNotifications = (): Notification[] => {
+export const getNotifications = (userId?: string): Notification[] => {
     try {
-        const stored = localStorage.getItem(NOTIFICATIONS_KEY);
+        const stored = localStorage.getItem(getNotificationsKey(userId));
         if (!stored) return [];
         return JSON.parse(stored).map((n: any) => ({
             ...n,
@@ -83,8 +97,8 @@ export const getNotifications = (): Notification[] => {
 /**
  * Save notifications to storage
  */
-const saveNotifications = (notifications: Notification[]): void => {
-    localStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(notifications));
+const saveNotifications = (notifications: Notification[], userId?: string): void => {
+    localStorage.setItem(getNotificationsKey(userId), JSON.stringify(notifications));
     if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('portal-guru-notifications-updated'));
     }
@@ -93,8 +107,8 @@ const saveNotifications = (notifications: Notification[]): void => {
 /**
  * Add a new notification
  */
-export const addNotification = (notification: Omit<Notification, 'id' | 'timestamp' | 'read'>): void => {
-    const notifications = getNotifications();
+export const addNotification = (notification: Omit<Notification, 'id' | 'timestamp' | 'read'>, userId?: string): void => {
+    const notifications = getNotifications(userId);
     const duplicateKey = notification.metadata?.taskId
         ?? notification.metadata?.messageId
         ?? notification.metadata?.attendanceId
@@ -125,36 +139,37 @@ export const addNotification = (notification: Omit<Notification, 'id' | 'timesta
     notifications.unshift(newNotification);
 
     // Keep only last 50 notifications
-    saveNotifications(notifications.slice(0, 50));
+    saveNotifications(notifications.slice(0, 50), userId);
 };
 
 /**
  * Mark notification as read
  */
-export const markAsRead = (notificationId: string): void => {
-    const notifications = getNotifications();
+export const markAsRead = (notificationId: string, userId?: string): void => {
+    const notifications = getNotifications(userId);
     const index = notifications.findIndex(n => n.id === notificationId);
 
     if (index !== -1) {
         notifications[index].read = true;
-        saveNotifications(notifications);
+        saveNotifications(notifications, userId);
     }
 };
 
 /**
  * Mark all notifications as read
  */
-export const markAllAsRead = (): void => {
-    const notifications = getNotifications();
+export const markAllAsRead = (userId?: string): void => {
+    const notifications = getNotifications(userId);
     notifications.forEach(n => n.read = true);
-    saveNotifications(notifications);
+    saveNotifications(notifications, userId);
 };
 
 /**
  * Clear all notifications
  */
-export const clearNotifications = (): void => {
-    localStorage.removeItem(NOTIFICATIONS_KEY);
+export const clearNotifications = (userId?: string): void => {
+    localStorage.removeItem(getNotificationsKey(userId));
+    localStorage.removeItem(getLastCheckKey(userId));
     if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('portal-guru-notifications-updated'));
     }
@@ -163,8 +178,8 @@ export const clearNotifications = (): void => {
 /**
  * Get unread notification count
  */
-export const getUnreadCount = (): number => {
-    return getNotifications().filter(n => !n.read).length;
+export const getUnreadCount = (userId?: string): number => {
+    return getNotifications(userId).filter(n => !n.read).length;
 };
 
 /**
@@ -230,21 +245,31 @@ export const savePreferences = (prefs: Partial<NotificationPreferences>, userId?
  * Get tasks that are due soon or overdue
  */
 export const getDueTasks = async (userId: string): Promise<DueTask[]> => {
-    const { data: tasks, error } = await supabase
-        .from('tasks')
-        .select('id, title, description, due_date, status')
-        .eq('user_id', userId)
-        .in('status', ['todo', 'in_progress'])
-        .is('deleted_at', null)
-        .not('due_date', 'is', null)
-        .order('due_date', { ascending: true });
+    let tasks: Array<{
+        id: string;
+        title: string;
+        description: string | null;
+        due_date: string | null;
+        status: string;
+    }>;
 
-    if (error) {
+    try {
+        tasks = await fetchAllPages((from, to) =>
+            supabase
+                .from('tasks')
+                .select('id, title, description, due_date, status')
+                .eq('user_id', userId)
+                .in('status', ['todo', 'in_progress'])
+                .is('deleted_at', null)
+                .not('due_date', 'is', null)
+                .order('due_date', { ascending: true })
+                .order('id', { ascending: true })
+                .range(from, to)
+        );
+    } catch (error) {
         logger.error('Error fetching due tasks for notifications', undefined, error);
-        return [];
+        throw error;
     }
-
-    if (!tasks) return [];
 
     const today = schoolDate();
     const preferences = getPreferences(userId);
@@ -274,7 +299,7 @@ const getTodayDateKey = (): string => {
 };
 
 const checkAttendanceReminder = async (userId: string): Promise<void> => {
-    const preferences = getPreferences();
+    const preferences = getPreferences(userId);
     if (!preferences.attendanceReminders) return;
 
     const today = getTodayDateKey();
@@ -309,12 +334,12 @@ const checkAttendanceReminder = async (userId: string): Promise<void> => {
             message: `${missing} dari ${totalStudents} siswa belum tercatat absensinya.`,
             metadata: { attendanceId: `attendance-${today}` },
             link: '/absensi',
-        });
+        }, userId);
     }
 };
 
-const checkUnreadParentMessages = async (_userId: string): Promise<void> => {
-    const preferences = getPreferences();
+const checkUnreadParentMessages = async (userId: string): Promise<void> => {
+    const preferences = getPreferences(userId);
     if (!preferences.messageNotifications) return;
 
     const { data: messages, error } = await supabase
@@ -342,7 +367,7 @@ const checkUnreadParentMessages = async (_userId: string): Promise<void> => {
             : 'Buka komunikasi siswa untuk meninjau pesan terbaru dari wali murid.',
         metadata: { messageId: `unread-parent-${firstMessage.id}` },
         link: `/siswa/${firstMessage.student_id}`,
-    });
+    }, userId);
 };
 
 const checkGradeTrendNotifications = async (userId: string): Promise<void> => {
@@ -394,7 +419,7 @@ const checkGradeTrendNotifications = async (userId: string): Promise<void> => {
         message: `${student?.name || 'Siswa'} turun ${gradeDrop.drop} poin pada ${gradeDrop.subject}.`,
         metadata: { gradeTrendId: `${gradeDrop.studentId}-${gradeDrop.subject}-${gradeDrop.createdAt}` },
         link: `/siswa/${gradeDrop.studentId}`,
-    });
+    }, userId);
 };
 
 /**
@@ -402,16 +427,17 @@ const checkGradeTrendNotifications = async (userId: string): Promise<void> => {
  */
 export const checkAndNotify = async (userId: string, preloadedDueTasks?: DueTask[]): Promise<number> => {
     const preferences = getPreferences(userId);
+    const lastCheckKey = getLastCheckKey(userId);
 
-    const lastCheck = localStorage.getItem(LAST_CHECK_KEY);
+    const lastCheck = localStorage.getItem(lastCheckKey);
     const now = Date.now();
 
     // Don't check more than once per 15 minutes
     if (lastCheck && now - parseInt(lastCheck) < 15 * 60 * 1000) {
-        return getUnreadCount();
+        return getUnreadCount(userId);
     }
 
-    localStorage.setItem(LAST_CHECK_KEY, now.toString());
+    localStorage.setItem(lastCheckKey, now.toString());
 
     const dueTasks = preferences.taskReminders ? (preloadedDueTasks ?? await getDueTasks(userId)) : [];
     let _newNotifications = 0;
@@ -424,7 +450,7 @@ export const checkAndNotify = async (userId: string, preloadedDueTasks?: DueTask
                 message: `"${task.title}" sudah melewati deadline.`,
                 metadata: { taskId: task.id },
                 link: '/tugas',
-            });
+            }, userId);
             _newNotifications++;
         } else if (task.daysUntilDue <= preferences.taskReminderDays) {
             addNotification({
@@ -434,7 +460,7 @@ export const checkAndNotify = async (userId: string, preloadedDueTasks?: DueTask
                     : `"${task.title}" jatuh tempo dalam ${task.daysUntilDue} hari.`,
                 metadata: { taskId: task.id, daysLeft: task.daysUntilDue },
                 link: '/tugas',
-            });
+            }, userId);
             _newNotifications++;
         }
     }
@@ -445,7 +471,7 @@ export const checkAndNotify = async (userId: string, preloadedDueTasks?: DueTask
         checkGradeTrendNotifications(userId),
     ]);
 
-    return getUnreadCount();
+    return getUnreadCount(userId);
 };
 
 /**

@@ -42,7 +42,7 @@ interface AnalyticsData {
         kktp: number;
         semesterName: string | null;
         subjectStats: { subject: string; studentCount: number; assessmentCount: number; average: number; lowest: number; highest: number; kktpStatus: 'safe' | 'warning' | 'critical' }[];
-        studentsBelowKKTP: { studentName: string; className: string; subject: string; average: number; gap: number }[];
+        studentsBelowKKTP: { studentId?: string; studentName: string; className: string; subject: string; average: number; gap: number }[];
     };
     taskStats: {
         total: number;
@@ -58,6 +58,7 @@ interface AnalyticsData {
     };
     quizPointsStats: {
         total: number;
+        totalPoints?: number;
         byCategory: { category: string; count: number; points: number }[];
     };
     atRiskStudents: { student?: { name?: string }; reason?: string; details?: string }[];
@@ -66,7 +67,13 @@ interface AnalyticsData {
     dateRangeLabel: string;
 }
 
-export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportOptions) => {
+export interface AnalyticsPdfMeta {
+    location?: string;
+    principalNip?: string;
+    teacherNip?: string;
+}
+
+export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportOptions, meta?: AnalyticsPdfMeta) => {
     const { default: jsPDF } = await getJsPDF();
     const { default: autoTable } = await getAutoTable();
 
@@ -99,7 +106,8 @@ export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportO
     doc.text('LAPORAN ANALITIK AKADEMIK', pageWidth / 2, y + 6, { align: 'center' });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
-    doc.text(data.selectedClassLabel.toUpperCase(), pageWidth / 2, y + 11, { align: 'center' });
+    const subtitleLines = doc.splitTextToSize(data.selectedClassLabel.toUpperCase(), contentW - 10);
+    doc.text(subtitleLines[0] ?? '', pageWidth / 2, y + 11, { align: 'center', maxWidth: contentW - 10 });
     y += 14 + 5;
 
     // --- Metadata info box (2 columns) ---
@@ -110,11 +118,12 @@ export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportO
     doc.roundedRect(MARGIN, y, contentW, boxH, 1.5, 1.5, 'FD');
     const colX1 = MARGIN + 5;
     const colX2 = pageWidth / 2 + 3;
+    const colMaxW = contentW / 2 - 8;
     const labelVal = (lx: number, ty: number, label: string, val: string) => {
         doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...MUTED);
-        doc.text(label.toUpperCase(), lx, ty);
+        doc.text(label.toUpperCase(), lx, ty, { maxWidth: colMaxW });
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...TEXT);
-        doc.text(val, lx, ty + 5);
+        doc.text(val, lx, ty + 5, { maxWidth: colMaxW });
     };
     labelVal(colX1, y + 6, 'Kelas / Cakupan', data.selectedClassLabel);
     labelVal(colX2, y + 6, 'Rentang Waktu', data.dateRangeLabel);
@@ -240,7 +249,7 @@ export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportO
                 ['Izin', `${at.izin}`, pct(at.izin)],
                 ['Sakit', `${at.sakit}`, pct(at.sakit)],
                 ['Alpha', `${at.alpha}`, pct(at.alpha)],
-                ['Total', `${at.total}`, '100%'],
+                ['Total', `${at.total}`, at.total > 0 ? '100%' : '0%'],
             ],
             columnStyles: { 0: { fontStyle: 'bold', cellWidth: 60 }, 1: { halign: 'right', cellWidth: 40 }, 2: { halign: 'right', cellWidth: 40 } },
             didParseCell: (d: any) => { if (d.row.index === 4) { d.cell.styles.fillColor = [232, 240, 244]; d.cell.styles.fontStyle = 'bold'; } },
@@ -253,11 +262,12 @@ export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportO
         const { kktp, semesterName, subjectStats, studentsBelowKKTP } = data.academic;
         heading('Nilai Akademik');
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED);
-        doc.text(
+        const scopeLines = doc.splitTextToSize(
             `Cakupan: ${semesterName ? `seluruh semester ${semesterName}` : 'semua semester'} - KKTP ${kktp}. Rata-rata ${(data.gradeStats.overallAverage ?? 0).toFixed(0)} dari ${data.gradeStats.totalStudentsWithGrades} siswa bernilai.`,
-            MARGIN, y,
+            contentW,
         );
-        y += 4;
+        doc.text(scopeLines, MARGIN, y);
+        y += Math.max(4, scopeLines.length * 4.2 + 1);
         autoTable(doc, tableBase({
             startY: y,
             head: [['Predikat', 'Rentang', 'Jumlah Siswa', 'Persentase']],
@@ -283,7 +293,10 @@ export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportO
         if (studentsBelowKKTP.length > 0) {
             ensureSpace(20);
             doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...TEXT);
-            doc.text(`Siswa di Bawah KKTP (${new Set(studentsBelowKKTP.map((s) => s.studentName + s.className)).size} siswa)`, MARGIN, y);
+            const uniqueBelowCount = new Set(
+                studentsBelowKKTP.map((s) => s.studentId || `${s.studentName}::${s.className}`),
+            ).size;
+            doc.text(`Siswa di Bawah KKTP (${uniqueBelowCount} siswa)`, MARGIN, y);
             autoTable(doc, tableBase({
                 startY: y + 2,
                 head: [['No', 'Nama Siswa', 'Kelas', 'Mata Pelajaran', 'Rata-rata', 'Selisih']],
@@ -315,7 +328,9 @@ export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportO
     if (options.activities && data.quizPointsStats.total > 0) {
         heading('Poin Kuis & Aktivitas');
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED);
-        doc.text(`Total poin kuis terkumpul: ${data.quizPointsStats.total}.`, MARGIN, y);
+        const totalQuizPoints = data.quizPointsStats.totalPoints
+            ?? data.quizPointsStats.byCategory.reduce((sum, q) => sum + (q.points || 0), 0);
+        doc.text(`Total poin kuis terkumpul: ${totalQuizPoints} (${data.quizPointsStats.total} catatan).`, MARGIN, y, { maxWidth: contentW });
         y += 4;
         autoTable(doc, tableBase({
             startY: y,
@@ -330,8 +345,10 @@ export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportO
     ensureSpace(45);
     y += 4;
     const sigRightX = pageWidth - MARGIN - 60;
+    const locationLabel = meta?.location?.trim();
+    const dateLine = locationLabel ? `${locationLabel}, ${today}` : today;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...TEXT);
-    doc.text(`Madiun, ${today}`, sigRightX, y, { align: 'left' });
+    doc.text(dateLine, sigRightX, y, { align: 'left', maxWidth: 60 });
     y += 7;
     const sigLeftX = MARGIN + 4;
     doc.text('Mengetahui,', sigLeftX, y);
@@ -344,8 +361,8 @@ export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportO
     doc.line(sigLeftX, y, sigLeftX + 55, y);
     doc.line(sigRightX, y, sigRightX + 55, y);
     doc.setFontSize(8.5); doc.setTextColor(...MUTED);
-    doc.text('NIP. ........................', sigLeftX, y + 5);
-    doc.text('NIP. ........................', sigRightX, y + 5);
+    doc.text(`NIP. ${meta?.principalNip?.trim() || '-'}`, sigLeftX, y + 5);
+    doc.text(`NIP. ${meta?.teacherNip?.trim() || '-'}`, sigRightX, y + 5);
 
     // ===== Footer on every page =====
     const pageCount = doc.getNumberOfPages();
@@ -360,5 +377,6 @@ export const generateAnalyticsPdf = async (data: AnalyticsData, options: ExportO
         doc.text(`Halaman ${i} dari ${pageCount}`, pageWidth - MARGIN, fy, { align: 'right' });
     }
 
-    doc.save(`Analitik_${data.selectedClassLabel.replace(/\s/g, '_')}_${formatExportDate()}.pdf`);
+    const safeClassName = data.selectedClassLabel.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') || 'Kelas';
+    doc.save(`Analitik_${safeClassName}_${formatExportDate()}.pdf`);
 };

@@ -51,7 +51,7 @@ export const PeriodComparison: React.FC<{
         )}
       </div>
       {previousAvg > 0 && (
-        <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1.5 font-medium">
+        <p className="text-xxs text-slate-400 dark:text-slate-500 mt-1.5 font-medium">
           Sebelumnya: <span className="font-semibold">{previousAvg}</span>
         </p>
       )}

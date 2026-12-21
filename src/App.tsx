@@ -19,6 +19,8 @@ import { useKeyboardShortcuts } from './components/advanced-features/useKeyboard
 import { SkipToMainContent } from './utils/pageAccessibility';
 import { useAppSearch } from './hooks/useAppSearch';
 import { useNavigate } from 'react-router-dom';
+import { useSessionTimeout } from './hooks/useSessionTimeout';
+import { SessionTimeoutWarning } from './components/ui/SessionTimeoutWarning';
 
 // Keep only the primary landing route skeleton eager; other routes use a
 // compact generic layout placeholder so 15 secondary skeletons stay out of app-*.js.
@@ -100,6 +102,45 @@ const GenericPageSkeleton: React.FC = () => (
   </div>
 );
 
+const SessionTimeoutManager: React.FC = () => {
+  const { logout } = useAuth();
+  const handleTimeoutLogout = React.useCallback(() => {
+    void logout();
+  }, [logout]);
+
+  const { isWarningVisible, remainingSeconds, extendSession } = useSessionTimeout({
+    onLogout: handleTimeoutLogout,
+  });
+
+  return (
+    <SessionTimeoutWarning
+      isOpen={isWarningVisible}
+      remainingSeconds={remainingSeconds}
+      onExtend={extendSession}
+      onLogout={handleTimeoutLogout}
+    />
+  );
+};
+
+const AuthOnlyRoute = () => {
+  const { session, loading } = useAuth();
+
+  if (loading) {
+    return <AppLoadingScreen />;
+  }
+
+  return session ? (
+    <>
+      <SessionTimeoutManager />
+      <Suspense fallback={<AppLoadingScreen />}>
+        <Outlet />
+      </Suspense>
+    </>
+  ) : (
+    <Navigate to="/guru-login" replace />
+  );
+};
+
 const PrivateRoutes = () => {
   const { session, loading } = useAuth();
 
@@ -111,6 +152,7 @@ const PrivateRoutes = () => {
   // while a page chunk loads, instead of the whole shell being swapped out.
   return session ? (
     <Layout>
+      <SessionTimeoutManager />
       <Suspense fallback={<RouteAwareFallback />}>
         <Outlet />
       </Suspense>
@@ -269,8 +311,10 @@ function AppContent() {
               </Route>
             </Route>
 
-            {/* Report page has no main layout */}
-            <Route path="/cetak-rapot/:studentId" element={<AsyncErrorBoundary context="ReportPage"><ReportPage /></AsyncErrorBoundary>} />
+            {/* Report page requires auth but has no main layout */}
+            <Route element={<AuthOnlyRoute />}>
+              <Route path="/cetak-rapot/:studentId" element={<AsyncErrorBoundary context="ReportPage"><ReportPage /></AsyncErrorBoundary>} />
+            </Route>
 
             <Route path="*" element={<AsyncErrorBoundary context="NotFoundPage"><NotFoundPage /></AsyncErrorBoundary>} />
           </Routes>

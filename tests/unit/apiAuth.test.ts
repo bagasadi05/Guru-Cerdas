@@ -157,10 +157,6 @@ describe('api/_auth — authenticateAdminRequest', () => {
       .mockResolvedValueOnce({
         ok: true,
         json: async () => [{ role: 'teacher', is_approved: true }],
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => false,
       } as Response);
 
     const req = createMockReq({ authorization: 'Bearer teacher-jwt' });
@@ -170,7 +166,7 @@ describe('api/_auth — authenticateAdminRequest', () => {
     expect(result.statusCode).toBe(403);
   });
 
-  it('allows admin users verified via is_admin_user RPC', async () => {
+  it('allows approved admin users verified via user_roles', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce({
         ok: true,
@@ -179,10 +175,6 @@ describe('api/_auth — authenticateAdminRequest', () => {
       .mockResolvedValueOnce({
         ok: true,
         json: async () => [{ role: 'admin', is_approved: true }],
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => true,
       } as Response);
 
     const req = createMockReq({ authorization: 'Bearer admin-jwt' });
@@ -190,13 +182,7 @@ describe('api/_auth — authenticateAdminRequest', () => {
 
     expect(result.authorized).toBe(true);
     expect(result.userId).toBe('admin-123');
-    expect(fetchSpy).toHaveBeenNthCalledWith(
-      3,
-      'https://test-project.supabase.co/rest/v1/rpc/is_admin_user',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ p_user_id: 'admin-123' }),
-      })
-    );
+    expect(result.role).toBe('admin');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 });

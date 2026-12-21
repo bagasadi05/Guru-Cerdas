@@ -78,12 +78,29 @@ function canonicalSubjectKey(raw: string): string {
         .trim();
 }
 
+function formatJakartaDate(date: Date = new Date()): string {
+    return date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+}
+
+function escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesTopicBoundary(text: string, topic: string): boolean {
+    if (!text || !topic) return false;
+    const normText = text.trim().toLowerCase().replace(/\s+/g, ' ');
+    const normTopic = topic.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (normText === normTopic) return true;
+    const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(normTopic)}(?:$|[^a-z0-9])`, 'i');
+    return pattern.test(normText);
+}
+
 export class PhScheduleEngine {
     /**
      * Determines status ('today' | 'upcoming' | 'past') based on reference date.
      */
     public static getItemStatus(dateStr: string, referenceToday?: string): ExamStatus {
-        const todayStr = referenceToday || new Date().toLocaleDateString('sv-SE');
+        const todayStr = referenceToday || formatJakartaDate();
         if (dateStr === todayStr) return 'today';
         if (dateStr > todayStr) return 'upcoming';
         return 'past';
@@ -159,7 +176,7 @@ export class PhScheduleEngine {
                 const matchesByAssessmentName = validNames.has(recAssessment);
                 const matchesByTopic =
                     cleanTopic.length >= 3 &&
-                    (recAssessment.includes(cleanTopic) || recNotes.includes(cleanTopic));
+                    (matchesTopicBoundary(recAssessment, cleanTopic) || matchesTopicBoundary(recNotes, cleanTopic));
 
                 if (matchesByAssessmentName || matchesByTopic) {
                     studentScores.set(rec.student_id, Number(rec.score));
@@ -201,8 +218,15 @@ export class PhScheduleEngine {
     /**
      * Formats Indonesian relative date badges (e.g. "Hari Ini", "Besok", "3 hari lagi").
      */
-    public static getRelativeDateLabel(dateStr: string, referenceDate?: Date): string {
-        const today = referenceDate ? new Date(referenceDate) : new Date();
+    public static getRelativeDateLabel(dateStr: string, referenceDate?: Date | string): string {
+        let today: Date;
+        if (typeof referenceDate === 'string') {
+            today = new Date(`${referenceDate}T00:00:00`);
+        } else if (referenceDate instanceof Date) {
+            today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+        } else {
+            today = new Date(`${formatJakartaDate()}T00:00:00`);
+        }
         today.setHours(0, 0, 0, 0);
 
         const target = new Date(`${dateStr}T00:00:00`);
@@ -408,7 +432,11 @@ export class PhScheduleEngine {
     public static getNextUpcoming(schedules: readonly PhScheduleItem[], referenceToday?: string): PhScheduleItem | null {
         const upcoming = schedules
             .filter((s) => this.getItemStatus(s.date, referenceToday) !== 'past')
-            .sort((a, b) => a.date.localeCompare(b.date));
+            .sort((a, b) => {
+                const dateCmp = a.date.localeCompare(b.date);
+                if (dateCmp !== 0) return dateCmp;
+                return comparePhPeriods(a.period_label, b.period_label);
+            });
         return upcoming.length > 0 ? upcoming[0] : null;
     }
 
@@ -474,7 +502,7 @@ export class PhScheduleEngine {
 
         Array.from(dateMap.entries()).forEach(([date, items]) => {
             const dateHeading = this.formatDateHeading(date);
-            const rel = this.getRelativeDateLabel(date);
+            const rel = this.getRelativeDateLabel(date, referenceToday);
             const relBadge = rel ? ` _(${rel})_` : '';
             message += `📌 *${dateHeading}*${relBadge}\n`;
             items.forEach((it) => {
@@ -503,7 +531,7 @@ export class PhScheduleEngine {
         monday.setDate(today.getDate() + diffToMonday + (weekOffset * 7));
         monday.setHours(0, 0, 0, 0);
 
-        const realTodayStr = new Date().toLocaleDateString('sv-SE');
+        const realTodayStr = formatJakartaDate();
         const dayNames: SchoolWeekDayInfo['dayName'][] = [
             'Senin',
             'Selasa',

@@ -7,6 +7,7 @@ export const printModulAjarHtml = (
 ): boolean => {
   const printWindow = window.open('', '', 'height=600,width=800');
   if (!printWindow) return false;
+  printWindow.opener = null;
   const source = renderPrintHtml({
     lessonPlanId: '', paperSize: paperSize ?? 'A4', variant: 'guru',
     body: parseDocumentHtml(html),

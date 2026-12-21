@@ -74,7 +74,7 @@ export const StudentProfileHeader: React.FC<StudentProfileHeaderProps> = ({
 
             <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div className="flex items-center gap-3 sm:gap-4 w-full md:w-auto">
-                    <Button variant="outline" size="icon" onClick={() => navigate(-1)} aria-label="Kembali" className="flex-shrink-0 h-10 w-10 bg-white/50 dark:bg-white/10 border-gray-200 dark:border-white/20 hover:bg-white/80 dark:hover:bg-white/20 text-gray-900 dark:text-white transition-transform hover:-translate-x-1">
+                    <Button variant="outline" size="icon" onClick={() => navigate(-1)} aria-label="Kembali" className="flex-shrink-0 min-h-[44px] min-w-[44px] bg-white/50 dark:bg-white/10 border-gray-200 dark:border-white/20 hover:bg-white/80 dark:hover:bg-white/20 text-gray-900 dark:text-white transition-transform hover:-translate-x-1">
                         <ArrowLeftIcon className="w-5 h-5" />
                     </Button>
                     <div className="relative group flex-shrink-0">
@@ -103,6 +103,7 @@ export const StudentProfileHeader: React.FC<StudentProfileHeaderProps> = ({
                             variant="outline"
                             onClick={() => setIsEditModalOpen(true)}
                             disabled={!isOnline}
+                            aria-label="Edit Profil"
                             className="flex-1 sm:flex-none min-h-[44px] h-11 sm:h-10 px-3 sm:px-4 bg-white/50 dark:bg-white/10 border-gray-200 dark:border-white/20 hover:bg-white/80 dark:hover:bg-white/20 text-gray-900 dark:text-white transition-all hover:-translate-y-0.5"
                         >
                             <UserCircleIcon className="w-4 h-4 sm:mr-2" /><span className="hidden sm:inline">Edit Profil</span>
@@ -110,7 +111,7 @@ export const StudentProfileHeader: React.FC<StudentProfileHeaderProps> = ({
                     ) : null}
 
                     <Link to={`/cetak-rapot/${studentId}`} className="flex-1 sm:flex-none flex">
-                        <Button variant="outline" className="w-full min-h-[44px] h-11 sm:h-10 px-3 sm:px-4 bg-white/50 dark:bg-white/10 border-gray-200 dark:border-white/20 hover:bg-white/80 dark:hover:bg-white/20 text-gray-900 dark:text-white transition-all hover:-translate-y-0.5">
+                        <Button variant="outline" aria-label="Cetak Rapor" className="w-full min-h-[44px] h-11 sm:h-10 px-3 sm:px-4 bg-white/50 dark:bg-white/10 border-gray-200 dark:border-white/20 hover:bg-white/80 dark:hover:bg-white/20 text-gray-900 dark:text-white transition-all hover:-translate-y-0.5">
                             <FileTextIcon className="w-4 h-4 sm:mr-2" /><span className="hidden sm:inline">Cetak Rapor</span>
                         </Button>
                     </Link>
@@ -118,6 +119,7 @@ export const StudentProfileHeader: React.FC<StudentProfileHeaderProps> = ({
                     {canManageStudentProfile ? (
                         <Button
                             onClick={() => setIsPortalModalOpen(true)}
+                            aria-label="Akses Portal"
                             className="flex-1 sm:flex-none min-h-[44px] h-11 sm:h-10 px-3 sm:px-4 bg-emerald-700 hover:bg-emerald-800 text-white shadow-md border border-emerald-600/30 transition-all hover:-translate-y-0.5"
                         >
                             <KeyRoundIcon className="w-4 h-4 sm:mr-2" /><span className="hidden sm:inline">Akses Portal</span>
@@ -153,16 +155,23 @@ export const StudentProfileHeader: React.FC<StudentProfileHeaderProps> = ({
                         </div>
 
                         <div className="space-y-2">
-                            <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Kode Akses Saat Ini</label>
+                            <label htmlFor="student-portal-access-code" className="text-sm font-medium text-slate-700 dark:text-slate-300">Kode Akses Saat Ini</label>
                             <div className="flex items-center gap-2">
-                                <div className="flex-1 bg-slate-100 dark:bg-slate-800 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 font-mono text-xl text-center font-bold tracking-widest text-emerald-700 dark:text-emerald-400">
-                                    {student.access_code}
-                                </div>
+                                <input
+                                    id="student-portal-access-code"
+                                    type="text"
+                                    readOnly
+                                    value={student.access_code || ''}
+                                    placeholder="Belum tersedia"
+                                    aria-label="Kode Akses Saat Ini"
+                                    className="flex-1 bg-slate-100 dark:bg-slate-800 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 font-mono text-xl text-center font-bold tracking-widest text-emerald-700 dark:text-emerald-400"
+                                />
                                 <Button
                                     type="button"
                                     variant="outline"
                                     onClick={handleCopyAccessCode}
-                                    className="h-[52px] px-4 shrink-0 transition-all"
+                                    aria-label="Salin kode akses siswa"
+                                    className="min-h-[44px] min-w-[44px] h-[52px] px-4 shrink-0 transition-all"
                                 >
                                     {copied ? <CopyCheckIcon className="w-5 h-5 text-emerald-500" /> : <CopyIcon className="w-5 h-5 text-slate-500 dark:text-slate-400" />}
                                 </Button>

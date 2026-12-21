@@ -35,9 +35,21 @@ const SOFT_DELETE_TABLES = new Set<keyof Database['public']['Tables']>([
     'tasks',
 ]);
 
-export const useStudentMutations = (studentId: string | undefined, onSuccessCloseModal: () => void) => {
+const LOCKED_SEMESTER_ERROR = 'Semester ini sedang terkunci dan tidak dapat diubah.';
+
+export const useStudentMutations = (
+    studentId: string | undefined,
+    onSuccessCloseModal: () => void,
+    isSemesterLocked?: (idOrDate: string | Date) => boolean,
+) => {
     const toast = useToast();
     const queryClient = useQueryClient();
+
+    const assertSemesterUnlocked = (idOrDate?: string | null) => {
+        if (isSemesterLocked && idOrDate && isSemesterLocked(idOrDate)) {
+            throw new Error(LOCKED_SEMESTER_ERROR);
+        }
+    };
 
     const getAuthUser = async () => {
         const { data: { user }, error } = await supabase.auth.getUser();
@@ -135,8 +147,17 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
         mutationFn: async (vars: AcademicMutationVars) => {
             const authUser = await getAuthUser();
             const userId = authUser.id;
+            const normalizedSubject = (vars.data.subject || '').trim();
+            const normalizedAssessmentName = (vars.data.assessment_name ?? '').trim();
+
             if (vars.operation === 'add') {
-                const inFlightKey = `${userId}::${vars.data.student_id}::${vars.data.subject}::${vars.data.assessment_name ?? ''}::${vars.data.semester_id || 'no-sem'}`;
+                const insertData = {
+                    ...vars.data,
+                    subject: normalizedSubject,
+                    assessment_name: normalizedAssessmentName,
+                };
+                assertSemesterUnlocked(insertData.semester_id);
+                const inFlightKey = `${userId}::${insertData.student_id}::${normalizedSubject.toLowerCase()}::${normalizedAssessmentName.toLowerCase()}::${insertData.semester_id || 'no-sem'}`;
                 if (inFlightAcademicMutationsRef.current.has(inFlightKey)) {
                     return;
                 }
@@ -145,27 +166,32 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
                     let existingRecordQuery = supabase
                         .from('academic_records')
                         .select('id, student_id, user_id, subject, assessment_name, notes, score, semester_id, created_at, version')
-                        .eq('student_id', vars.data.student_id)
+                        .eq('student_id', insertData.student_id)
                         .eq('user_id', userId)
-                        .eq('subject', vars.data.subject)
-                        .eq('assessment_name', vars.data.assessment_name ?? '')
                         .is('deleted_at', null);
 
-                    existingRecordQuery = vars.data.semester_id
-                        ? existingRecordQuery.eq('semester_id', vars.data.semester_id)
+                    existingRecordQuery = insertData.semester_id
+                        ? existingRecordQuery.eq('semester_id', insertData.semester_id)
                         : existingRecordQuery.is('semester_id', null);
 
                     const { data: existingRecords, error: existingRecordsError } = await existingRecordQuery;
                     if (existingRecordsError) throw existingRecordsError;
 
+                    const matchingRecords = (existingRecords || []).filter(
+                        (r) =>
+                            (r.subject || '').trim().toLowerCase() === normalizedSubject.toLowerCase() &&
+                            (r.assessment_name ?? '').trim().toLowerCase() === normalizedAssessmentName.toLowerCase()
+                    );
+
                     const latestExistingRecord = dedupeAcademicRecords(
-                        (existingRecords || []) as Database['public']['Tables']['academic_records']['Row'][]
+                        matchingRecords as Database['public']['Tables']['academic_records']['Row'][]
                     ).sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime())[0];
 
                     if (latestExistingRecord) {
+                        assertSemesterUnlocked(latestExistingRecord.semester_id);
                         const { error } = await supabase
                             .from('academic_records')
-                            .update(vars.data)
+                            .update(insertData)
                             .eq('id', latestExistingRecord.id);
                         if (error) throw error;
                         await writeAuditLog({
@@ -175,19 +201,26 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
                             recordId: latestExistingRecord.id,
                             action: 'UPDATE',
                             oldData: latestExistingRecord as unknown as Record<string, unknown>,
-                            newData: vars.data as Record<string, unknown>,
+                            newData: insertData as Record<string, unknown>,
                         });
                         return;
                     }
 
-                    const { error } = await supabase.from('academic_records').insert(vars.data);
+                    const { error } = await supabase.from('academic_records').insert(insertData);
                     if (error) throw error;
                 } finally {
                     inFlightAcademicMutationsRef.current.delete(inFlightKey);
                 }
             } else {
+                const updateData = {
+                    ...vars.data,
+                    subject: normalizedSubject,
+                    assessment_name: normalizedAssessmentName,
+                };
                 const oldData = await getAuditRecord('academic_records', vars.id, userId);
-                const { error } = await supabase.from('academic_records').update(vars.data).eq('id', vars.id);
+                assertSemesterUnlocked((oldData?.semester_id as string | null) ?? null);
+                assertSemesterUnlocked(updateData.semester_id);
+                const { error } = await supabase.from('academic_records').update(updateData).eq('id', vars.id);
                 if (error) throw error;
                 await writeAuditLog({
                     userId,
@@ -196,7 +229,7 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
                     recordId: vars.id,
                     action: 'UPDATE',
                     oldData,
-                    newData: vars.data as Record<string, unknown>,
+                    newData: updateData as Record<string, unknown>,
                 });
             }
         },
@@ -213,6 +246,7 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
             const normalizedQuizName = (vars.data.quiz_name && vars.data.quiz_name.trim()) || '';
 
             if (vars.operation === 'add') {
+                assertSemesterUnlocked(vars.data.semester_id || vars.data.quiz_date);
                 const insertPayload: Database['public']['Tables']['quiz_points']['Insert'] = {
                     ...vars.data,
                     user_id: userId,
@@ -282,6 +316,8 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
                     quiz_name: normalizedQuizName,
                 };
                 const oldData = await getAuditRecord('quiz_points', vars.id, userId);
+                assertSemesterUnlocked((oldData?.semester_id as string | null) ?? (oldData?.quiz_date as string | null) ?? null);
+                assertSemesterUnlocked(updatePayload.semester_id || updatePayload.quiz_date);
                 const { error } = await supabase.from('quiz_points').update(updatePayload).eq('id', vars.id);
                 if (error) throw error;
                 await writeAuditLog({
@@ -305,6 +341,7 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
             const authUser = await getAuthUser();
             const userId = authUser.id;
             if (vars.operation === 'add') {
+                assertSemesterUnlocked(vars.data.semester_id || vars.data.date);
                 const inFlightKey = `${vars.data.student_id}::${vars.data.date}::${(vars.data.description || '').trim()}::${vars.data.points}`;
                 if (inFlightViolationMutationsRef.current.has(inFlightKey)) {
                     return;
@@ -336,6 +373,7 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
 
                         const existingRow = existingRows?.[0];
                         if (existingRow) {
+                            assertSemesterUnlocked(existingRow.semester_id || existingRow.date);
                             const { error } = await supabase
                                 .from('violations')
                                 .update(vars.data)
@@ -361,6 +399,8 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
                 }
             } else {
                 const oldData = await getAuditRecord('violations', vars.id, userId);
+                assertSemesterUnlocked((oldData?.semester_id as string | null) ?? (oldData?.date as string | null) ?? null);
+                assertSemesterUnlocked(vars.data.semester_id || vars.data.date);
                 const { error } = await supabase.from('violations').update(vars.data).eq('id', vars.id);
                 if (error) throw error;
                 await writeAuditLog({
@@ -404,6 +444,12 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
             const authUser = await getAuthUser();
             const userId = authUser.id;
             const oldData = await getAuditRecord(table, id, userId);
+            assertSemesterUnlocked(
+                (oldData?.semester_id as string | null) ??
+                (oldData?.date as string | null) ??
+                (oldData?.quiz_date as string | null) ??
+                null
+            );
             // If deleting a communication, also delete the attachment from storage
             if (table === 'communications') {
                 // First, get the communication to check for attachment
@@ -447,8 +493,11 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
                 : fromTable.delete().eq('id', id);
             const scoped = ownerScoped ? base.eq('user_id', userId) : base;
             const query = scoped.select('id');
-            const { error } = await query;
+            const { data, error } = await query;
             if (error) throw error;
+            if (!data || data.length === 0) {
+                throw new Error('Data tidak ditemukan atau Anda tidak memiliki izin untuk menghapusnya.');
+            }
             await writeAuditLog({
                 userId,
                 userEmail: authUser.email,
@@ -466,6 +515,10 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
             queryClient.invalidateQueries({ queryKey: ['studentQuizzes', studentId] });
             queryClient.invalidateQueries({ queryKey: ['studentReports', studentId] });
             queryClient.invalidateQueries({ queryKey: ['studentComms', studentId] });
+            queryClient.invalidateQueries({ queryKey: ['students'] });
+            queryClient.invalidateQueries({ queryKey: ['studentsForAttendance'] });
+            queryClient.invalidateQueries({ queryKey: ['studentsForMassInput'] });
+            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
             queryClient.invalidateQueries({ queryKey: ['deleted-items'] });
             queryClient.invalidateQueries({ queryKey: ['deleted-items-all'] });
             onSuccessCloseModal();
@@ -569,6 +622,7 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
     const applyPointsMutation = useMutation({
         mutationFn: async ({ subject, semesterId }: { subject: string; semesterId?: string | null }) => {
             if (!studentId) throw new Error("Data tidak lengkap");
+            assertSemesterUnlocked(semesterId ?? null);
             const authUser = await getAuthUser();
             const userId = authUser.id;
 
@@ -591,6 +645,9 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
             if (semesterId) {
                 pointsQuery = pointsQuery.eq('semester_id', semesterId);
                 gradeQuery = gradeQuery.eq('semester_id', semesterId);
+            } else {
+                pointsQuery = pointsQuery.is('semester_id', null);
+                gradeQuery = gradeQuery.is('semester_id', null);
             }
 
             const [{ data: points, error: pointsError }, { data: grades, error: gradeError }] = await Promise.all([
@@ -647,6 +704,9 @@ export const useStudentMutations = (studentId: string | undefined, onSuccessClos
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['studentGrades', studentId] });
             queryClient.invalidateQueries({ queryKey: ['studentQuizzes', studentId] });
+            queryClient.invalidateQueries({ queryKey: ['students'] });
+            queryClient.invalidateQueries({ queryKey: ['studentsForAttendance'] });
+            queryClient.invalidateQueries({ queryKey: ['studentsForMassInput'] });
             queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
             onSuccessCloseModal();
             toast.success("Poin berhasil diterapkan dan nilai diperbarui!");

@@ -12,6 +12,7 @@ interface ExternalStudentsManagerProps {
     onDeleteStudent: (student: ExtracurricularStudent) => void;
     onBack?: () => void;
     canEdit?: boolean;
+    isSemesterLocked?: boolean;
 }
 
 export const ExternalStudentsManager: React.FC<ExternalStudentsManagerProps> = ({
@@ -23,6 +24,7 @@ export const ExternalStudentsManager: React.FC<ExternalStudentsManagerProps> = (
     onDeleteStudent,
     onBack,
     canEdit = true,
+    isSemesterLocked = false,
 }) => {
     const [searchTerm, setSearchTerm] = useState('');
     const [classFilter, setClassFilter] = useState('all');
@@ -64,7 +66,7 @@ export const ExternalStudentsManager: React.FC<ExternalStudentsManagerProps> = (
                         <button
                             type="button"
                             onClick={onBack}
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline py-1"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline py-1"
                         >
                             <ArrowLeft className="w-3.5 h-3.5" />
                             Kembali ke Daftar Ekstrakurikuler
@@ -81,8 +83,10 @@ export const ExternalStudentsManager: React.FC<ExternalStudentsManagerProps> = (
                 {canEdit && (
                     <button
                         type="button"
+                        disabled={isSemesterLocked}
+                        title={isSemesterLocked ? 'Semester terkunci' : undefined}
                         onClick={onAddStudent}
-                        className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 text-white rounded-xl text-sm font-semibold shadow-md hover:shadow-lg active:scale-[0.98] transition-all whitespace-nowrap"
+                        className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 text-white rounded-xl text-sm font-semibold shadow-md hover:shadow-lg active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         <Plus className="w-4 h-4" />
                         Tambah Siswa Eksternal
@@ -100,13 +104,14 @@ export const ExternalStudentsManager: React.FC<ExternalStudentsManagerProps> = (
                         placeholder="Cari nama siswa atau kelas asal..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full min-h-[44px] pl-9 pr-9 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all text-sm"
+                        className="w-full min-h-[44px] sm:min-h-0 pl-9 pr-11 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all text-sm"
                     />
                     {searchTerm && (
                         <button
                             type="button"
+                            aria-label="Hapus pencarian"
                             onClick={() => setSearchTerm('')}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600"
+                            className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-1.5 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                         >
                             <X className="w-4 h-4" />
                         </button>
@@ -117,7 +122,7 @@ export const ExternalStudentsManager: React.FC<ExternalStudentsManagerProps> = (
                         aria-label="Filter kelas asal siswa eksternal"
                         value={classFilter}
                         onChange={(e) => setClassFilter(e.target.value)}
-                        className="w-full sm:w-auto min-h-[44px] px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-amber-500 transition-all"
+                        className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-amber-500 transition-all"
                     >
                         <option value="all">Semua Kelas Asal</option>
                         {uniqueClasses.map((className) => (
@@ -132,7 +137,7 @@ export const ExternalStudentsManager: React.FC<ExternalStudentsManagerProps> = (
                         onChange={(e) =>
                             setGenderFilter(e.target.value as 'all' | 'Laki-laki' | 'Perempuan')
                         }
-                        className="w-full sm:w-auto min-h-[44px] px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-amber-500 transition-all"
+                        className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-amber-500 transition-all"
                     >
                         <option value="all">Semua Gender</option>
                         <option value="Laki-laki">Laki-laki (L)</option>
@@ -161,8 +166,10 @@ export const ExternalStudentsManager: React.FC<ExternalStudentsManagerProps> = (
                     {canEdit && students.length === 0 && (
                         <button
                             type="button"
+                            disabled={isSemesterLocked}
+                            title={isSemesterLocked ? 'Semester terkunci' : undefined}
                             onClick={onAddStudent}
-                            className="inline-flex items-center gap-2 px-5 min-h-[44px] py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl shadow-md transition-all"
+                            className="inline-flex items-center gap-2 px-5 min-h-[44px] sm:min-h-0 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             <Plus className="w-4 h-4" />
                             Tambah Siswa Eksternal Pertama
@@ -213,15 +220,19 @@ export const ExternalStudentsManager: React.FC<ExternalStudentsManagerProps> = (
                                 <div className="flex gap-2 pt-3 mt-auto border-t border-slate-100 dark:border-slate-700/50 transition-opacity">
                                     <button
                                         type="button"
+                                        disabled={isSemesterLocked}
+                                        title={isSemesterLocked ? 'Semester terkunci' : undefined}
                                         onClick={() => onEditStudent(student)}
-                                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] py-2 rounded-xl bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors active:scale-95"
+                                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 min-h-[44px] sm:min-h-0 py-2 rounded-xl bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                         <Pencil className="w-3.5 h-3.5" /> Edit
                                     </button>
                                     <button
                                         type="button"
+                                        disabled={isSemesterLocked}
+                                        title={isSemesterLocked ? 'Semester terkunci' : undefined}
                                         onClick={() => onDeleteStudent(student)}
-                                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] py-2 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 text-xs font-semibold hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors active:scale-95"
+                                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 min-h-[44px] sm:min-h-0 py-2 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 text-xs font-semibold hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                         <Trash2 className="w-3.5 h-3.5" /> Hapus
                                     </button>

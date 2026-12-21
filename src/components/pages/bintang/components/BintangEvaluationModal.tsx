@@ -13,6 +13,7 @@ interface BintangEvaluationModalProps {
   studentViolationsMap: Map<string, any[]>;
   studentQuizMap: Map<string, any>;
   studentAttitudeMap: Record<string, { spiritual?: string; social?: string }>;
+  isSemesterLocked?: boolean;
 }
 
 export const BintangEvaluationModal: React.FC<BintangEvaluationModalProps> = ({
@@ -23,11 +24,16 @@ export const BintangEvaluationModal: React.FC<BintangEvaluationModalProps> = ({
   studentViolationsMap,
   studentQuizMap,
   studentAttitudeMap,
+  isSemesterLocked = false,
 }) => {
+  const safeOnClose = () => {
+    if (!evalHook.isSubmitting) onClose();
+  };
+
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={safeOnClose}
       title={`Rapor BINTANG: ${evalHook.editingStudent?.name || 'Siswa'}`}
       maxWidth="max-w-2xl"
     >
@@ -177,8 +183,8 @@ export const BintangEvaluationModal: React.FC<BintangEvaluationModalProps> = ({
         </div>
 
         <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
-          <Button type="button" variant="outline" onClick={onClose}>Batal</Button>
-          <Button type="submit" disabled={evalHook.isSubmitting}>
+          <Button type="button" variant="outline" onClick={safeOnClose} disabled={evalHook.isSubmitting}>Batal</Button>
+          <Button type="submit" disabled={evalHook.isSubmitting || isSemesterLocked}>
             {evalHook.isSubmitting ? 'Menyimpan...' : 'Simpan Rapor'}
           </Button>
         </div>

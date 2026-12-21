@@ -1,4 +1,4 @@
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { ScheduleBatchModal } from './ScheduleBatchModal';
@@ -33,11 +33,15 @@ export const PerangkatAjarPage: React.FC = () => {
     rawMode === 'prota-promes' || rawMode === 'modul-ajar' ? rawMode : null;
 
   const handleSelectMode = (newMode: PerangkatAjarMode) => {
-    if (newMode) {
-      setSearchParams({ mode: newMode });
-    } else {
-      setSearchParams({});
-    }
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (newMode) {
+        next.set('mode', newMode);
+      } else {
+        next.delete('mode');
+      }
+      return next;
+    });
   };
 
   const [activeTab, setActiveTab] = useState<PerangkatAjarTab>('kaldik');
@@ -47,6 +51,16 @@ export const PerangkatAjarPage: React.FC = () => {
     onSelectMode: handleSelectMode,
     onNavigateToTab: setActiveTab,
   });
+
+  useEffect(() => {
+    if (!state.isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [state.isDirty]);
 
   const { isPackaging, yearDocumentIds, handleDownloadPackage } = usePerangkatAjarPackage({
     protaId: state.protaId,

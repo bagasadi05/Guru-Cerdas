@@ -1,18 +1,39 @@
 import { getExcelJS } from '../../../../../utils/dynamicImports';
 import { formatExportDate } from '../../../../../utils/exportFormatUtils';
 import { compareEnrollmentsByClassAndName } from '../../extracurricularUtils';
-import type { ExportGradesOptions } from './types';
+import {
+    DEFAULT_SCHOOL_NAME,
+    formatSignatureDateLine,
+    parseScoreValue,
+    resolveDefaultAcademicYear,
+    resolveDefaultSemesterLabel,
+    sanitizeExcelText,
+    sanitizeFileNamePart,
+    sanitizeWorksheetName,
+    type ExportGradesOptions,
+} from './types';
+
 export async function exportGradesExcel(options: ExportGradesOptions): Promise<void> {
-    const { selectedExtracurricular, activeSemester, enrollments, gradesMap, gradeDrafts } = options;
+    const {
+        selectedExtracurricular,
+        activeSemester,
+        enrollments,
+        gradesMap,
+        gradeDrafts,
+    } = options;
+
+    const schoolName = options.schoolName?.trim() || DEFAULT_SCHOOL_NAME;
+    const semesterName =
+        options.semesterLabel?.trim() || resolveDefaultSemesterLabel(activeSemester);
+    const academicYear =
+        options.academicYear?.trim() || resolveDefaultAcademicYear();
 
     const ExcelJS = await getExcelJS();
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'MI AL IRSYAD KOTA MADIUN';
+    workbook.creator = sanitizeExcelText(schoolName);
 
-    const cleanSheetName = selectedExtracurricular.name
-        .replace(/[\\/?*:[\]]/g, '')
-        .slice(0, 31);
-    const ws = workbook.addWorksheet(cleanSheetName || 'Nilai Ekskul');
+    const cleanSheetName = sanitizeWorksheetName(selectedExtracurricular.name, 'Nilai Ekskul');
+    const ws = workbook.addWorksheet(cleanSheetName);
 
     const borderAll = {
         top: { style: 'thin' },
@@ -30,15 +51,10 @@ export async function exportGradesExcel(options: ExportGradesOptions): Promise<v
     const fontSub = { bold: true, size: 10, name: 'Arial' };
 
     const totalColumns = 6;
-    const currentYear = new Date().getFullYear();
-    const semesterName = activeSemester
-        ? `${activeSemester.name} (Semester ${activeSemester.semester_number})`
-        : 'Semester Ganjil';
-    const academicYear = `${currentYear}/${currentYear + 1}`;
 
     ws.mergeCells(1, 1, 1, totalColumns);
     const titleRow1 = ws.getCell(1, 1);
-    titleRow1.value = 'MI AL IRSYAD KOTA MADIUN';
+    titleRow1.value = sanitizeExcelText(schoolName);
     titleRow1.font = fontHeader;
     titleRow1.alignment = { horizontal: 'center', vertical: 'middle' };
     titleRow1.fill = {
@@ -49,19 +65,25 @@ export async function exportGradesExcel(options: ExportGradesOptions): Promise<v
 
     ws.mergeCells(2, 1, 2, totalColumns);
     const titleRow2 = ws.getCell(2, 1);
-    titleRow2.value = `DAFTAR NILAI EKSTRAKURIKULER ${selectedExtracurricular.name.toUpperCase()}`;
+    titleRow2.value = sanitizeExcelText(
+        `DAFTAR NILAI EKSTRAKURIKULER ${selectedExtracurricular.name.toUpperCase()}`
+    );
     titleRow2.font = fontTitle;
     titleRow2.alignment = { horizontal: 'center', vertical: 'middle' };
 
     ws.mergeCells(3, 1, 3, totalColumns);
     const titleRow3 = ws.getCell(3, 1);
-    titleRow3.value = `SEMESTER: ${semesterName.toUpperCase()} - TAHUN PELAJARAN ${academicYear}`;
+    titleRow3.value = sanitizeExcelText(
+        `SEMESTER: ${semesterName.toUpperCase()} - TAHUN PELAJARAN ${academicYear}`
+    );
     titleRow3.font = fontTitle;
     titleRow3.alignment = { horizontal: 'center', vertical: 'middle' };
 
     ws.mergeCells(4, 1, 4, totalColumns);
     const titleRow4 = ws.getCell(4, 1);
-    titleRow4.value = `PEMBINA: ${(selectedExtracurricular.coach_name || '-').toUpperCase()} | TOTAL SISWA: ${enrollments.length}`;
+    titleRow4.value = sanitizeExcelText(
+        `PEMBINA: ${(selectedExtracurricular.coach_name || '-').toUpperCase()} | TOTAL SISWA: ${enrollments.length}`
+    );
     titleRow4.font = fontSub;
     titleRow4.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -111,8 +133,8 @@ export async function exportGradesExcel(options: ExportGradesOptions): Promise<v
         const resolvedGrade = draft?.grade ?? grade?.grade ?? '-';
         const resolvedScore =
             draft?.score !== undefined && draft.score.trim() !== ''
-                ? Number(draft.score.trim())
-                : (grade?.score ?? '-');
+                ? parseScoreValue(draft.score)
+                : parseScoreValue(grade?.score);
         const resolvedDesc =
             draft?.description !== undefined && draft.description.trim() !== ''
                 ? draft.description.trim()
@@ -120,11 +142,11 @@ export async function exportGradesExcel(options: ExportGradesOptions): Promise<v
 
         const row = ws.addRow([
             index + 1,
-            ` ${enrollment.name}`,
-            enrollment.className || '-',
-            resolvedGrade,
+            sanitizeExcelText(enrollment.name),
+            sanitizeExcelText(enrollment.className || '-'),
+            sanitizeExcelText(resolvedGrade),
             resolvedScore,
-            resolvedDesc,
+            sanitizeExcelText(resolvedDesc),
         ]);
 
         const fillColor = index % 2 !== 0 ? 'FFF8FAFC' : 'FFFFFFFF';
@@ -145,7 +167,7 @@ export async function exportGradesExcel(options: ExportGradesOptions): Promise<v
                     cell.alignment = { horizontal: 'center', vertical: 'middle' };
                     if (colNumber >= 4) cell.font = { bold: true };
                 } else {
-                    cell.alignment = { horizontal: 'left', vertical: 'middle' };
+                    cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
                 }
             }
         });
@@ -165,17 +187,19 @@ export async function exportGradesExcel(options: ExportGradesOptions): Promise<v
 
     ws.mergeCells(lastRow + 2, sigStartCol, lastRow + 2, totalColumns);
     const sigCell1 = ws.getCell(lastRow + 2, sigStartCol);
-    sigCell1.value = `Madiun, ${printDateStr}`;
+    sigCell1.value = sanitizeExcelText(formatSignatureDateLine(options.city, printDateStr));
     sigCell1.alignment = { horizontal: 'center', vertical: 'middle' };
 
     ws.mergeCells(lastRow + 3, sigStartCol, lastRow + 3, totalColumns);
     const sigCell2 = ws.getCell(lastRow + 3, sigStartCol);
-    sigCell2.value = `Pembina Ekstrakurikuler ${selectedExtracurricular.name}`;
-    sigCell2.alignment = { horizontal: 'center', vertical: 'middle' };
+    sigCell2.value = sanitizeExcelText(
+        `Pembina Ekstrakurikuler ${selectedExtracurricular.name}`
+    );
+    sigCell2.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
 
     ws.mergeCells(lastRow + 6, sigStartCol, lastRow + 6, totalColumns);
     const sigCell3 = ws.getCell(lastRow + 6, sigStartCol);
-    sigCell3.value = `( ${coachDisplay} )`;
+    sigCell3.value = sanitizeExcelText(`( ${coachDisplay} )`);
     sigCell3.font = { bold: true };
     sigCell3.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -186,7 +210,7 @@ export async function exportGradesExcel(options: ExportGradesOptions): Promise<v
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Nilai_${selectedExtracurricular.name.replace(/\s+/g, '_')}_${formatExportDate()}.xlsx`;
+    a.download = `Nilai_${sanitizeFileNamePart(selectedExtracurricular.name)}_${formatExportDate()}.xlsx`;
     a.click();
     window.URL.revokeObjectURL(url);
 }

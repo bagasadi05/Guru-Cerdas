@@ -58,13 +58,24 @@ export const getSemesterDateRange = (semester: '1' | '2', academicYearStart: num
     }
 };
 
+const parseLocalDate = (date: Date | string): Date => {
+    if (date instanceof Date) return date;
+    const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+    if (dateOnlyMatch) {
+        const [, year, month, day] = dateOnlyMatch;
+        return new Date(Number(year), Number(month) - 1, Number(day));
+    }
+    return new Date(date);
+};
+
 /**
  * Check if a date falls within a specific semester
  */
 export const isDateInSemester = (date: Date | string, semester: SemesterType): boolean => {
     if (semester === 'all') return true;
 
-    const d = typeof date === 'string' ? new Date(date) : date;
+    const d = parseLocalDate(date);
+    if (Number.isNaN(d.getTime())) return false;
     const month = d.getMonth();
 
     if (semester === '1') {
@@ -80,7 +91,7 @@ export const isDateInSemester = (date: Date | string, semester: SemesterType): b
  * Get semester from a date
  */
 export const getSemesterFromDate = (date: Date | string): '1' | '2' => {
-    const d = typeof date === 'string' ? new Date(date) : date;
+    const d = parseLocalDate(date);
     const month = d.getMonth();
     return month >= 6 ? '1' : '2';
 };
@@ -104,9 +115,9 @@ type SemesterTerm = 'ganjil' | 'genap' | null;
 const getSemesterTermFromName = (name?: string | null): SemesterTerm => {
     if (!name) return null;
 
-    const normalized = name.toLowerCase();
-    if (normalized.includes('ganjil')) return 'ganjil';
-    if (normalized.includes('genap')) return 'genap';
+    const normalized = name.trim().toLowerCase();
+    if (normalized === '1' || normalized.includes('ganjil')) return 'ganjil';
+    if (normalized === '2' || normalized.includes('genap')) return 'genap';
     if (/semester\s*1|sem\s*1|smt\s*1/.test(normalized)) return 'ganjil';
     if (/semester\s*2|sem\s*2|smt\s*2/.test(normalized)) return 'genap';
 
@@ -116,7 +127,7 @@ const getSemesterTermFromName = (name?: string | null): SemesterTerm => {
 const getSemesterTermFromDate = (startDate?: string | null): SemesterTerm => {
     if (!startDate) return null;
 
-    const parsed = new Date(startDate);
+    const parsed = parseLocalDate(startDate);
     if (Number.isNaN(parsed.getTime())) return null;
 
     return parsed.getMonth() >= 6 ? 'ganjil' : 'genap';

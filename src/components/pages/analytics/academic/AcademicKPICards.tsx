@@ -79,7 +79,7 @@ export const AcademicKPICards: React.FC<AcademicKPICardsProps> = ({
                         <CardContent className="p-3.5 sm:p-4 flex flex-col justify-between h-full">
                             <div>
                                 <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                                    <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
+                                    <span className="text-xxs sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
                                         Rata-rata Nilai
                                     </span>
                                     <div className="p-1.5 rounded-lg bg-brand-100 dark:bg-brand-900/30 shrink-0">
@@ -110,7 +110,7 @@ export const AcademicKPICards: React.FC<AcademicKPICardsProps> = ({
                             </div>
                             {isInteractive && (
                                 <div
-                                    className={`mt-3 pt-2 border-t flex items-center justify-between text-[11px] font-semibold ${
+                                    className={`mt-3 pt-2 border-t flex items-center justify-between text-xxs font-semibold ${
                                         activeSubView === 'subjects'
                                             ? 'border-brand-200/70 dark:border-brand-800/50 text-brand-700 dark:text-brand-300'
                                             : 'border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400'
@@ -148,7 +148,7 @@ export const AcademicKPICards: React.FC<AcademicKPICardsProps> = ({
                         <CardContent className="p-3.5 sm:p-4 flex flex-col justify-between h-full">
                             <div>
                                 <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                                    <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
+                                    <span className="text-xxs sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
                                         Di Bawah KKTP
                                     </span>
                                     <div
@@ -177,7 +177,7 @@ export const AcademicKPICards: React.FC<AcademicKPICardsProps> = ({
                             </div>
                             {isInteractive && (
                                 <div
-                                    className={`mt-3 pt-2 border-t flex items-center justify-between text-[11px] font-semibold ${
+                                    className={`mt-3 pt-2 border-t flex items-center justify-between text-xxs font-semibold ${
                                         activeSubView === 'remedial'
                                             ? 'border-amber-200/70 dark:border-amber-800/50 text-amber-700 dark:text-amber-300'
                                             : 'border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400'
@@ -213,7 +213,7 @@ export const AcademicKPICards: React.FC<AcademicKPICardsProps> = ({
                         <CardContent className="p-3.5 sm:p-4 flex flex-col justify-between h-full">
                             <div>
                                 <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                                    <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
+                                    <span className="text-xxs sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
                                         Kelengkapan Nilai
                                     </span>
                                     <div
@@ -254,7 +254,7 @@ export const AcademicKPICards: React.FC<AcademicKPICardsProps> = ({
                             </div>
                             {isInteractive && (
                                 <div
-                                    className={`mt-3 pt-2 border-t flex items-center justify-between text-[11px] font-semibold ${
+                                    className={`mt-3 pt-2 border-t flex items-center justify-between text-xxs font-semibold ${
                                         activeSubView === 'completion'
                                             ? 'border-emerald-200/70 dark:border-emerald-800/50 text-emerald-700 dark:text-emerald-300'
                                             : 'border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400'
@@ -290,7 +290,7 @@ export const AcademicKPICards: React.FC<AcademicKPICardsProps> = ({
                         <CardContent className="p-3.5 sm:p-4 flex flex-col justify-between h-full">
                             <div>
                                 <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                                    <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
+                                    <span className="text-xxs sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
                                         Tren & Capaian
                                     </span>
                                     <div className="p-1.5 rounded-lg bg-blue-100 dark:bg-blue-900/30 shrink-0">
@@ -323,7 +323,7 @@ export const AcademicKPICards: React.FC<AcademicKPICardsProps> = ({
                             </div>
                             {isInteractive && (
                                 <div
-                                    className={`mt-3 pt-2 border-t flex items-center justify-between text-[11px] font-semibold ${
+                                    className={`mt-3 pt-2 border-t flex items-center justify-between text-xxs font-semibold ${
                                         activeSubView === 'trends'
                                             ? 'border-blue-200/70 dark:border-blue-800/50 text-blue-700 dark:text-blue-300'
                                             : 'border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400'

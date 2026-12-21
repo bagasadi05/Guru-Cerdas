@@ -49,23 +49,28 @@ export interface StudentViolationStatus {
 /**
  * Per-student status for the violation input list. "Recorded on date" uses the
  * same match as the save-time duplicate guard in useViolationMutation
- * (date + description + semester), so the badge predicts exactly which
- * students the save will skip.
+ * (student + date + description, regardless of semester_id), so the badge
+ * predicts exactly which students the save will skip.
  */
 export function buildViolationStatusMap(
     rows: Pick<ViolationRow, 'student_id' | 'date' | 'description' | 'points' | 'semester_id'>[] | undefined,
     opts: { description?: string; date?: string; semesterId?: string | null },
 ): Map<string, StudentViolationStatus> {
     const map = new Map<string, StudentViolationStatus>();
+    const targetDate = opts.date?.slice(0, 10);
     for (const row of rows ?? []) {
         const inSemester = opts.semesterId ? row.semester_id === opts.semesterId : false;
+        const rowDate = row.date?.slice(0, 10);
         // Match save-time duplicate guard (student + date + description, regardless of semester_id).
         const sameRecord = !!opts.description
-            && row.date === opts.date && row.description === opts.description;
+            && !!targetDate
+            && rowDate === targetDate
+            && row.description === opts.description;
         if (!inSemester && !sameRecord) continue;
 
         const status = map.get(row.student_id) ?? { recordedOnDate: false, semesterPoints: 0 };
-        if (inSemester) status.semesterPoints += row.points || 0;
+        const rawPoints = Number(row.points);
+        if (inSemester) status.semesterPoints += Number.isFinite(rawPoints) ? rawPoints : 0;
         if (sameRecord) status.recordedOnDate = true;
         map.set(row.student_id, status);
     }

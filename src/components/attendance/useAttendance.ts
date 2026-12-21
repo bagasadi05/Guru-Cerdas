@@ -8,7 +8,7 @@ import { useSemester } from '../../contexts/SemesterContext';
 import { statusOptions } from '../../constants';
 import { AttendanceStatus } from '../../types';
 import { queryKeys } from '../../lib/queryKeys';
-import { attendanceAutoFillService, type MissingWeekday } from '../../services/attendanceAutoFillService';
+import { attendanceAutoFillService, getJakartaDateString, type MissingWeekday } from '../../services/attendanceAutoFillService';
 
 import { useAttendanceState } from './hooks/useAttendanceState';
 import { useAttendanceData } from './hooks/useAttendanceData';
@@ -18,6 +18,8 @@ import { useAttendanceAI } from './useAttendanceAI';
 import { useAttendanceExport } from './useAttendanceExport';
 import { useAttendanceContextGuard, type AttendanceContext } from './hooks/useAttendanceContextGuard';
 
+const LOCKED_SEMESTER_MESSAGE = 'Semester ini sedang terkunci dan tidak dapat diubah.';
+
 export const useAttendance = () => {
     const { user, isAdmin } = useAuth();
     const toast = useToast();
@@ -25,11 +27,12 @@ export const useAttendance = () => {
     const { schoolName } = useUserSettings();
     const { activeSemester, getSemesterByDate, semesters } = useSemester();
 
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const yesterdayDate = new Date(now);
-    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-    const yesterday = `${yesterdayDate.getFullYear()}-${String(yesterdayDate.getMonth() + 1).padStart(2, '0')}-${String(yesterdayDate.getDate()).padStart(2, '0')}`;
+    const today = getJakartaDateString();
+    const yesterday = useMemo(() => {
+        const [y, m, d] = today.split('-').map(Number);
+        const yesterdayDate = new Date(y, m - 1, d - 1);
+        return `${yesterdayDate.getFullYear()}-${String(yesterdayDate.getMonth() + 1).padStart(2, '0')}-${String(yesterdayDate.getDate()).padStart(2, '0')}`;
+    }, [today]);
 
     const state = useAttendanceState(today);
     const {
@@ -51,6 +54,12 @@ export const useAttendance = () => {
         return semesters.find(s => s.id === selectedSemesterId) || null;
     }, [semesters, selectedSemesterId]);
 
+    const isSelectedSemesterLocked = useMemo(() => {
+        const dateSem = getSemesterByDate(selectedDate);
+        const semId = dateSem?.id || selectedSemesterId || activeSemester?.id || null;
+        return Boolean(dateSem?.is_locked || (activeSemester?.id === semId && activeSemester?.is_locked));
+    }, [getSemesterByDate, selectedDate, selectedSemesterId, activeSemester]);
+
     useEffect(() => { 
         if (selectedSemester && (selectedDate < selectedSemester.start_date || selectedDate > selectedSemester.end_date)) {
             setSelectedDate(selectedSemester.start_date); 
@@ -69,6 +78,7 @@ export const useAttendance = () => {
         setAttendanceRecords: state.setAttendanceRecords,
         setSelectedStudents: state.setSelectedStudents,
         setIsDirty: state.setIsDirty,
+        isDirty: state.isDirty,
     });
 
     const attendanceSummary = useMemo(() => {
@@ -111,7 +121,8 @@ export const useAttendance = () => {
     [state.selectedClass, data.teacherAssignments]);
 
     const { attendanceStreaks, attendanceHistory } = useAttendanceStreaks(user, data.students, state.selectedDate, selectedSemester, state.selectedClass);
-    const aiApi = useAttendanceAI(state.selectedClass, data.students, attendanceHistory);
+    const selectedClassName = data.attendanceClasses.find((c) => c.id === state.selectedClass)?.name;
+    const aiApi = useAttendanceAI(state.selectedClass, data.students, attendanceHistory, selectedClassName);
     const exportApi = useAttendanceExport(user, data.attendanceClasses, semesters, activeSemester);
 
     const actions = useAttendanceActions({
@@ -134,6 +145,7 @@ export const useAttendance = () => {
         getSemesterByDate,
         selectedSemesterId: state.selectedSemesterId,
         activeSemester,
+        isSelectedSemesterLocked,
         setIsResetModalOpen: state.setIsResetModalOpen,
         setIsSaveConfirmOpen: state.setIsSaveConfirmOpen,
         setIsDirty: state.setIsDirty,
@@ -220,8 +232,17 @@ export const useAttendance = () => {
     }, [selectedClass, studentIdsKey, students, today, selectedDate]);
 
     const handleAutoFillWeekdays = useCallback(async () => {
+        if (isSelectedSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MESSAGE);
+            return;
+        }
         const targetDate = missingWeekdays.at(-1)?.date;
         if (!state.selectedClass || !targetDate || targetDate >= today || targetDate >= selectedDate || isAutoFilling) return;
+        const targetSem = getSemesterByDate(targetDate);
+        if (targetSem?.is_locked) {
+            toast.error(LOCKED_SEMESTER_MESSAGE);
+            return;
+        }
         setIsAutoFilling(true);
         try {
             const res = await attendanceAutoFillService.autoFillWeeklyAttendance({
@@ -230,10 +251,19 @@ export const useAttendance = () => {
                 notes: '[Auto-fill Cepat: Hadir]',
             });
             toast.success(`Berhasil mengisi ${res.total_inserted} data kehadiran sebagai Hadir!`);
-            await queryClient.invalidateQueries({ queryKey: ['attendanceData'] });
-            await queryClient.invalidateQueries({ queryKey: ['attendanceCalendar'] });
-            await queryClient.invalidateQueries({ queryKey: [...queryKeys.dashboard.all, 'attendance'] });
-            await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.attendanceWidget() });
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['attendanceData'] }),
+                queryClient.invalidateQueries({ queryKey: ['attendanceCalendar'] }),
+                queryClient.invalidateQueries({ queryKey: ['attendanceHistory'] }),
+                queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all }),
+                queryClient.invalidateQueries({ queryKey: [...queryKeys.dashboard.all, 'attendance'] }),
+                queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.attendanceWidget() }),
+                queryClient.invalidateQueries({ queryKey: ['analyticsData'] }),
+                queryClient.invalidateQueries({ queryKey: ['analytics_missing_weekdays'] }),
+                queryClient.invalidateQueries({ queryKey: ['class-analytics-rpc-attendance'] }),
+                queryClient.invalidateQueries({ queryKey: ['class-analytics-fallback-attendance'] }),
+                queryClient.invalidateQueries({ queryKey: ['portalData'] }),
+            ]);
             await checkMissingWeekdays();
         } catch (err: any) {
             console.error('Auto-fill failed:', err);
@@ -241,7 +271,7 @@ export const useAttendance = () => {
         } finally {
             setIsAutoFilling(false);
         }
-    }, [state.selectedClass, selectedDate, today, missingWeekdays, isAutoFilling, toast, queryClient, checkMissingWeekdays]);
+    }, [isSelectedSemesterLocked, getSemesterByDate, state.selectedClass, selectedDate, today, missingWeekdays, isAutoFilling, toast, queryClient, checkMissingWeekdays]);
 
     const isCurrentDateAutoFilled = useMemo(() => {
         return attendanceAutoFillService.isDateAutoFilled(state.attendanceRecords);
@@ -255,6 +285,7 @@ export const useAttendance = () => {
         user, today, yesterday,
         ...state,
         selectedSemester,
+        isSelectedSemesterLocked,
         ...data,
         ...actions,
         ...exportApi, 

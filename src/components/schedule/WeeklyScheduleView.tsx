@@ -2,7 +2,7 @@ import React from 'react';
 import { useMemo } from 'react';
 import { Database } from '../../services/database.types';
 import { ClockIcon, UsersIcon } from '../Icons';
-import { resolveClassName } from '../../utils/scheduleUtils';
+import { daysOfWeek, formatTimeRange, getColorForSubject, resolveClassName } from '../../utils/scheduleUtils';
 
 type ScheduleRow = Database['public']['Tables']['schedules']['Row'];
 
@@ -13,25 +13,9 @@ interface WeeklyScheduleViewProps {
     onIsiJurnal?: (item: ScheduleRow) => void;
 }
 
-const daysOfWeek = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-
-const getColorForSubject = (subject: string): string => {
-    if (!subject) return 'border-l-slate-400';
-    const colors = [
-        'border-l-blue-500',
-        'border-l-green-500',
-        'border-l-purple-500',
-        'border-l-amber-500',
-        'border-l-rose-500',
-        'border-l-cyan-500',
-        'border-l-indigo-500',
-        'border-l-teal-500'
-    ];
-    let hash = 0;
-    for (let i = 0; i < subject.length; i++) {
-        hash = subject.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    return colors[Math.abs(hash) % colors.length];
+const toMinutes = (timeStr: string): number => {
+    const [h = 0, m = 0] = (timeStr || '').split(':').map(Number);
+    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
 };
 
 export const WeeklyScheduleView: React.FC<WeeklyScheduleViewProps> = ({ schedule, classes = [], onEdit, onIsiJurnal }) => {
@@ -44,7 +28,7 @@ export const WeeklyScheduleView: React.FC<WeeklyScheduleViewProps> = ({ schedule
         });
         map.forEach(items => {
             if (items.length > 1) {
-                items.sort((a, b) => a.start_time.localeCompare(b.start_time));
+                items.sort((a, b) => toMinutes(a.start_time) - toMinutes(b.start_time));
             }
         });
         return map;
@@ -84,7 +68,7 @@ export const WeeklyScheduleView: React.FC<WeeklyScheduleViewProps> = ({ schedule
                         </div>
 
                         {daySchedule.length === 0 ? (
-                            <div className="h-12 sm:h-24 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 text-sm">
+                            <div className="h-12 sm:h-24 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 text-sm">
                                 Tidak ada jam mengajar
                             </div>
                         ) : (
@@ -92,24 +76,24 @@ export const WeeklyScheduleView: React.FC<WeeklyScheduleViewProps> = ({ schedule
                                 {daySchedule.map(item => (
                                     <article
                                         key={item.id}
-                                        aria-label={`Jadwal ${item.subject} jam ${item.start_time}`}
+                                        aria-label={`Jadwal ${item.subject} jam ${formatTimeRange(item.start_time, item.end_time)}`}
                                         className={`
                                             bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800
                                             border-l-4 ${getColorForSubject(item.subject)}
                                         `}
                                     >
-                                        <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 mb-1">
-                                            <ClockIcon className="w-3.5 h-3.5" />
-                                            <span className="text-xs font-mono font-medium">{item.start_time}</span>
+                                        <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 mb-1">
+                                            <ClockIcon className="w-3.5 h-3.5 shrink-0" />
+                                            <span className="text-xs font-mono font-medium">{formatTimeRange(item.start_time, item.end_time)}</span>
                                         </div>
                                         <h4 className="font-bold text-slate-800 dark:text-gray-100 text-sm leading-tight mb-1">
                                             {item.subject}
                                         </h4>
-                                        <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                                            <UsersIcon className="w-3.5 h-3.5" />
+                                        <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                                            <UsersIcon className="w-3.5 h-3.5 shrink-0" />
                                             <span className="text-xs font-medium">{resolveClassName(item.class_id ? classNameMap.get(item.class_id) : undefined, item.class_id)}</span>
                                         </div>
-                                        <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/50">
+                                        <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/50">
                                             <button
                                                 type="button"
                                                 onClick={() => onEdit(item)}
@@ -123,7 +107,7 @@ export const WeeklyScheduleView: React.FC<WeeklyScheduleViewProps> = ({ schedule
                                                     type="button"
                                                     onClick={() => onIsiJurnal(item)}
                                                     aria-label={`Isi jurnal untuk ${item.subject}`}
-                                                    className="flex-1 min-h-11 px-3 rounded-lg text-sm font-semibold text-emerald-700 dark:text-[#00d284] bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
+                                                    className="flex-1 min-h-11 px-3 rounded-lg text-sm font-semibold text-emerald-700 dark:text-[#00d284] bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all whitespace-nowrap"
                                                 >
                                                     Isi Jurnal
                                                 </button>

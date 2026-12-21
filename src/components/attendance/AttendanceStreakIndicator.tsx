@@ -64,10 +64,11 @@ export const AttendanceStreakIndicator: React.FC<AttendanceStreakIndicatorProps>
 
             <div className="space-y-2">
                 {topStreaks.map((streak, index) => (
-                    <div
+                    <button
+                        type="button"
                         key={streak.studentId}
                         onClick={() => onStudentClick?.(streak.studentId)}
-                        className="group grid grid-cols-[28px_1fr_auto] items-center gap-3 p-3 bg-white dark:bg-gray-800 rounded-lg hover:shadow-md transition-all cursor-pointer border border-gray-100 dark:border-gray-700"
+                        className="group w-full text-left grid grid-cols-[28px_1fr_auto] items-center gap-3 p-3 bg-white dark:bg-gray-800 rounded-lg hover:shadow-md transition-all cursor-pointer border border-gray-100 dark:border-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
                         {/* Rank Badge */}
                         <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${index === 0 ? 'bg-gradient-to-br from-yellow-700 to-yellow-900 text-white shadow-lg shadow-yellow-500/30' :
@@ -99,7 +100,7 @@ export const AttendanceStreakIndicator: React.FC<AttendanceStreakIndicatorProps>
                                 </span>
                             </div>
                         </div>
-                    </div>
+                    </button>
                 ))}
             </div>
 

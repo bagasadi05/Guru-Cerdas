@@ -695,7 +695,7 @@ function distributeSemesterJpDelta(
       let allocatedInPass = false;
       for (const idx of sortedIndices) {
         if (remaining <= 0) break;
-        const chunk = remaining >= 2 && delta % 2 === 0 ? 2 : remaining >= 2 ? 2 : 1;
+        const chunk = remaining >= 2 ? 2 : 1;
         semItems[idx].targetJp += chunk;
         remaining -= chunk;
         changedIds.add(semItems[idx].id);

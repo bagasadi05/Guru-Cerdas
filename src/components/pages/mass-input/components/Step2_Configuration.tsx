@@ -124,6 +124,7 @@ interface Step2_ConfigurationProps {
     frequentViolations?: ViolationItem[];
     /** Changes when a subject/assessment switch was cancelled; resets typed names. */
     configResetKey?: number;
+    isLocked?: boolean;
 }
 
 export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
@@ -144,6 +145,7 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
     attitudeNotes, setAttitudeNotes,
     frequentViolations = [],
     configResetKey = 0,
+    isLocked = false,
 }) => {
     const [isCustomAssessment, setIsCustomAssessment] = useState(false);
 
@@ -267,7 +269,7 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                                 key={suggestion}
                                                 type="button"
                                                 onClick={() => setQuizInfo(p => ({ ...p, name: suggestion }))}
-                                                className={`px-2.5 py-1 text-xs rounded-full transition-all ${
+                                                className={`px-3 py-1.5 sm:px-2.5 sm:py-1 min-h-[44px] sm:min-h-0 inline-flex items-center text-xs rounded-full transition-all ${
                                                     quizInfo.name === suggestion
                                                         ? 'bg-brand-600 text-white font-bold shadow-sm'
                                                         : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-brand-100 dark:hover:bg-brand-900/40 hover:text-brand-600 dark:hover:text-brand-300'
@@ -295,7 +297,8 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                                 variant="outline"
                                                 onClick={() => { setIsCustomSubject(false); setQuizInfo(p => ({ ...p, subject: '' })); }}
                                                 title="Kembali ke daftar"
-                                                className="px-3 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white"
+                                                aria-label="Kembali ke daftar mapel"
+                                                className="px-3 min-h-[44px] min-w-[44px] border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white"
                                             >
                                                 <XCircleIcon className="w-5 h-5" />
                                             </Button>
@@ -350,7 +353,8 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                                 variant="outline"
                                                 onClick={() => { setIsCustomSubject(false); setSubjectGradeInfo(p => ({ ...p, subject: '' })); }}
                                                 title="Kembali ke daftar"
-                                                className="px-3 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white"
+                                                aria-label="Kembali ke daftar mapel"
+                                                className="px-3 min-h-[44px] min-w-[44px] border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white"
                                             >
                                                 <XCircleIcon className="w-5 h-5" />
                                             </Button>
@@ -394,7 +398,8 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                                     setSubjectGradeInfo(p => ({ ...p, assessment_name: '' }));
                                                 }}
                                                 title="Kembali ke daftar"
-                                                className="px-3 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white"
+                                                aria-label="Kembali ke daftar penilaian"
+                                                className="px-3 min-h-[44px] min-w-[44px] border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white"
                                             >
                                                 <XCircleIcon className="w-5 h-5" />
                                             </Button>
@@ -442,12 +447,13 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                         <Button
                                             type="button"
                                             onClick={onOpenImport}
-                                            className="w-full h-12 bg-emerald-50 dark:bg-emerald-500/20 hover:bg-emerald-100 dark:hover:bg-emerald-500/30 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30 rounded-xl font-bold tracking-wide flex items-center justify-center gap-2 transition-all"
+                                            disabled={isLocked}
+                                            className="w-full h-12 bg-emerald-50 dark:bg-emerald-500/20 hover:bg-emerald-100 dark:hover:bg-emerald-500/30 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30 rounded-xl font-bold tracking-wide flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                                         >
                                             <UploadIcon className="w-5 h-5" />
                                             Import dari Excel
                                         </Button>
-                                        <p className="text-xs text-brand-300/60 mt-2 text-center">Upload file Excel atau CSV dengan data nilai</p>
+                                        <p className="text-xs text-brand-600/80 dark:text-brand-300/80 mt-2 text-center">Upload file Excel atau CSV dengan data nilai</p>
                                     </div>
                                 )}
                             </>
@@ -546,7 +552,7 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                                 key={sug}
                                                 type="button"
                                                 onClick={() => setAttitudeName?.(sug)}
-                                                className={`px-2.5 py-1 text-xs rounded-full transition-all ${
+                                                className={`px-3 py-1.5 sm:px-2.5 sm:py-1 min-h-[44px] sm:min-h-0 inline-flex items-center text-xs rounded-full transition-all ${
                                                     attitudeName === sug
                                                         ? 'bg-brand-600 text-white font-bold shadow-sm'
                                                         : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-brand-100 dark:hover:bg-brand-900/40 hover:text-brand-600 dark:hover:text-brand-300'
@@ -647,7 +653,7 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                                 setAcademicPrintCategory?.('ph');
                                                 setAcademicPrintAssessment?.('__ALL__');
                                             }}
-                                            className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${
+                                            className={`px-3 py-2.5 min-h-[44px] rounded-xl text-xs font-bold border transition-all ${
                                                 academicPrintCategory === 'ph'
                                                     ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                                                     : 'bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10'
@@ -661,7 +667,7 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                                                 setAcademicPrintCategory?.('sas');
                                                 setAcademicPrintAssessment?.('__ALL__');
                                             }}
-                                            className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${
+                                            className={`px-3 py-2.5 min-h-[44px] rounded-xl text-xs font-bold border transition-all ${
                                                 academicPrintCategory === 'sas'
                                                     ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
                                                     : 'bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10'
@@ -780,14 +786,19 @@ export const Step2_Configuration: React.FC<Step2_ConfigurationProps> = ({
                         </div>
                     </div>
 
+                    <label htmlFor="paste-data-textarea" className="sr-only">
+                        Tempel data nilai siswa
+                    </label>
                     <textarea
+                        id="paste-data-textarea"
                         value={pasteData}
                         onChange={e => setPasteData(e.target.value)}
+                        disabled={isLocked}
                         placeholder="Paste data nilai di sini...&#10;Contoh: Budi Santoso 95"
                         rows={4}
-                        className="w-full p-3 text-sm border rounded-xl bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all mb-3"
+                        className="w-full p-3 text-sm border rounded-xl bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all mb-3 disabled:opacity-50 disabled:cursor-not-allowed"
                     ></textarea>
-                    <Button onClick={handleAiParse} disabled={isParsing} className="w-full bg-brand-600 hover:bg-brand-700 text-white border-none h-11 rounded-xl font-bold tracking-wide shadow-sm">
+                    <Button onClick={handleAiParse} disabled={isParsing || isLocked} className="w-full bg-brand-600 hover:bg-brand-700 text-white border-none min-h-[44px] h-11 rounded-xl font-bold tracking-wide shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
                         {isParsing ? 'Memproses...' : 'Proses dengan AI'}
                     </Button>
                 </div>

@@ -24,14 +24,10 @@ export function useBulkSelection<T extends { id: string }>(
     [selection, allIds],
   );
 
-  if (selectedItems.size !== selection.size) {
-    setSelectedItems(selectedItems);
-  }
-
   const toggleItem = useCallback((id: string) => {
     if (!allIds.has(id)) return;
     setSelectedItems((prev) => {
-      const next = new Set(prev);
+      const next = new Set([...prev].filter((existingId) => allIds.has(existingId)));
       if (next.has(id)) {
         next.delete(id);
       } else {

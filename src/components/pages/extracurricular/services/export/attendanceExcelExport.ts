@@ -1,6 +1,7 @@
 import { supabase } from '../../../../../services/supabase';
 import { getExcelJS } from '../../../../../utils/dynamicImports';
 import { formatExportDate } from '../../../../../utils/exportFormatUtils';
+import { fetchAllPages } from '../../../../../utils/fetchAllPages';
 import {
     parseLocalDate,
     getActiveMeetingDays,
@@ -8,10 +9,28 @@ import {
     resolveAttendancePeriod,
     MonthPeriodItem,
 } from '../../extracurricularUtils';
-import type { ExportAttendanceOptions } from './types';
+import {
+    DEFAULT_SCHOOL_NAME,
+    formatSignatureDateLine,
+    normalizeAttendanceStatus,
+    sanitizeExcelText,
+    sanitizeFileNamePart,
+    sanitizeWorksheetName,
+    type ExportAttendanceOptions,
+} from './types';
+
+interface PeriodAttendanceRow {
+    id?: string;
+    student_id: string | null;
+    extracurricular_student_id: string | null;
+    date: string;
+    status: string;
+}
+
 export async function exportAttendanceExcel(options: ExportAttendanceOptions): Promise<void> {
     const { selectedExtracurricular, enrollments, queryClient } = options;
     const period = resolveAttendancePeriod(options);
+    const schoolName = options.schoolName?.trim() || DEFAULT_SCHOOL_NAME;
 
     const periodAttendance = await queryClient.fetchQuery({
         queryKey: [
@@ -20,27 +39,38 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
             period.startDate,
             period.endDate,
         ],
-        queryFn: async () => {
-            const { data, error } = await supabase
-                .from('extracurricular_attendance')
-                .select('student_id, extracurricular_student_id, date, status')
-                .eq('extracurricular_id', selectedExtracurricular.id)
-                .is('deleted_at', null)
-                .gte('date', period.startDate)
-                .lte('date', period.endDate);
-            if (error) throw error;
-            return data || [];
-        },
+        queryFn: async () =>
+            fetchAllPages<PeriodAttendanceRow>((from, to) =>
+                supabase
+                    .from('extracurricular_attendance')
+                    .select('id, student_id, extracurricular_student_id, date, status')
+                    .eq('extracurricular_id', selectedExtracurricular.id)
+                    .is('deleted_at', null)
+                    .gte('date', period.startDate)
+                    .lte('date', period.endDate)
+                    .order('id', { ascending: true })
+                    .range(from, to)
+            ),
     });
+
+    // Scope attendance records strictly to currently enrolled active participants
+    const activeParticipantKeys = new Set(
+        enrollments.map((e) => `${e.participantType}:${e.participantId}`)
+    );
 
     const exportAttendanceMap: Record<string, string> = {};
     const recordedDaysByMonthKey: Record<string, Set<number>> = {};
 
-    periodAttendance?.forEach((record: { student_id: string | null; extracurricular_student_id: string | null; date: string; status: string }) => {
+    periodAttendance?.forEach((record) => {
         const id = record.student_id
             ? `student:${record.student_id}`
-            : `extracurricular_student:${record.extracurricular_student_id}`;
-        exportAttendanceMap[`${id}:${record.date}`] = record.status;
+            : record.extracurricular_student_id
+              ? `extracurricular_student:${record.extracurricular_student_id}`
+              : '';
+        if (!id || !activeParticipantKeys.has(id)) return;
+
+        const normalizedStatus = normalizeAttendanceStatus(record.status);
+        exportAttendanceMap[`${id}:${record.date}`] = normalizedStatus;
 
         const { year, month, day } = parseLocalDate(record.date);
         const mKey = `${year}-${month}`;
@@ -67,7 +97,7 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
 
     const ExcelJS = await getExcelJS();
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'MI AL IRSYAD KOTA MADIUN';
+    workbook.creator = sanitizeExcelText(schoolName);
 
     const borderAll = {
         top: { style: 'thin' },
@@ -92,14 +122,13 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
     const coachDisplay =
         selectedExtracurricular.coach_name?.trim() ||
         '....................................';
+    const sigDateText = formatSignatureDateLine(options.city, printDateStr);
 
     // Helper to render single month worksheet
     const renderMonthlyWorksheet = (m: MonthPeriodItem) => {
         const mKey = `${m.year}-${m.month}`;
         const activeMeetingDays = activeMeetingDaysByMonth[mKey] || [];
-        const cleanSheetName = `${m.shortMonthName} ${m.year}`
-            .replace(/[\\/?*:[\]]/g, '')
-            .slice(0, 31);
+        const cleanSheetName = sanitizeWorksheetName(`${m.shortMonthName} ${m.year}`, 'Presensi');
         const ws = workbook.addWorksheet(cleanSheetName);
 
         const totalColumns = Math.max(7, 3 + activeMeetingDays.length + 4);
@@ -108,7 +137,7 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
         // Title Rows
         ws.mergeCells(1, 1, 1, totalColumns);
         const headerCell = ws.getCell(1, 1);
-        headerCell.value = 'MI AL IRSYAD KOTA MADIUN';
+        headerCell.value = sanitizeExcelText(schoolName);
         headerCell.font = fontHeader;
         headerCell.fill = {
             type: 'pattern',
@@ -120,21 +149,27 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
 
         ws.mergeCells(2, 1, 2, totalColumns);
         const titleRow2 = ws.getCell(2, 1);
-        titleRow2.value = `DAFTAR HADIR EKSTRAKURIKULER ${selectedExtracurricular.name.toUpperCase()}`;
+        titleRow2.value = sanitizeExcelText(
+            `DAFTAR HADIR EKSTRAKURIKULER ${selectedExtracurricular.name.toUpperCase()}`
+        );
         titleRow2.font = fontTitle;
         titleRow2.alignment = { horizontal: 'center', vertical: 'middle' };
         ws.getRow(2).height = 20;
 
         ws.mergeCells(3, 1, 3, totalColumns);
         const titleRow3 = ws.getCell(3, 1);
-        titleRow3.value = `BULAN: ${m.monthName.toUpperCase()} ${m.year} - TAHUN PELAJARAN ${period.academicYear}`;
+        titleRow3.value = sanitizeExcelText(
+            `BULAN: ${m.monthName.toUpperCase()} ${m.year} - TAHUN PELAJARAN ${period.academicYear}`
+        );
         titleRow3.font = fontSub;
         titleRow3.alignment = { horizontal: 'center', vertical: 'middle' };
         ws.getRow(3).height = 18;
 
         ws.mergeCells(4, 1, 4, totalColumns);
         const titleRow4 = ws.getCell(4, 1);
-        titleRow4.value = `PEMBINA: ${(selectedExtracurricular.coach_name || '-').toUpperCase()} | JADWAL: ${(selectedExtracurricular.schedule_day || '-').toUpperCase()} ${selectedExtracurricular.schedule_time || ''}`;
+        titleRow4.value = sanitizeExcelText(
+            `PEMBINA: ${(selectedExtracurricular.coach_name || '-').toUpperCase()} | JADWAL: ${(selectedExtracurricular.schedule_day || '-').toUpperCase()} ${selectedExtracurricular.schedule_time || ''}`
+        );
         titleRow4.font = { italic: true, size: 9, name: 'Arial' };
         titleRow4.alignment = { horizontal: 'center', vertical: 'middle' };
         ws.getRow(4).height = 16;
@@ -183,7 +218,8 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
         };
         sumHdr.font = { bold: true, color: { argb: 'FFFFFFFF' } };
 
-        ['S', 'I', 'A', 'H'].forEach((code, idx) => {
+        // Consistent H/S/I/A order matching cumulative exports
+        ['H', 'S', 'I', 'A'].forEach((code, idx) => {
             const c = ws.getCell(6, summaryStartCol + idx);
             c.value = code;
             c.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -227,16 +263,16 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
             const row = ws.addRow([]);
             row.getCell(1).value = index + 1;
             row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(2).value = ` ${enrollment.name}`;
+            row.getCell(2).value = sanitizeExcelText(enrollment.name);
             row.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
-            row.getCell(3).value = enrollment.className || '-';
+            row.getCell(3).value = sanitizeExcelText(enrollment.className || '-');
             row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
 
             const id = `${enrollment.participantType}:${enrollment.participantId}`;
-            let s = 0,
+            let h = 0,
+                s = 0,
                 i = 0,
-                a = 0,
-                h = 0;
+                a = 0;
 
             activeMeetingDays.forEach((item, colIdx) => {
                 const dateStr = `${m.year}-${String(m.month + 1).padStart(2, '0')}-${String(item.day).padStart(2, '0')}`;
@@ -244,11 +280,11 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
                 const cell = row.getCell(4 + colIdx);
                 cell.alignment = { horizontal: 'center', vertical: 'middle' };
 
-                if (status === 'Hadir') {
+                if (status === 'hadir') {
                     h++;
                     cell.value = 'H';
                     cell.font = { color: { argb: 'FF15803D' }, bold: true };
-                } else if (status === 'Sakit') {
+                } else if (status === 'sakit') {
                     s++;
                     cell.value = 'S';
                     cell.font = { color: { argb: 'FFB45309' }, bold: true };
@@ -257,7 +293,7 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
                         pattern: 'solid',
                         fgColor: { argb: 'FFFEF3C7' },
                     };
-                } else if (status === 'Izin') {
+                } else if (status === 'izin') {
                     i++;
                     cell.value = 'I';
                     cell.font = { color: { argb: 'FF1D4ED8' }, bold: true };
@@ -266,7 +302,7 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
                         pattern: 'solid',
                         fgColor: { argb: 'FFDBEAFE' },
                     };
-                } else if (status === 'Alpha') {
+                } else if (status === 'alpha') {
                     a++;
                     cell.value = 'A';
                     cell.font = { color: { argb: 'FFB91C1C' }, bold: true };
@@ -275,15 +311,24 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
                         pattern: 'solid',
                         fgColor: { argb: 'FFFEE2E2' },
                     };
+                } else if (status === 'libur') {
+                    cell.value = 'L';
+                    cell.font = { color: { argb: 'FF64748B' }, bold: true };
+                    cell.fill = {
+                        type: 'pattern',
+                        pattern: 'solid',
+                        fgColor: { argb: 'FFE2E8F0' },
+                    };
                 } else {
                     cell.value = '';
                 }
             });
 
-            row.getCell(summaryStartCol).value = s;
-            row.getCell(summaryStartCol + 1).value = i;
-            row.getCell(summaryStartCol + 2).value = a;
-            row.getCell(summaryStartCol + 3).value = h;
+            // Consistent H/S/I/A order
+            row.getCell(summaryStartCol).value = h;
+            row.getCell(summaryStartCol + 1).value = s;
+            row.getCell(summaryStartCol + 2).value = i;
+            row.getCell(summaryStartCol + 3).value = a;
 
             const fillColor = index % 2 !== 0 ? 'FFF8FAFC' : 'FFFFFFFF';
             row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
@@ -309,17 +354,19 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
 
         ws.mergeCells(lastRow + 2, sigStartCol, lastRow + 2, totalColumns);
         const sigCell1 = ws.getCell(lastRow + 2, sigStartCol);
-        sigCell1.value = `Madiun, ${printDateStr}`;
+        sigCell1.value = sanitizeExcelText(sigDateText);
         sigCell1.alignment = { horizontal: 'center', vertical: 'middle' };
 
         ws.mergeCells(lastRow + 3, sigStartCol, lastRow + 3, totalColumns);
         const sigCell2 = ws.getCell(lastRow + 3, sigStartCol);
-        sigCell2.value = `Pembina Ekstrakurikuler ${selectedExtracurricular.name}`;
-        sigCell2.alignment = { horizontal: 'center', vertical: 'middle' };
+        sigCell2.value = sanitizeExcelText(
+            `Pembina Ekstrakurikuler ${selectedExtracurricular.name}`
+        );
+        sigCell2.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
 
         ws.mergeCells(lastRow + 6, sigStartCol, lastRow + 6, totalColumns);
         const sigCell3 = ws.getCell(lastRow + 6, sigStartCol);
-        sigCell3.value = `( ${coachDisplay} )`;
+        sigCell3.value = sanitizeExcelText(`( ${coachDisplay} )`);
         sigCell3.font = { bold: true };
         sigCell3.alignment = { horizontal: 'center', vertical: 'middle' };
     };
@@ -338,7 +385,7 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
 
         summaryWs.mergeCells(1, 1, 1, totalColumns);
         const headerCell = summaryWs.getCell(1, 1);
-        headerCell.value = 'MI AL IRSYAD KOTA MADIUN';
+        headerCell.value = sanitizeExcelText(schoolName);
         headerCell.font = fontHeader;
         headerCell.fill = {
             type: 'pattern',
@@ -350,21 +397,25 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
 
         summaryWs.mergeCells(2, 1, 2, totalColumns);
         const titleRow2 = summaryWs.getCell(2, 1);
-        titleRow2.value = `REKAPITULASI PRESENSI EKSTRAKURIKULER ${selectedExtracurricular.name.toUpperCase()}`;
+        titleRow2.value = sanitizeExcelText(
+            `REKAPITULASI PRESENSI EKSTRAKURIKULER ${selectedExtracurricular.name.toUpperCase()}`
+        );
         titleRow2.font = fontTitle;
         titleRow2.alignment = { horizontal: 'center', vertical: 'middle' };
         summaryWs.getRow(2).height = 20;
 
         summaryWs.mergeCells(3, 1, 3, totalColumns);
         const titleRow3 = summaryWs.getCell(3, 1);
-        titleRow3.value = period.titlePeriodText;
+        titleRow3.value = sanitizeExcelText(period.titlePeriodText);
         titleRow3.font = fontSub;
         titleRow3.alignment = { horizontal: 'center', vertical: 'middle' };
         summaryWs.getRow(3).height = 18;
 
         summaryWs.mergeCells(4, 1, 4, totalColumns);
         const titleRow4 = summaryWs.getCell(4, 1);
-        titleRow4.value = `PEMBINA: ${(selectedExtracurricular.coach_name || '-').toUpperCase()} | JADWAL: ${(selectedExtracurricular.schedule_day || '-').toUpperCase()} ${selectedExtracurricular.schedule_time || ''} | TOTAL ANGGOTA: ${enrollments.length} SISWA`;
+        titleRow4.value = sanitizeExcelText(
+            `PEMBINA: ${(selectedExtracurricular.coach_name || '-').toUpperCase()} | JADWAL: ${(selectedExtracurricular.schedule_day || '-').toUpperCase()} ${selectedExtracurricular.schedule_time || ''} | TOTAL ANGGOTA: ${enrollments.length} SISWA`
+        );
         titleRow4.font = { italic: true, size: 9, name: 'Arial' };
         titleRow4.alignment = { horizontal: 'center', vertical: 'middle' };
         summaryWs.getRow(4).height = 16;
@@ -457,9 +508,9 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
             const row = summaryWs.addRow([]);
             row.getCell(1).value = index + 1;
             row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(2).value = ` ${enrollment.name}`;
+            row.getCell(2).value = sanitizeExcelText(enrollment.name);
             row.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
-            row.getCell(3).value = enrollment.className || '-';
+            row.getCell(3).value = sanitizeExcelText(enrollment.className || '-');
             row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
 
             const id = `${enrollment.participantType}:${enrollment.participantId}`;
@@ -478,10 +529,11 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
                 days.forEach((item) => {
                     const dateStr = `${m.year}-${String(m.month + 1).padStart(2, '0')}-${String(item.day).padStart(2, '0')}`;
                     const status = exportAttendanceMap[`${id}:${dateStr}`] || '';
-                    if (status === 'Hadir') mH++;
-                    else if (status === 'Sakit') mS++;
-                    else if (status === 'Izin') mI++;
-                    else if (status === 'Alpha') mA++;
+                    if (status === 'hadir') mH++;
+                    else if (status === 'sakit') mS++;
+                    else if (status === 'izin') mI++;
+                    else if (status === 'alpha') mA++;
+                    // 'libur' is explicitly excluded from attendance counts and % Hadir denominator
                 });
                 cumH += mH;
                 cumS += mS;
@@ -533,17 +585,19 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
         const sigStartCol = Math.max(1, totalColumns - 4);
         summaryWs.mergeCells(lastRow + 2, sigStartCol, lastRow + 2, totalColumns);
         const sigCell1 = summaryWs.getCell(lastRow + 2, sigStartCol);
-        sigCell1.value = `Madiun, ${printDateStr}`;
+        sigCell1.value = sanitizeExcelText(sigDateText);
         sigCell1.alignment = { horizontal: 'center', vertical: 'middle' };
 
         summaryWs.mergeCells(lastRow + 3, sigStartCol, lastRow + 3, totalColumns);
         const sigCell2 = summaryWs.getCell(lastRow + 3, sigStartCol);
-        sigCell2.value = `Pembina Ekstrakurikuler ${selectedExtracurricular.name}`;
-        sigCell2.alignment = { horizontal: 'center', vertical: 'middle' };
+        sigCell2.value = sanitizeExcelText(
+            `Pembina Ekstrakurikuler ${selectedExtracurricular.name}`
+        );
+        sigCell2.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
 
         summaryWs.mergeCells(lastRow + 6, sigStartCol, lastRow + 6, totalColumns);
         const sigCell3 = summaryWs.getCell(lastRow + 6, sigStartCol);
-        sigCell3.value = `( ${coachDisplay} )`;
+        sigCell3.value = sanitizeExcelText(`( ${coachDisplay} )`);
         sigCell3.font = { bold: true };
         sigCell3.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -561,7 +615,7 @@ export async function exportAttendanceExcel(options: ExportAttendanceOptions): P
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Presensi_${selectedExtracurricular.name.replace(/\s+/g, '_')}_${period.filePeriodName}_${formatExportDate()}.xlsx`;
+    a.download = `Presensi_${sanitizeFileNamePart(selectedExtracurricular.name)}_${sanitizeFileNamePart(period.filePeriodName, 'Periode')}_${formatExportDate()}.xlsx`;
     a.click();
     window.URL.revokeObjectURL(url);
 }

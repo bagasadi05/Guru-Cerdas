@@ -59,16 +59,16 @@ export const AttendanceSummaryWidget: React.FC<AttendanceSummaryWidgetProps> = (
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                     <span className="text-2xl font-black text-slate-900 dark:text-white">{total}</span>
-                    <span className="text-xxs text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider">Total Siswa</span>
+                    <span className="text-xxs text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wider">Total Siswa</span>
                 </div>
             </div>
 
-            <div className="flex-grow grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-5 gap-3 w-full">
+            <div className="flex-grow grid grid-cols-2 min-[480px]:grid-cols-3 sm:grid-cols-5 gap-3 w-full">
                 {segments.map((seg, i) => (
                     <div key={i} className="p-3 rounded-2xl border border-slate-100 dark:border-white/5 bg-slate-50 dark:bg-white/5 flex flex-col items-center justify-center text-center transition-all hover:scale-[1.02]">
                         <span className={`text-xl font-black ${seg.color}`}>{seg.count}</span>
-                        <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">{seg.label}</span>
-                        <span className="text-xxs font-bold text-slate-400 dark:text-slate-500 mt-0.5">{seg.percent}%</span>
+                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 mt-0.5">{seg.label}</span>
+                        <span className="text-xxs font-bold text-slate-600 dark:text-slate-300 mt-0.5">{seg.percent}%</span>
                     </div>
                 ))}
             </div>

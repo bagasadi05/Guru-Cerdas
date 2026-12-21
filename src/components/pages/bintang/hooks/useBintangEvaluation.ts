@@ -71,6 +71,12 @@ export interface UseBintangEvaluationOptions {
     getStudentViolations?: (studentId: string) => StudentViolationSummaryItem[];
     /** Getter function for student attitude predicates (KI-1 Spiritual & KI-2 Sosial) */
     getStudentAttitude?: (studentId: string) => { spiritual?: string; social?: string } | undefined;
+    /** Whether the selected month's semester is locked */
+    isSemesterLocked?: boolean;
+    /** Resolved semester display name from SemesterContext (e.g. 'Ganjil' / 'Genap') */
+    semesterName?: string;
+    /** Resolved academic year from SemesterContext (e.g. '2026/2027') */
+    academicYear?: string;
 }
 
 export interface UseBintangEvaluationReturn {
@@ -105,8 +111,8 @@ export interface UseBintangEvaluationReturn {
     handleUnpublishSingle: (studentId: string, studentName?: string) => Promise<void>;
     handleDownloadSinglePdf: (studentId: string, customPrintDate?: string) => Promise<void>;
     handleDownloadClassPdf: (customPrintDate?: string) => Promise<void>;
-    handleDownloadBulkPdf: (studentIds: string[], customPrintDate?: string) => Promise<void>;
-    handleExportExcel: (targetStudentIds?: string[]) => Promise<void>;
+    handleDownloadBulkPdf: (studentIds: string[], customPrintDate?: string) => Promise<boolean>;
+    handleExportExcel: (targetStudentIds?: string[]) => Promise<boolean>;
     handleDiscardLocalDraft: () => void;
     hasLocalDraft: boolean;
     draftSavedAt: number | null;
@@ -192,11 +198,15 @@ export function resolveEvaluationDraft(
 
 // ─── Hook ───────────────────────────────────────────────────────────────────
 
+const LOCKED_SEMESTER_MSG = 'Semester ini sedang terkunci dan tidak dapat diubah.';
+
 export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseBintangEvaluationReturn {
     const {
         toast, confirmPublish, fetchData, selectedMonth, user,
         students, evaluations, selectedClass, getStudentQuizPoints, getStudentViolations,
-        getStudentAttitude,
+        getStudentAttitude, isSemesterLocked = false,
+        semesterName: contextSemesterName,
+        academicYear: contextAcademicYear,
     } = options;
 
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -211,6 +221,14 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
     const [isDownloadingBulk, setIsDownloadingBulk] = useState(false);
     const [downloadProgress, setDownloadProgress] = useState<{ current: number; total: number } | null>(null);
     const [isExportingExcel, setIsExportingExcel] = useState(false);
+
+    const isSubmittingRef = useRef(false);
+    const isGeneratingRef = useRef(false);
+    const isPublishingRef = useRef(false);
+    const isUnpublishingRef = useRef(false);
+    const isDownloadingClassRef = useRef(false);
+    const isDownloadingBulkRef = useRef(false);
+    const isExportingExcelRef = useRef(false);
 
     const initialFormData: EvaluationFormData = {
         adab_score: 'A',
@@ -227,6 +245,13 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
     const [hasLocalDraft, setHasLocalDraft] = useState(false);
     const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
     const baseFormDataRef = useRef<EvaluationFormData | null>(null);
+    const draftTimerRef = useRef<number | null>(null);
+    const latestDraftRef = useRef<{
+        studentId: string;
+        month: string;
+        formData: EvaluationFormData;
+        dirty: boolean;
+    } | null>(null);
 
     // Getters
     const getEvaluationForStudent = useCallback(
@@ -242,25 +267,67 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
 
     // Auto-save form edits to localStorage while the edit modal is open
     useEffect(() => {
-        if (!isEditModalOpen || !editingStudent?.id || !baseFormDataRef.current) return;
+        if (!isEditModalOpen || !editingStudent?.id || !baseFormDataRef.current) {
+            // If modal closed while a debounced save was pending and dirty, flush it immediately
+            if (draftTimerRef.current !== null) {
+                window.clearTimeout(draftTimerRef.current);
+                draftTimerRef.current = null;
+            }
+            const pending = latestDraftRef.current;
+            if (pending?.dirty && baseFormDataRef.current) {
+                saveBintangDraft(pending.month, pending.studentId, pending.formData);
+            }
+            latestDraftRef.current = null;
+            return;
+        }
         const base = baseFormDataRef.current;
         const studentId = editingStudent.id;
         const changed = isDraftDifferentFromBase(formData, base);
-        const timer = window.setTimeout(() => {
+        latestDraftRef.current = { studentId, month: selectedMonth, formData, dirty: changed };
+
+        if (draftTimerRef.current !== null) {
+            window.clearTimeout(draftTimerRef.current);
+        }
+        draftTimerRef.current = window.setTimeout(() => {
+            draftTimerRef.current = null;
             if (!changed) {
                 clearBintangDraft(selectedMonth, studentId);
                 setHasLocalDraft(false);
                 setDraftSavedAt(null);
+                latestDraftRef.current = null;
                 return;
             }
             const savedAt = saveBintangDraft(selectedMonth, studentId, formData);
             if (savedAt) {
                 setHasLocalDraft(true);
                 setDraftSavedAt(savedAt);
+                if (latestDraftRef.current) {
+                    latestDraftRef.current.dirty = false;
+                }
             }
         }, changed ? 350 : 0);
-        return () => window.clearTimeout(timer);
+
+        return () => {
+            if (draftTimerRef.current !== null) {
+                window.clearTimeout(draftTimerRef.current);
+                draftTimerRef.current = null;
+            }
+        };
     }, [isEditModalOpen, editingStudent, selectedMonth, formData]);
+
+    // Flush any pending dirty draft on hook unmount
+    useEffect(() => {
+        return () => {
+            if (draftTimerRef.current !== null) {
+                window.clearTimeout(draftTimerRef.current);
+                draftTimerRef.current = null;
+            }
+            const pending = latestDraftRef.current;
+            if (pending?.dirty && baseFormDataRef.current) {
+                saveBintangDraft(pending.month, pending.studentId, pending.formData);
+            }
+        };
+    }, []);
 
     // Handlers
 
@@ -446,10 +513,21 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
     const handleSaveEvaluation = useCallback(
         async (e: React.FormEvent, getAspectSummary: (id: string) => AspectPointsSummary) => {
             e.preventDefault();
+            if (isSemesterLocked) {
+                toast.error(LOCKED_SEMESTER_MSG);
+                return;
+            }
             if (!user?.id) {
                 toast.error('Sesi login tidak ditemukan. Silakan masuk ulang.');
                 return;
             }
+            if (!editingStudent?.id) return;
+            if (isSubmittingRef.current) return;
+            if (getEvaluationForStudent(editingStudent.id)?.is_published) {
+                toast.error('Rapor yang sudah dipublikasikan tidak dapat diubah. Batalkan publikasi terlebih dahulu.');
+                return;
+            }
+            isSubmittingRef.current = true;
             setIsSubmitting(true);
             try {
                 const aspect = getAspectSummary(editingStudent.id);
@@ -497,6 +575,7 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     manual_aspects: finalManualAspects,
                 });
                 clearBintangDraft(selectedMonth, editingStudent.id);
+                latestDraftRef.current = null;
                 setHasLocalDraft(false);
                 setDraftSavedAt(null);
                 baseFormDataRef.current = null;
@@ -507,18 +586,24 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                 console.error(error);
                 toast.error(error?.message || 'Gagal menyimpan rapor');
             } finally {
+                isSubmittingRef.current = false;
                 setIsSubmitting(false);
             }
         },
-        [editingStudent, selectedMonth, user, formData, toast, fetchData]
+        [editingStudent, selectedMonth, user, formData, toast, fetchData, isSemesterLocked, getEvaluationForStudent]
     );
 
     const handleGenerateAll = useCallback(
         async (getAspectSummary: (id: string) => AspectPointsSummary) => {
+            if (isSemesterLocked) {
+                toast.error(LOCKED_SEMESTER_MSG);
+                return;
+            }
             if (!user?.id) {
                 toast.error('Sesi login tidak ditemukan. Silakan masuk ulang.');
                 return;
             }
+            if (isGeneratingRef.current) return;
             // Published reports are locked (DB trigger); regenerate only drafts and new rows.
             const targets = students.filter(s => !getEvaluationForStudent(s.id)?.is_published);
             const skipped = students.length - targets.length;
@@ -527,6 +612,7 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                 return;
             }
 
+            isGeneratingRef.current = true;
             setIsGenerating(true);
             try {
                 const now = new Date().toISOString();
@@ -554,13 +640,19 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                 console.error(error);
                 toast.error(error?.message || 'Gagal generate rapor otomatis');
             } finally {
+                isGeneratingRef.current = false;
                 setIsGenerating(false);
             }
         },
-        [students, selectedMonth, user, getEvaluationForStudent, getStudentQuizPoints, getStudentViolations, getStudentAttitude, toast, fetchData]
+        [students, selectedMonth, user, getEvaluationForStudent, getStudentQuizPoints, getStudentViolations, getStudentAttitude, toast, fetchData, isSemesterLocked]
     );
 
     const handlePublish = useCallback(async () => {
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
+        if (isPublishingRef.current) return;
         const draftCount = evalStats.filled - evalStats.published;
         const missingCount = Math.max(evalStats.total - evalStats.filled, 0);
         if (draftCount <= 0) {
@@ -578,6 +670,8 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
             confirmText: 'Ya, Publikasikan',
             variant: 'warning',
             onConfirm: async () => {
+                if (isPublishingRef.current) return;
+                isPublishingRef.current = true;
                 setIsPublishing(true);
                 try {
                     await bintangService.publishEvaluations(selectedClass, selectedMonth);
@@ -587,13 +681,19 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     console.error(error);
                     toast.error(error?.message || 'Gagal mempublikasikan rapor');
                 } finally {
+                    isPublishingRef.current = false;
                     setIsPublishing(false);
                 }
             },
         });
-    }, [confirmPublish, evalStats, selectedClass, selectedMonth, toast, fetchData]);
+    }, [confirmPublish, evalStats, selectedClass, selectedMonth, toast, fetchData, isSemesterLocked]);
 
     const handleUnpublish = useCallback(async () => {
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
+        if (isUnpublishingRef.current) return;
         const confirmFn = options.confirmUnpublish || confirmPublish;
         await confirmFn({
             title: 'Batalkan Publikasi Rapor BINTANG',
@@ -601,6 +701,8 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
             confirmText: 'Ya, Kembalikan ke Draft',
             variant: 'warning',
             onConfirm: async () => {
+                if (isUnpublishingRef.current) return;
+                isUnpublishingRef.current = true;
                 setIsUnpublishing(true);
                 try {
                     await bintangService.unpublishEvaluations(selectedClass, selectedMonth);
@@ -610,13 +712,19 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     console.error(error);
                     toast.error(error?.message || 'Gagal membatalkan publikasi rapor');
                 } finally {
+                    isUnpublishingRef.current = false;
                     setIsUnpublishing(false);
                 }
             },
         });
-    }, [options.confirmUnpublish, confirmPublish, evalStats.published, selectedClass, selectedMonth, toast, fetchData]);
+    }, [options.confirmUnpublish, confirmPublish, evalStats.published, selectedClass, selectedMonth, toast, fetchData, isSemesterLocked]);
 
     const handleUnpublishSingle = useCallback(async (studentId: string, studentName?: string) => {
+        if (isSemesterLocked) {
+            toast.error(LOCKED_SEMESTER_MSG);
+            return;
+        }
+        if (isUnpublishingRef.current) return;
         const ev = evaluations.find(e => e.student_id === studentId);
         if (!ev) return;
         const confirmFn = options.confirmUnpublish || confirmPublish;
@@ -627,6 +735,8 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
             confirmText: 'Ya, Kembalikan ke Draft',
             variant: 'warning',
             onConfirm: async () => {
+                if (isUnpublishingRef.current) return;
+                isUnpublishingRef.current = true;
                 setUnpublishingStudentId(studentId);
                 try {
                     await bintangService.unpublishSingleEvaluation(ev.id);
@@ -636,11 +746,12 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     console.error(error);
                     toast.error(error?.message || 'Gagal membatalkan publikasi rapor');
                 } finally {
+                    isUnpublishingRef.current = false;
                     setUnpublishingStudentId(null);
                 }
             },
         });
-    }, [options.confirmUnpublish, confirmPublish, evaluations, students, toast, fetchData]);
+    }, [options.confirmUnpublish, confirmPublish, evaluations, students, toast, fetchData, isSemesterLocked]);
 
     const handleDownloadSinglePdf = useCallback(
         async (studentId: string, customPrintDate?: string) => {
@@ -671,7 +782,8 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
     );
 
     const handleDownloadClassPdf = useCallback(async (customPrintDate?: string) => {
-        if (!selectedClass) return;
+        if (!selectedClass || isDownloadingClassRef.current) return;
+        isDownloadingClassRef.current = true;
         setIsDownloadingClass(true);
         setDownloadProgress({ current: 0, total: 0 });
         try {
@@ -698,15 +810,18 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
             toast.error(error.message || 'Gagal mengunduh PDF');
             setDownloadProgress(null);
         } finally {
+            isDownloadingClassRef.current = false;
             setIsDownloadingClass(false);
         }
     }, [selectedClass, selectedMonth, user, toast]);
 
-    const handleDownloadBulkPdf = useCallback(async (studentIds: string[], customPrintDate?: string) => {
+    const handleDownloadBulkPdf = useCallback(async (studentIds: string[], customPrintDate?: string): Promise<boolean> => {
         if (!studentIds || studentIds.length === 0) {
             toast.error('Pilih setidaknya satu siswa untuk diunduh');
-            return;
+            return false;
         }
+        if (isDownloadingBulkRef.current) return false;
+        isDownloadingBulkRef.current = true;
         setIsDownloadingBulk(true);
         setDownloadProgress({ current: 0, total: studentIds.length });
         try {
@@ -728,24 +843,28 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
             });
             setDownloadProgress(null);
             toast.success(`Rapor ${studentIds.length} siswa berhasil diunduh`);
+            return true;
         } catch (error: any) {
             console.error('Error downloading bulk PDF:', error);
             toast.error(error.message || 'Gagal mengunduh PDF');
             setDownloadProgress(null);
+            return false;
         } finally {
+            isDownloadingBulkRef.current = false;
             setIsDownloadingBulk(false);
         }
     }, [selectedMonth, user, toast]);
 
-    const handleExportExcel = useCallback(async (targetStudentIds?: string[]) => {
+    const handleExportExcel = useCallback(async (targetStudentIds?: string[]): Promise<boolean> => {
         if (!selectedClass || !students || students.length === 0) {
             toast.error('Tidak ada data untuk diexport');
-            return;
+            return false;
         }
         if (!selectedMonth) {
             toast.error('Pilih bulan terlebih dahulu');
-            return;
+            return false;
         }
+        if (isExportingExcelRef.current) return false;
 
         const effectiveStudents = (targetStudentIds && targetStudentIds.length > 0)
             ? students.filter(s => targetStudentIds.includes(s.id))
@@ -753,9 +872,10 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
 
         if (effectiveStudents.length === 0) {
             toast.error('Tidak ada siswa yang dipilih untuk diexport');
-            return;
+            return false;
         }
 
+        isExportingExcelRef.current = true;
         setIsExportingExcel(true);
         try {
             const parts = selectedMonth.split('-');
@@ -765,8 +885,8 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
             const monthName = monthDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
             const monthSemester = monthNum >= 7 ? '1' : '2';
             const monthAcadYearStart = monthSemester === '1' ? year : year - 1;
-            const academicYear = `${monthAcadYearStart}/${monthAcadYearStart + 1}`;
-            const semesterName = monthSemester === '1' ? 'Ganjil' : 'Genap';
+            const academicYear = contextAcademicYear || `${monthAcadYearStart}/${monthAcadYearStart + 1}`;
+            const semesterName = contextSemesterName || (monthSemester === '1' ? 'Ganjil' : 'Genap');
 
             // Fetch class name
             const { data: classData } = await supabase
@@ -823,13 +943,16 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
             });
 
             toast.success(`Data BINTANG (${effectiveStudents.length} siswa) berhasil diexport ke Excel`);
+            return true;
         } catch (error: any) {
             console.error('Error exporting Excel:', error);
             toast.error(error.message || 'Gagal export Excel');
+            return false;
         } finally {
+            isExportingExcelRef.current = false;
             setIsExportingExcel(false);
         }
-    }, [selectedClass, selectedMonth, students, evaluations, getStudentAttitude, toast]);
+    }, [selectedClass, selectedMonth, students, evaluations, getStudentAttitude, toast, contextAcademicYear, contextSemesterName]);
 
     return {
         isEditModalOpen,

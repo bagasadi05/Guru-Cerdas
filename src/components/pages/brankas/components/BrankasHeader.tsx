@@ -37,16 +37,16 @@ export const BrankasHeader: React.FC<BrankasHeaderProps> = ({
 
       {/* Summary Stats Pills */}
       <div className="flex flex-wrap items-center gap-2 mt-3 sm:mt-4">
-        <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] sm:text-xs font-bold rounded-full border border-emerald-200/60 dark:border-emerald-500/20">
+        <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xxs sm:text-xs font-bold rounded-full border border-emerald-200/60 dark:border-emerald-500/20">
           <Unlock className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
           {activeCount} kelas aktif
         </span>
-        <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[10px] sm:text-xs font-bold rounded-full border border-amber-200/60 dark:border-amber-500/20">
+        <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 text-xxs sm:text-xs font-bold rounded-full border border-amber-200/60 dark:border-amber-500/20">
           <Lock className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
           {archivedCount} di brankas
         </span>
         {totalArchivedStudents > 0 && (
-          <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-400 text-[10px] sm:text-xs font-bold rounded-full border border-brand-200/60 dark:border-brand-500/20">
+          <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-400 text-xxs sm:text-xs font-bold rounded-full border border-brand-200/60 dark:border-brand-500/20">
             <GraduationCap className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
             {totalArchivedStudents} siswa diarsipkan
           </span>

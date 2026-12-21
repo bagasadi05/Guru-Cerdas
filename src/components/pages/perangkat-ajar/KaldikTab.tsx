@@ -367,7 +367,7 @@ export const KaldikTab: React.FC<KaldikTabProps> = ({
           <div
             role="region"
             aria-live="polite"
-            className="p-4 bg-brand-50/70 dark:bg-brand-950/50 border border-brand-200 dark:border-brand-800 rounded-2xl shadow-sm animate-in fade-in duration-200"
+            className="p-4 bg-brand-50/70 dark:bg-brand-950/50 border border-brand-200 dark:border-brand-800 rounded-2xl shadow-sm"
           >
             <div className="flex items-center justify-between mb-3 gap-2">
               <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
@@ -376,7 +376,7 @@ export const KaldikTab: React.FC<KaldikTabProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedSlot(null)}
-                className="min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 shadow-xs cursor-pointer active:scale-95 transition-all"
+                className="min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 shadow-xs cursor-pointer active:scale-95 transition-all"
                 aria-label="Tutup pemilih jenis kegiatan"
               >
                 Tutup Pilihan

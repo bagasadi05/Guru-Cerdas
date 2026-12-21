@@ -32,6 +32,13 @@ interface ClassAnalyticsSectionProps {
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
+const formatLocalDate = (date: Date): string => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
 const computeMonthlyTrendFromRecords = (records: { status: string; date: string }[]): MonthlyAttendance[] => {
     const monthMap: Record<string, { present: number; total: number }> = {};
 
@@ -92,23 +99,37 @@ export const ClassAnalyticsSection: React.FC<ClassAnalyticsSectionProps> = ({
     });
 
     // 2. Secondary fallback query if RPC returns null and no attendanceRecords were provided
+    const studentIdsKey = useMemo(() => students.map(s => s.id).sort().join(','), [students]);
     const { data: fallbackAttendance = [], refetch: refetchFallback, isFetching: isFetchingFallback } = useQuery({
-        queryKey: ['class-analytics-fallback-attendance'],
+        queryKey: ['class-analytics-fallback-attendance', studentIdsKey],
         queryFn: async () => {
             const sixMonthsAgo = new Date();
             sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5);
             sixMonthsAgo.setDate(1);
-            const dateStr = sixMonthsAgo.toISOString().split('T')[0];
+            const dateStr = formatLocalDate(sixMonthsAgo);
 
-            const { data, error } = await supabase
-                .from('attendance')
-                .select('student_id, status, date')
-                .gte('date', dateStr)
-                .order('date', { ascending: false })
-                .limit(2000);
+            const pageSize = 1000;
+            const allRows: { student_id: string; status: string; date: string }[] = [];
+            let from = 0;
 
-            if (error) return [];
-            return (data || []) as { student_id: string; status: string; date: string }[];
+            while (true) {
+                const { data, error } = await supabase
+                    .from('attendance')
+                    .select('student_id, status, date')
+                    .is('deleted_at', null)
+                    .gte('date', dateStr)
+                    .order('date', { ascending: false })
+                    .order('id', { ascending: true })
+                    .range(from, from + pageSize - 1);
+
+                if (error) break;
+                const chunk = (data || []) as { student_id: string; status: string; date: string }[];
+                allRows.push(...chunk);
+                if (chunk.length < pageSize) break;
+                from += pageSize;
+            }
+
+            return allRows;
         },
         enabled: (!attendanceRecords || attendanceRecords.length === 0) && rpcData === null,
         staleTime: 5 * 60 * 1000,
@@ -246,7 +267,8 @@ export const ClassAnalyticsSection: React.FC<ClassAnalyticsSectionProps> = ({
                 <button
                     type="button"
                     onClick={() => setIsOpen(!isOpen)}
-                    className="flex-1 flex items-center gap-2 text-left cursor-pointer select-none"
+                    aria-expanded={isOpen}
+                    className="flex-1 min-h-[44px] flex items-center gap-2 text-left cursor-pointer select-none"
                 >
                     <BarChartIcon className="w-5 h-5 text-emerald-500" />
                     <h3 className="font-semibold text-slate-900 dark:text-white">Analisis Kelas</h3>
@@ -257,15 +279,17 @@ export const ClassAnalyticsSection: React.FC<ClassAnalyticsSectionProps> = ({
                         onClick={handleRefresh}
                         disabled={isRefreshing}
                         title="Segarkan data analisis kelas"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 transition-all cursor-pointer disabled:opacity-50"
+                        aria-label="Segarkan data analisis kelas"
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 transition-all cursor-pointer disabled:opacity-50"
                     >
                         <RotateCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-emerald-500' : ''}`} />
                     </button>
                     <button
                         type="button"
                         onClick={() => setIsOpen(!isOpen)}
+                        aria-expanded={isOpen}
                         aria-label={isOpen ? "Tutup analisis kelas" : "Buka analisis kelas"}
-                        className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
                     >
                         {isOpen ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
                     </button>
@@ -280,10 +304,10 @@ export const ClassAnalyticsSection: React.FC<ClassAnalyticsSectionProps> = ({
                             <button
                                 type="button"
                                 onClick={() => setSelectedGrade('Semua')}
-                                className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                className={`min-h-[44px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                                     selectedGrade === 'Semua'
                                         ? 'bg-emerald-600 text-white shadow-sm'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                 }`}
                             >
                                 Semua ({classStats.length})
@@ -295,10 +319,10 @@ export const ClassAnalyticsSection: React.FC<ClassAnalyticsSectionProps> = ({
                                         key={grade}
                                         type="button"
                                         onClick={() => setSelectedGrade(grade)}
-                                        className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                        className={`min-h-[44px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                                             selectedGrade === grade
                                                 ? 'bg-emerald-600 text-white shadow-sm'
-                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                         }`}
                                     >
                                         Kelas {grade} ({count})
@@ -407,6 +431,8 @@ export const ClassAnalyticsSection: React.FC<ClassAnalyticsSectionProps> = ({
                             <div className="relative w-full bg-slate-50/50 dark:bg-slate-800/30 rounded-xl p-3 border border-slate-100 dark:border-slate-800/60">
                                 <svg
                                     viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                                    role="img"
+                                    aria-label="Grafik tren kehadiran bulanan"
                                     className="w-full h-40 overflow-visible select-none"
                                 >
                                     <defs>
@@ -439,7 +465,7 @@ export const ClassAnalyticsSection: React.FC<ClassAnalyticsSectionProps> = ({
                                                     x={paddingX - 8}
                                                     y={y + 3}
                                                     textAnchor="end"
-                                                    className="text-[9px] font-medium fill-slate-400 dark:fill-slate-500"
+                                                    className="text-xs font-medium fill-slate-500 dark:fill-slate-400"
                                                 >
                                                     {val}%
                                                 </text>
@@ -490,7 +516,7 @@ export const ClassAnalyticsSection: React.FC<ClassAnalyticsSectionProps> = ({
                                                 x={p.x}
                                                 y={Math.max(p.y - 10, 14)}
                                                 textAnchor="middle"
-                                                className="text-[11px] font-bold fill-emerald-600 dark:fill-emerald-400"
+                                                className="text-xs font-bold fill-emerald-600 dark:fill-emerald-400"
                                             >
                                                 {p.percentage}%
                                             </text>
@@ -499,7 +525,7 @@ export const ClassAnalyticsSection: React.FC<ClassAnalyticsSectionProps> = ({
                                                 x={p.x}
                                                 y={baselineY + 18}
                                                 textAnchor="middle"
-                                                className="text-[11px] font-semibold fill-slate-600 dark:fill-slate-300"
+                                                className="text-xs font-semibold fill-slate-600 dark:fill-slate-300"
                                             >
                                                 {p.month}
                                             </text>

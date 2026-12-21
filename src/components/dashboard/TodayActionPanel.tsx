@@ -37,6 +37,7 @@ interface TodayActionItem {
   badge: string;
   actionLabel: string;
   href: string;
+  state?: Record<string, unknown>;
   tone: ActionTone;
   icon: React.FC<{ className?: string }>;
 }
@@ -146,7 +147,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
         id: 'jurnal',
         title: 'Jurnal Mengajar',
         subtitle: 'Catat materi & kelas',
-        href: '/jurnal',
+        href: '/jadwal?tab=jurnal',
         icon: BookOpenIcon,
         borderHover: 'hover:border-indigo-500/60',
         iconBg: 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/25',
@@ -222,6 +223,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
         badge: `${unreadParentMessages} Pesan`,
         actionLabel: 'Buka Pesan',
         href: `/siswa/${firstMessage.student_id}`,
+        state: { openTab: 'communication' },
         tone: 'info',
         icon: MessageSquareIcon,
       });
@@ -431,11 +433,11 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                 <div
                   role="button"
                   tabIndex={0}
-                  onClick={() => navigate(item.href)}
+                  onClick={() => navigate(item.href, item.state ? { state: item.state } : undefined)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      navigate(item.href);
+                      navigate(item.href, item.state ? { state: item.state } : undefined);
                     }
                   }}
                   className={`flex-1 group cursor-pointer rounded-2xl border ${accent.border} ${accent.bannerBg} ${accent.hoverBorder} p-4 sm:p-5 transition-all duration-150 hover:shadow-xs hover:-translate-y-0.5 active:scale-[0.99] flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
@@ -483,11 +485,11 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                       key={item.id}
                       role="button"
                       tabIndex={0}
-                      onClick={() => navigate(item.href)}
+                      onClick={() => navigate(item.href, item.state ? { state: item.state } : undefined)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          navigate(item.href);
+                          navigate(item.href, item.state ? { state: item.state } : undefined);
                         }
                       }}
                       className={`sm:col-span-2 group cursor-pointer rounded-2xl border ${accent.border} ${accent.bannerBg} ${accent.hoverBorder} p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
@@ -526,11 +528,11 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                     key={item.id}
                     role="button"
                     tabIndex={0}
-                    onClick={() => navigate(item.href)}
+                    onClick={() => navigate(item.href, item.state ? { state: item.state } : undefined)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        navigate(item.href);
+                        navigate(item.href, item.state ? { state: item.state } : undefined);
                       }
                     }}
                     className={`group cursor-pointer rounded-2xl border ${accent.border} ${accent.cardBg} ${accent.hoverBorder} p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}

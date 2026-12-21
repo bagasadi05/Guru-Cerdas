@@ -439,7 +439,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                             </p>
                                         </div>
                                     </div>
-                                    <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0 ${sev.badge}`}>
+                                    <span className={`text-xxs font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0 ${sev.badge}`}>
                                         {ins.badgeLabel}
                                     </span>
                                 </div>
@@ -453,7 +453,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                     <div className="space-y-3 mb-4">
                                         <div className="grid grid-cols-2 gap-2.5 p-3 rounded-2xl bg-white/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/70 shadow-sm">
                                             <div className="px-1">
-                                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                                <span className="block text-xxs font-medium text-slate-500 dark:text-slate-400">
                                                     Kasus {ins.spikeData.className}
                                                 </span>
                                                 <div className="text-xl font-black text-rose-600 dark:text-rose-400 tracking-tight mt-0.5">
@@ -462,7 +462,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                                 </div>
                                             </div>
                                             <div className="px-1 border-l border-slate-200/70 dark:border-slate-800/70 pl-3">
-                                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                                <span className="block text-xxs font-medium text-slate-500 dark:text-slate-400">
                                                     Rata-rata Sekolah
                                                 </span>
                                                 <div className="text-xl font-black text-slate-700 dark:text-slate-300 tracking-tight mt-0.5">
@@ -473,7 +473,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                         </div>
 
                                         <div className="space-y-1.5 px-0.5">
-                                            <div className="flex items-center justify-between text-[11px]">
+                                            <div className="flex items-center justify-between text-xxs">
                                                 <span className="text-slate-500 dark:text-slate-400 font-medium">
                                                     Deviasi terhadap rata-rata sekolah
                                                 </span>
@@ -491,7 +491,7 @@ export const SmartInsightsPanel: React.FC = () => {
 
                                         {ins.spikeData.topClasses && ins.spikeData.topClasses.length > 1 && (
                                             <div className="pt-2 space-y-1.5">
-                                                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
+                                                <span className="block text-xxs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
                                                     Distribusi Kelas Tertinggi
                                                 </span>
                                                 {ins.spikeData.topClasses.map((tc, tcIdx) => (
@@ -501,7 +501,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                                         className="flex items-center justify-between p-2 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/70 hover:border-amber-300 dark:hover:border-amber-700/60 transition-all cursor-pointer"
                                                     >
                                                         <div className="flex items-center gap-2">
-                                                            <span className={`w-5 h-5 rounded-lg text-[10px] font-extrabold flex items-center justify-center ${
+                                                            <span className={`w-5 h-5 rounded-lg text-xxs font-extrabold flex items-center justify-center ${
                                                                 tcIdx === 0
                                                                     ? 'bg-rose-500 text-white'
                                                                     : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
@@ -542,7 +542,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                                                 {stu.name}
                                                             </p>
                                                             <div className="flex items-center gap-1.5 mt-0.5">
-                                                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/60">
+                                                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-xxs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/60">
                                                                     {stu.className}
                                                                 </span>
                                                             </div>
@@ -601,7 +601,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                                             <span className="text-sm font-black text-amber-600 dark:text-amber-400">
                                                                 {cls.score}
                                                             </span>
-                                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
+                                                            <span className="text-xxs font-bold px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
                                                                 {cls.diff} pts
                                                             </span>
                                                         </div>
@@ -614,7 +614,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                                                 style={{ width: `${Math.min(100, Math.max(15, cls.score))}%` }}
                                                             />
                                                         </div>
-                                                        <div className="flex items-center justify-between text-[10px] text-slate-400 font-medium">
+                                                        <div className="flex items-center justify-between text-xxs text-slate-400 font-medium">
                                                             <span>0</span>
                                                             <span className="text-slate-500 dark:text-slate-400">
                                                                 Rata sekolah: {ins.scoreAnomalies?.schoolAvg}
@@ -647,7 +647,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                                             <span className="text-sm font-black text-amber-600 dark:text-amber-400">
                                                                 {cls.rate}%
                                                             </span>
-                                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
+                                                            <span className="text-xxs font-bold px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
                                                                 {cls.diff}%
                                                             </span>
                                                         </div>
@@ -660,7 +660,7 @@ export const SmartInsightsPanel: React.FC = () => {
                                                                 style={{ width: `${Math.min(100, Math.max(10, cls.rate))}%` }}
                                                             />
                                                         </div>
-                                                        <div className="flex items-center justify-between text-[10px] text-slate-400 font-medium">
+                                                        <div className="flex items-center justify-between text-xxs text-slate-400 font-medium">
                                                             <span>0%</span>
                                                             <span className="text-slate-500 dark:text-slate-400">
                                                                 Target: {ins.attendanceAnomalies?.threshold}%

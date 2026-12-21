@@ -40,7 +40,11 @@ export const SessionTimeoutWarning: React.FC<SessionTimeoutWarningProps> = ({
                     }
                 `}>
                     <ClockIcon className={`w-12 h-12 mb-3 ${isUrgent ? 'text-red-500 animate-pulse' : 'text-amber-500'}`} />
-                    <div className={`text-4xl font-bold font-mono ${isUrgent ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                    <div
+                        role="timer"
+                        aria-live={isUrgent ? 'assertive' : 'polite'}
+                        className={`text-4xl font-bold font-mono ${isUrgent ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`}
+                    >
                         {formattedTime}
                     </div>
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">

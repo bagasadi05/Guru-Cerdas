@@ -37,13 +37,47 @@ const INDONESIAN_DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 
 
 export const DEFAULT_KKTP_THRESHOLD = 75;
 
+const MS_PER_DAY = 86_400_000;
+
+function safeMean(values: number[]): number {
+    const valid = values.filter((v) => Number.isFinite(v));
+    return valid.length > 0 ? valid.reduce((sum, v) => sum + v, 0) / valid.length : 0;
+}
+
+/**
+ * Parses YYYY-MM-DD as a local calendar date to avoid UTC off-by-one shifts.
+ * Falls back to standard Date parsing for ISO timestamps with time components.
+ */
+function parseDateLocal(dateStr: string | null | undefined): Date | null {
+    if (!dateStr) return null;
+    const trimmed = dateStr.trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (match) {
+        const y = Number(match[1]);
+        const m = Number(match[2]);
+        const d = Number(match[3]);
+        const dt = new Date(y, m - 1, d);
+        if (Number.isNaN(dt.getTime()) || dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+            return null;
+        }
+        return dt;
+    }
+    const dt = new Date(trimmed);
+    return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+function toLocalDayNumber(date: Date): number {
+    return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / MS_PER_DAY);
+}
+
 /**
  * Calculates a simple linear regression slope (y = mx + c)
  * x: 0, 1, 2, ...
  * y: array of numbers
  */
 export function calculateLinearSlope(values: number[]): number {
-    const n = values.length;
+    const valid = values.filter((v) => Number.isFinite(v));
+    const n = valid.length;
     if (n < 2) return 0;
 
     let sumX = 0;
@@ -53,8 +87,8 @@ export function calculateLinearSlope(values: number[]): number {
 
     for (let i = 0; i < n; i++) {
         sumX += i;
-        sumY += values[i];
-        sumXY += i * values[i];
+        sumY += valid[i];
+        sumXY += i * valid[i];
         sumXX += i * i;
     }
 
@@ -115,11 +149,9 @@ export function calculateStudentRiskScores(
         violationsByStudent.set(v.student_id, list);
     });
 
-    const overdueTasksCount = tasks.filter((t) => {
-        if (t.status === 'done') return false;
-        if (!t.due_date) return false;
-        return new Date(t.due_date).getTime() < Date.now();
-    }).length;
+    // Teacher-level tasks are decoupled from individual student SRI scores.
+    const _tasks = tasks;
+    void _tasks;
 
     return students.map((student) => {
         const studentAtt = attendanceByStudent.get(student.id) || [];
@@ -132,32 +164,34 @@ export function calculateStudentRiskScores(
         const countedAtt = studentAtt.filter((a) => a.status !== 'Libur');
         const hadirCount = countedAtt.filter((a) => a.status === 'Hadir').length;
         const alphaCount = countedAtt.filter((a) => a.status === 'Alpha').length;
-        const attendanceRate = countedAtt.length > 0
+        const attendanceRate: number | null = countedAtt.length > 0
             ? Math.round((hadirCount / countedAtt.length) * 100)
-            : 100;
+            : null;
 
         let attendanceRiskComponent = 0;
 
-        if (attendanceRate < 70) {
-            attendanceRiskComponent += 28;
-            factors.push({
-                category: 'attendance',
-                severity: 'high',
-                title: 'Tingkat Kehadiran Kritis',
-                description: `Kehadiran hanya ${attendanceRate}% (${countedAtt.length - hadirCount} hari tidak hadir).`,
-                scoreContribution: 28,
-            });
-        } else if (attendanceRate < 80) {
-            attendanceRiskComponent += 18;
-            factors.push({
-                category: 'attendance',
-                severity: 'medium',
-                title: 'Kehadiran di Bawah Batas Aman',
-                description: `Kehadiran ${attendanceRate}% (ambang aman >= 85%).`,
-                scoreContribution: 18,
-            });
-        } else if (attendanceRate < 88) {
-            attendanceRiskComponent += 8;
+        if (attendanceRate !== null) {
+            if (attendanceRate < 70) {
+                attendanceRiskComponent += 28;
+                factors.push({
+                    category: 'attendance',
+                    severity: 'high',
+                    title: 'Tingkat Kehadiran Kritis',
+                    description: `Kehadiran hanya ${attendanceRate}% (${countedAtt.length - hadirCount} hari tidak hadir).`,
+                    scoreContribution: 28,
+                });
+            } else if (attendanceRate < 80) {
+                attendanceRiskComponent += 18;
+                factors.push({
+                    category: 'attendance',
+                    severity: 'medium',
+                    title: 'Kehadiran di Bawah Batas Aman',
+                    description: `Kehadiran ${attendanceRate}% (ambang aman >= 85%).`,
+                    scoreContribution: 18,
+                });
+            } else if (attendanceRate < 88) {
+                attendanceRiskComponent += 8;
+            }
         }
 
         if (alphaCount >= 3) {
@@ -181,11 +215,15 @@ export function calculateStudentRiskScores(
         let recentGradeAvg: number | null = null;
         let gradeDropPoints = 0;
 
-        if (studentAca.length > 0) {
-            const sortedAca = [...studentAca].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-            const scores = sortedAca.map((s) => Number(s.score) || 0);
-            const totalScore = scores.reduce((sum, s) => sum + s, 0);
-            recentGradeAvg = Math.round(totalScore / scores.length);
+        const validAca = studentAca.filter((rec) => Number.isFinite(Number(rec.score)));
+        if (validAca.length > 0) {
+            const sortedAca = [...validAca].sort((a, b) => {
+                const ta = parseDateLocal(a.created_at)?.getTime() ?? 0;
+                const tb = parseDateLocal(b.created_at)?.getTime() ?? 0;
+                return ta - tb;
+            });
+            const scores = sortedAca.map((s) => Number(s.score));
+            recentGradeAvg = Math.round(safeMean(scores));
 
             // Baseline score vs KKTP
             if (recentGradeAvg < kktp - 15) {
@@ -214,8 +252,8 @@ export function calculateStudentRiskScores(
                 const firstHalf = scores.slice(0, half);
                 const secondHalf = scores.slice(half);
 
-                const avgFirst = firstHalf.reduce((a, b) => a + b, 0) / firstHalf.length;
-                const avgSecond = secondHalf.reduce((a, b) => a + b, 0) / secondHalf.length;
+                const avgFirst = safeMean(firstHalf);
+                const avgSecond = safeMean(secondHalf);
                 const drop = avgFirst - avgSecond;
 
                 if (drop >= 8) {
@@ -237,7 +275,10 @@ export function calculateStudentRiskScores(
 
         // ── 3. Discipline & Violations (Weight: 20 pts max) ──
         let violationRiskComponent = 0;
-        const totalViolationPoints = studentVio.reduce((sum, v) => sum + (Number(v.points) || 0), 0);
+        const totalViolationPoints = studentVio.reduce((sum, v) => {
+            const pts = Number(v.points);
+            return sum + (Number.isFinite(pts) ? pts : 0);
+        }, 0);
 
         if (totalViolationPoints >= 25) {
             violationRiskComponent = 20;
@@ -261,20 +302,8 @@ export function calculateStudentRiskScores(
             violationRiskComponent = 5;
         }
 
-        // ── 4. Task Completion (Weight: 10 pts max) ──
-        let taskRiskComponent = 0;
-        if (overdueTasksCount >= 3) {
-            taskRiskComponent = 10;
-            factors.push({
-                category: 'task',
-                severity: 'medium',
-                title: 'Tugas Kelas Terlambat',
-                description: `${overdueTasksCount} tugas terlewat dari tenggat waktu.`,
-                scoreContribution: 10,
-            });
-        } else if (overdueTasksCount >= 1) {
-            taskRiskComponent = 5;
-        }
+        // ── 4. Task Completion (Decoupled: teacher global tasks are not attributed per-student) ──
+        const taskRiskComponent = 0;
 
         // ── Total Composite Score (0 - 100) ──
         const rawTotalScore = attendanceRiskComponent + academicRiskComponent + violationRiskComponent + taskRiskComponent;
@@ -293,7 +322,7 @@ export function calculateStudentRiskScores(
             predictedTrend = 'critical';
         } else if (gradeDropPoints >= 8 || alphaCount >= 2 || riskScore >= 40) {
             predictedTrend = 'declining';
-        } else if (riskScore < 20 && attendanceRate >= 95 && (recentGradeAvg ?? 0) >= kktp) {
+        } else if (riskScore < 20 && attendanceRate !== null && attendanceRate >= 95 && (recentGradeAvg ?? 0) >= kktp) {
             predictedTrend = 'improving';
         }
 
@@ -308,7 +337,7 @@ export function calculateStudentRiskScores(
                 recentGradeAvg,
                 gradeDropPoints,
                 violationPoints: totalViolationPoints,
-                pendingTasksCount: overdueTasksCount,
+                pendingTasksCount: 0,
             },
             predictedTrend,
         };
@@ -336,8 +365,8 @@ export function analyzeAttendancePatterns(
 
     attendance.forEach((att) => {
         if (!att.date || att.status === 'Libur') return;
-        const dateObj = new Date(att.date);
-        if (isNaN(dateObj.getTime())) return;
+        const dateObj = parseDateLocal(att.date);
+        if (!dateObj) return;
 
         const dayIdx = dateObj.getDay();
         dayStats[dayIdx].total += 1;
@@ -370,7 +399,7 @@ export function analyzeAttendancePatterns(
         }
     });
 
-    // Consecutive absences detection (>= 3 consecutive days for the same student)
+    // Consecutive absences detection (>= 3 consecutive calendar days for the same student)
     const consecutiveAlerts: AttendancePatternAnalysis['consecutiveAbsenceAlerts'] = [];
     const studentAttMap = new Map<string, AnalyticsAttendance[]>();
 
@@ -384,20 +413,41 @@ export function analyzeAttendancePatterns(
         const student = studentMap.get(sid);
         if (!student) return;
 
-        const sorted = [...records]
+        const sorted = records
             .filter((r) => r.status !== 'Libur')
-            .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+            .map((r) => {
+                const parsed = parseDateLocal(r.date);
+                return parsed ? { record: r, dayNum: toLocalDayNumber(parsed) } : null;
+            })
+            .filter((item): item is { record: AnalyticsAttendance; dayNum: number } => item !== null)
+            .sort((a, b) => a.dayNum - b.dayNum);
 
         let run = 0;
         let runStart = '';
         let runEnd = '';
+        let prevDayNum: number | null = null;
 
         for (let i = 0; i < sorted.length; i++) {
-            const isAbsent = sorted[i].status === 'Alpha' || sorted[i].status === 'Sakit';
+            const { record, dayNum } = sorted[i];
+            const isAbsent = record.status === 'Alpha' || record.status === 'Sakit';
             if (isAbsent) {
-                if (run === 0) runStart = sorted[i].date;
-                runEnd = sorted[i].date;
-                run += 1;
+                if (run === 0 || prevDayNum === null || dayNum - prevDayNum > 1) {
+                    if (run >= 3) {
+                        consecutiveAlerts.push({
+                            student,
+                            consecutiveDays: run,
+                            startDate: runStart,
+                            endDate: runEnd,
+                        });
+                    }
+                    run = 1;
+                    runStart = record.date;
+                    runEnd = record.date;
+                } else if (dayNum - prevDayNum === 1) {
+                    run += 1;
+                    runEnd = record.date;
+                }
+                prevDayNum = dayNum;
             } else {
                 if (run >= 3) {
                     consecutiveAlerts.push({
@@ -408,6 +458,7 @@ export function analyzeAttendancePatterns(
                     });
                 }
                 run = 0;
+                prevDayNum = null;
             }
         }
 
@@ -422,17 +473,23 @@ export function analyzeAttendancePatterns(
     });
 
     // Trend calculation
-    const allValid = attendance.filter((a) => a.status !== 'Libur');
+    const allValid = attendance
+        .filter((a) => a.status !== 'Libur')
+        .map((a) => {
+            const parsed = parseDateLocal(a.date);
+            return parsed ? { record: a, time: parsed.getTime() } : null;
+        })
+        .filter((item): item is { record: AnalyticsAttendance; time: number } => item !== null);
     let overallTrend: 'rising' | 'stable' | 'dropping' = 'stable';
 
     if (allValid.length >= 10) {
-        const sorted = [...allValid].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        const sorted = allValid.sort((a, b) => a.time - b.time).map((x) => x.record);
         const mid = Math.floor(sorted.length / 2);
         const early = sorted.slice(0, mid);
         const late = sorted.slice(mid);
 
-        const earlyHadirRate = early.filter((a) => a.status === 'Hadir').length / early.length;
-        const lateHadirRate = late.filter((a) => a.status === 'Hadir').length / late.length;
+        const earlyHadirRate = early.length > 0 ? early.filter((a) => a.status === 'Hadir').length / early.length : 0;
+        const lateHadirRate = late.length > 0 ? late.filter((a) => a.status === 'Hadir').length / late.length : 0;
 
         if (lateHadirRate - earlyHadirRate >= 0.05) {
             overallTrend = 'rising';
@@ -487,9 +544,16 @@ export function forecastAcademicPerformance(
         let kktpRiskCount = 0;
 
         bySubject.forEach((subjRecords, subject) => {
-            const sorted = [...subjRecords].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-            const scores = sorted.map((r) => Number(r.score) || 0);
-            const currentAvg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+            const valid = subjRecords
+                .filter((r) => Number.isFinite(Number(r.score)))
+                .map((r) => ({ record: r, time: parseDateLocal(r.created_at)?.getTime() ?? null }))
+                .filter((item): item is { record: AnalyticsAcademicRecord; time: number } => item.time !== null)
+                .sort((a, b) => a.time - b.time);
+
+            if (valid.length === 0) return;
+
+            const scores = valid.map((item) => Number(item.record.score));
+            const currentAvg = Math.round(safeMean(scores));
 
             const slope = calculateLinearSlope(scores);
             // Project forward by 2 steps
@@ -539,21 +603,24 @@ export function forecastAcademicPerformance(
  * Builds a heuristic offline intervention plan if AI LLM call fails or is offline.
  */
 export function generateFallbackInterventionPlan(
-    assessment: StudentRiskAssessment
+    assessment: StudentRiskAssessment,
+    kktpThreshold: number = DEFAULT_KKTP_THRESHOLD
 ): InterventionPlan {
     const { student, metrics, factors, riskScore, riskLevel } = assessment;
 
     const instructional: string[] = [];
     const counseling: string[] = [];
+    const attRate = metrics.attendanceRate;
 
-    if (metrics.attendanceRate < 80 || metrics.recentAlphaCount > 0) {
+    if ((attRate !== null && attRate < 80) || metrics.recentAlphaCount > 0) {
+        const rateLabel = attRate !== null ? `${attRate}% hadir` : 'data kehadiran belum tersedia';
         counseling.push(
-            `Klarifikasi alasan ketidakhadiran (${metrics.attendanceRate}% hadir, ${metrics.recentAlphaCount} alpha) melalui sesi dialog 1-on-1 empatik.`
+            `Klarifikasi alasan ketidakhadiran (${rateLabel}, ${metrics.recentAlphaCount} alpha) melalui sesi dialog 1-on-1 empatik.`
         );
         counseling.push('Buat lembar komitmen kehadiran bersama siswa.');
     }
 
-    if ((metrics.recentGradeAvg ?? 100) < DEFAULT_KKTP_THRESHOLD || metrics.gradeDropPoints >= 8) {
+    if ((metrics.recentGradeAvg ?? 100) < kktpThreshold || metrics.gradeDropPoints >= 8) {
         instructional.push(
             `Berikan sesi bimbingan belajar remedial terjadwal dengan materi esensial terdiferensiasi.`
         );
@@ -600,9 +667,12 @@ export function generateFallbackInterventionPlan(
  * Generates an actionable AI intervention plan for an at-risk student.
  */
 export async function generateAiInterventionPlan(
-    assessment: StudentRiskAssessment
+    assessment: StudentRiskAssessment,
+    kktpThreshold: number = DEFAULT_KKTP_THRESHOLD
 ): Promise<InterventionPlan> {
-    const fallback = generateFallbackInterventionPlan(assessment);
+    const fallback = generateFallbackInterventionPlan(assessment, kktpThreshold);
+    const attRate = assessment.metrics.attendanceRate;
+    const attendanceLabel = attRate !== null ? `${attRate}%` : 'Belum ada data';
 
     const systemInstruction = `Anda adalah Asisten Pedagogik dan Konseling Guru Cerdas Kurikulum Merdeka Indonesia.
 Analisis profil siswa berisiko dan susun rencana tindakan intervensi konkret, empatik, terarah, dan siap diterapkan.
@@ -621,8 +691,8 @@ Format JSON yang diwajibkan:
 Nama: ${assessment.student.name}
 Skor Risiko (SRI): ${assessment.riskScore}/100 (${assessment.riskLevel.toUpperCase()})
 Tren: ${assessment.predictedTrend}
-Tingkat Kehadiran: ${assessment.metrics.attendanceRate}% (Alpha: ${assessment.metrics.recentAlphaCount})
-Rata-rata Nilai: ${assessment.metrics.recentGradeAvg ?? 'Belum ada'} (Penurunan: ${assessment.metrics.gradeDropPoints} poin)
+Tingkat Kehadiran: ${attendanceLabel} (Alpha: ${assessment.metrics.recentAlphaCount})
+Rata-rata Nilai: ${assessment.metrics.recentGradeAvg ?? 'Belum ada'} (Target KKTP: ${kktpThreshold}, Penurunan: ${assessment.metrics.gradeDropPoints} poin)
 Poin Pelanggaran: ${assessment.metrics.violationPoints}
 Tugas Terlambat: ${assessment.metrics.pendingTasksCount}
 

@@ -34,14 +34,16 @@ interface Step2_FooterProps {
     onPrintGrades?: () => void;
     onDeleteSelected?: () => void;
     isSelectedSemesterLocked?: boolean;
+    isLocked?: boolean;
 }
 
 export const Step2_Footer: React.FC<Step2_FooterProps> = ({
     summaryText, mode, selectedStudentIds, gradedCount, onClearRequest,
     isExporting, exportProgress,
     scores, students, subjectGradeInfo, className, kkm, existingViolations, onShowChart,
-    onShowAdjustment, onGoToAcademicPrint, onPrintGrades, onDeleteSelected, isSelectedSemesterLocked = false
+    onShowAdjustment, onGoToAcademicPrint, onPrintGrades, onDeleteSelected, isSelectedSemesterLocked = false, isLocked = false
 }) => {
+    const effectiveLocked = Boolean(isLocked || isSelectedSemesterLocked);
     const { user } = useAuth();
     const toast = useToast();
     const { activeSemester, activeAcademicYear } = useSemester();
@@ -282,8 +284,8 @@ export const Step2_Footer: React.FC<Step2_FooterProps> = ({
                     {mode === 'subject_grade' && selectedStudentIds.size > 0 && onDeleteSelected && (
                         <Button
                             onClick={onDeleteSelected}
-                            disabled={isSelectedSemesterLocked}
-                            title={isSelectedSemesterLocked ? 'Semester ini sudah dikunci. Nilai tidak bisa dihapus.' : undefined}
+                            disabled={effectiveLocked}
+                            title={effectiveLocked ? 'Semester ini sudah dikunci. Nilai tidak bisa dihapus.' : undefined}
                             className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl font-bold tracking-wide text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm flex items-center justify-center gap-2 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                         >
                             <XCircleIcon className="w-4 h-4 text-white" />

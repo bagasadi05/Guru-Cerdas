@@ -8,9 +8,14 @@ import { useAuth } from '../../hooks/useAuth';
 import { useQueryClient } from '@tanstack/react-query';
 import { UsersIcon, SearchIcon, CheckCircleIcon, CopyIcon, GraduationCapIcon, AlertCircleIcon, SparklesIcon } from '../Icons';
 import { Database } from '../../services/database.types';
+import { fetchAllPages } from '../../utils/fetchAllPages';
 
 type ClassRow = Database['public']['Tables']['classes']['Row'];
 type StudentRow = Database['public']['Tables']['students']['Row'];
+type ImportedStudent = Pick<
+    StudentRow,
+    'id' | 'name' | 'gender' | 'avatar_url' | 'class_id' | 'parent_name' | 'parent_phone' | 'nis' | 'nisn' | 'birth_date'
+>;
 
 interface TeacherData {
     user_id: string;
@@ -19,7 +24,7 @@ interface TeacherData {
 }
 
 interface ClassWithStudents extends ClassRow {
-    students: StudentRow[];
+    students: ImportedStudent[];
 }
 
 interface ImportFromTeacherModalProps {
@@ -51,7 +56,8 @@ export const ImportFromTeacherModal: React.FC<ImportFromTeacherModalProps> = ({ 
         setImportProgress(0);
     };
 
-    const handleClose = () => {
+    const handleClose = (force = false) => {
+        if (!force && step === 'importing') return;
         resetState();
         onClose();
     };
@@ -101,19 +107,21 @@ export const ImportFromTeacherModal: React.FC<ImportFromTeacherModalProps> = ({ 
                 return;
             }
 
-            // Fetch students for each class
-            const { data: studentsData, error: studentsError } = await supabase
-                .from('students')
-                .select('*')
-                .eq('user_id', teacherData.user_id)
-                .eq('status', 'active')
-                .is('deleted_at', null);
-
-            if (studentsError) throw studentsError;
+            // Fetch all active students with explicit columns using pagination
+            const studentsData = await fetchAllPages<ImportedStudent>((from, to) =>
+                supabase
+                    .from('students')
+                    .select('id, name, gender, avatar_url, class_id, parent_name, parent_phone, nis, nisn, birth_date')
+                    .eq('user_id', teacherData.user_id)
+                    .eq('status', 'active')
+                    .is('deleted_at', null)
+                    .order('id', { ascending: true })
+                    .range(from, to)
+            );
 
             const classesWithStudents: ClassWithStudents[] = classesData.map(cls => ({
                 ...cls,
-                students: (studentsData || []).filter(s => s.class_id === cls.id)
+                students: studentsData.filter(s => s.class_id === cls.id)
             }));
 
             setTeacherClasses(classesWithStudents);
@@ -159,9 +167,11 @@ export const ImportFromTeacherModal: React.FC<ImportFromTeacherModalProps> = ({ 
         setIsImporting(true);
         setImportProgress(0);
 
+        const createdClassIds: string[] = [];
+
         try {
             const selectedClassList = teacherClasses.filter(c => selectedClasses.has(c.id));
-            const totalItems = selectedClassList.length + getSelectedStudentCount();
+            const totalItems = Math.max(selectedClassList.length + getSelectedStudentCount(), 1);
             let processedItems = 0;
 
             // Create class mapping (old ID -> new ID)
@@ -170,7 +180,6 @@ export const ImportFromTeacherModal: React.FC<ImportFromTeacherModalProps> = ({ 
             // Step 1: Create new classes for current user
             for (const classData of selectedClassList) {
                 const newClassId = crypto.randomUUID();
-                classIdMap.set(classData.id, newClassId);
 
                 const { error } = await supabase.from('classes').insert({
                     id: newClassId,
@@ -179,39 +188,58 @@ export const ImportFromTeacherModal: React.FC<ImportFromTeacherModalProps> = ({ 
                 });
 
                 if (error) throw error;
+                classIdMap.set(classData.id, newClassId);
+                createdClassIds.push(newClassId);
                 processedItems++;
                 setImportProgress(Math.round((processedItems / totalItems) * 100));
             }
 
-            // Step 2: Create new students for current user
+            // Step 2: Batch-insert new students per class for current user
+            const BATCH_SIZE = 100;
             for (const classData of selectedClassList) {
                 const newClassId = classIdMap.get(classData.id)!;
+                const payloads = classData.students.map((student) => ({
+                    name: student.name,
+                    gender: student.gender,
+                    avatar_url: student.avatar_url,
+                    class_id: newClassId,
+                    user_id: user.id,
+                    parent_name: student.parent_name,
+                    parent_phone: student.parent_phone,
+                    nis: student.nis ?? null,
+                    nisn: student.nisn ?? null,
+                    birth_date: student.birth_date ?? null,
+                    // Don't copy access_code - each teacher should generate their own
+                }));
 
-                for (const student of classData.students) {
-                    const { error } = await supabase.from('students').insert({
-                        name: student.name,
-                        gender: student.gender,
-                        avatar_url: student.avatar_url,
-                        class_id: newClassId,
-                        user_id: user.id,
-                        parent_name: student.parent_name,
-                        parent_phone: student.parent_phone,
-                        // Don't copy access_code - each teacher should generate their own
-                    });
-
+                for (let i = 0; i < payloads.length; i += BATCH_SIZE) {
+                    const batch = payloads.slice(i, i + BATCH_SIZE);
+                    const { error } = await supabase.from('students').insert(batch);
                     if (error) throw error;
-                    processedItems++;
+                    processedItems += batch.length;
                     setImportProgress(Math.round((processedItems / totalItems) * 100));
                 }
             }
 
             // Invalidate queries to refresh data
-            queryClient.invalidateQueries({ queryKey: ['studentsPageData'] });
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['classes'] }),
+                queryClient.invalidateQueries({ queryKey: ['students'] }),
+                queryClient.invalidateQueries({ queryKey: ['classStudentCounts'] }),
+            ]);
 
             toast.success(`Berhasil mengimport ${selectedClasses.size} kelas dan ${getSelectedStudentCount()} siswa!`);
-            handleClose();
+            handleClose(true);
         } catch (error: unknown) {
             console.error('Import error:', error);
+            if (createdClassIds.length > 0) {
+                try {
+                    await supabase.from('students').delete().in('class_id', createdClassIds);
+                    await supabase.from('classes').delete().in('id', createdClassIds);
+                } catch (rollbackError) {
+                    console.error('Rollback error:', rollbackError);
+                }
+            }
             toast.error(`Gagal mengimport data: ${error instanceof Error ? error.message : String(error)}`);
             setStep('select');
         } finally {
@@ -220,7 +248,7 @@ export const ImportFromTeacherModal: React.FC<ImportFromTeacherModalProps> = ({ 
     };
 
     return (
-        <Modal isOpen={isOpen} onClose={handleClose} title="Import Data dari Guru Lain">
+        <Modal isOpen={isOpen} onClose={() => handleClose()} title="Import Data dari Guru Lain">
             <div className="space-y-6">
                 {step === 'search' && (
                     <>
@@ -246,7 +274,11 @@ export const ImportFromTeacherModal: React.FC<ImportFromTeacherModalProps> = ({ 
                                     onChange={(e) => setSearchEmail(e.target.value)}
                                     placeholder="contoh@sekolah.sch.id"
                                     className="pr-12"
-                                    onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && !isSearching) {
+                                            void handleSearch();
+                                        }
+                                    }}
                                 />
                                 <button type="button"
                                     onClick={handleSearch}
@@ -262,7 +294,7 @@ export const ImportFromTeacherModal: React.FC<ImportFromTeacherModalProps> = ({ 
                         </div>
 
                         <div className="flex justify-end gap-2 pt-4">
-                            <Button variant="ghost" onClick={handleClose}>Batal</Button>
+                            <Button variant="ghost" onClick={() => handleClose()}>Batal</Button>
                             <Button onClick={handleSearch} disabled={isSearching}>
                                 {isSearching ? 'Mencari...' : 'Cari Guru'}
                             </Button>

@@ -6,6 +6,9 @@ import StudentsPage from '../../src/components/pages/StudentsPage';
 const retryData = vi.hoisted(() => vi.fn());
 vi.mock('../../src/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'teacher' }, userRole: 'guru', isAdmin: false }) }));
 vi.mock('../../src/hooks/useToast', () => ({ useToast: () => ({ error: vi.fn() }) }));
+vi.mock('../../src/contexts/SemesterContext', () => ({
+  useSemester: () => ({ activeSemester: { name: 'Ganjil' }, activeAcademicYear: { name: '2026/2027' } }),
+}));
 vi.mock('../../src/components/students/useStudentsPageViewModel', () => ({
   useStudentsPageViewModel: () => ({ isLoading: false, isError: true, retryData, viewProps: {} }),
 }));

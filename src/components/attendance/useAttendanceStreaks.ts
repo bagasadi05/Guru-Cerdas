@@ -8,7 +8,13 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../../services/supabase';
+import { fetchAllPages } from '../../utils/fetchAllPages';
 import { AttendanceStatus, AttendanceRow, StudentRow } from '../../types';
+
+const STUDENT_ID_CHUNK_SIZE = 150;
+
+const formatLocalDate = (date: Date): string =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 interface StreakResult {
   studentId: string;
@@ -27,7 +33,7 @@ export const useAttendanceStreaks = (
   user: { id: string } | null,
   students: StudentRow[],
   selectedDate: string,
-  selectedSemester: { start_date: string; end_date: string } | null,
+  selectedSemester: { id?: string; start_date: string; end_date: string } | null,
   selectedClass: string,
 ) => {
   const streakRange = useMemo<StreakRange>(() => {
@@ -37,23 +43,56 @@ export const useAttendanceStreaks = (
     const end = selectedDate;
     const startDate = new Date(`${selectedDate}T00:00:00`);
     startDate.setDate(startDate.getDate() - 30);
-    const start = startDate.toISOString().split('T')[0];
+    const start = formatLocalDate(startDate);
     return { start, end };
   }, [selectedDate, selectedSemester]);
 
+  const semesterId = selectedSemester?.id ?? null;
+
   const { data: attendanceHistory = [] } = useQuery({
-    queryKey: ['attendanceHistory', user?.id, selectedClass, streakRange.start, streakRange.end],
+    queryKey: ['attendanceHistory', user?.id, selectedClass, streakRange.start, streakRange.end, semesterId],
     queryFn: async () => {
       if (!user || !students || students.length === 0) return [];
-      const { data, error } = await supabase
-        .from('attendance')
-        .select('student_id, date, status')
-        .gte('date', streakRange.start)
-        .lte('date', streakRange.end)
-        .in('student_id', students.map(student => student.id))
-        .is('deleted_at', null);
-      if (error) throw error;
-      return (data || []) as unknown as AttendanceRow[];
+      const studentIds = students.map(student => student.id);
+      const allRows: AttendanceRow[] = [];
+
+      const buildQuery = (chunk: string[]) => {
+        let query: any = supabase
+          .from('attendance')
+          .select('id, student_id, date, status')
+          .gte('date', streakRange.start)
+          .lte('date', streakRange.end)
+          .in('student_id', chunk)
+          .is('deleted_at', null);
+        if (semesterId && typeof query?.eq === 'function') {
+          query = query.eq('semester_id', semesterId);
+        }
+        return query;
+      };
+
+      for (let i = 0; i < studentIds.length; i += STUDENT_ID_CHUNK_SIZE) {
+        const chunk = studentIds.slice(i, i + STUDENT_ID_CHUNK_SIZE);
+        const probe = buildQuery(chunk);
+        const ordered = typeof probe?.order === 'function'
+          ? probe.order('id', { ascending: true })
+          : probe;
+        if (typeof ordered?.range === 'function') {
+          const paged = await fetchAllPages<AttendanceRow>((from, to) => {
+            const q = buildQuery(chunk);
+            const o = typeof q?.order === 'function'
+              ? q.order('id', { ascending: true })
+              : q;
+            return o.range(from, to);
+          });
+          allRows.push(...paged);
+        } else {
+          const { data, error } = await ordered;
+          if (error) throw error;
+          allRows.push(...((data || []) as unknown as AttendanceRow[]));
+        }
+      }
+
+      return allRows;
     },
     enabled: !!user && !!students && students.length > 0,
   });
@@ -69,7 +108,7 @@ export const useAttendanceStreaks = (
     });
 
     const parseDate = (dateStr: string) => new Date(`${dateStr}T00:00:00`);
-    const dateKey = (date: Date) => date.toISOString().split('T')[0];
+    const dateKey = (date: Date) => formatLocalDate(date);
 
     return students
       .map((student) => {
@@ -78,8 +117,9 @@ export const useAttendanceStreaks = (
 
         records.sort((a, b) => a.date.localeCompare(b.date));
 
-        const total = records.length;
-        const presentCount = records.filter(record => record.status === AttendanceStatus.Hadir).length;
+        const effectiveRecords = records.filter(record => record.status !== AttendanceStatus.Libur);
+        const total = effectiveRecords.length;
+        const presentCount = effectiveRecords.filter(record => record.status === AttendanceStatus.Hadir).length;
         const attendanceRate = total > 0 ? (presentCount / total) * 100 : 0;
 
         let longestStreak = 0;

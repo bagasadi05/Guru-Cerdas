@@ -46,8 +46,8 @@ export const SetupProgressCard: React.FC<SetupProgressCardProps> = ({ data, user
         const hasGrades = data.academicRecords.length > 0;
 
         return [
-            { id: 'classes', label: 'Tambah kelas', completed: hasClasses, href: '/siswa', ctaLabel: 'Atur Kelas' },
-            { id: 'students', label: 'Tambah data siswa', completed: hasStudents, href: '/siswa', ctaLabel: 'Tambah Siswa' },
+            { id: 'classes', label: 'Tambah kelas', completed: hasClasses, href: '/siswa?tab=kelas', ctaLabel: 'Atur Kelas' },
+            { id: 'students', label: 'Tambah data siswa', completed: hasStudents, href: '/siswa?tab=siswa&action=add', ctaLabel: 'Tambah Siswa' },
             { id: 'schedule', label: 'Atur jadwal mengajar', completed: hasSchedule, href: '/jadwal', ctaLabel: 'Buat Jadwal' },
             { id: 'attendance', label: 'Lakukan absensi pertama', completed: hasAttendance, href: '/absensi', ctaLabel: 'Isi Absensi' },
             { id: 'grades', label: 'Input nilai pertama', completed: hasGrades, href: '/input-massal', ctaLabel: 'Input Nilai' },

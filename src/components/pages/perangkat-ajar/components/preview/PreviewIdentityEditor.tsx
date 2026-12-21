@@ -14,7 +14,7 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
   onClose,
 }) => {
   return (
-    <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm space-y-5 print:hidden animate-in fade-in duration-200">
+    <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm space-y-5 print:hidden">
       <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
         <div>
           <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
@@ -41,10 +41,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
         </h5>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-ministry" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Kementerian / Dinas Pendidikan Pembina
             </label>
             <input
+              id="preview-id-ministry"
               type="text"
               value={identity.ministryName ?? 'KEMENTERIAN AGAMA REPUBLIK INDONESIA'}
               onChange={(e) => onUpdateIdentity({ ministryName: e.target.value })}
@@ -53,10 +54,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-regional" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Kantor Wilayah / Cabang Dinas
             </label>
             <input
+              id="preview-id-regional"
               type="text"
               value={identity.regionalOffice ?? 'KANTOR KEMENTERIAN AGAMA KOTA MADIUN'}
               onChange={(e) => onUpdateIdentity({ regionalOffice: e.target.value })}
@@ -65,10 +67,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-school" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Nama Sekolah / Madrasah
             </label>
             <input
+              id="preview-id-school"
               type="text"
               value={identity.schoolName}
               onChange={(e) => onUpdateIdentity({ schoolName: e.target.value })}
@@ -86,10 +89,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
         </h5>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           <div className="sm:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-address" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Alamat Lengkap (Jalan, Kelurahan, Kecamatan)
             </label>
             <input
+              id="preview-id-address"
               type="text"
               value={identity.schoolAddress}
               onChange={(e) => onUpdateIdentity({ schoolAddress: e.target.value })}
@@ -97,10 +101,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-city" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Kota / Kabupaten
             </label>
             <input
+              id="preview-id-city"
               type="text"
               value={identity.city}
               onChange={(e) => onUpdateIdentity({ city: e.target.value })}
@@ -109,10 +114,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-phone" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Nomor Telepon Kantor
             </label>
             <input
+              id="preview-id-phone"
               type="text"
               value={identity.schoolPhone ?? '(0351) 463765'}
               onChange={(e) => onUpdateIdentity({ schoolPhone: e.target.value })}
@@ -120,10 +126,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-email" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Email Resmi Sekolah / Madrasah
             </label>
             <input
+              id="preview-id-email"
               type="text"
               value={identity.schoolEmail ?? 'mialirsyadkotamadiun@gmail.com'}
               onChange={(e) => onUpdateIdentity({ schoolEmail: e.target.value })}
@@ -131,10 +138,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-website" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Website / Halaman Web
             </label>
             <input
+              id="preview-id-website"
               type="text"
               value={identity.schoolWebsite ?? 'mialirsyadkotamadiun.sch.id'}
               onChange={(e) => onUpdateIdentity({ schoolWebsite: e.target.value })}
@@ -162,10 +170,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
         </h5>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-principal-role" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Sebutan Jabatan Pimpinan
             </label>
             <input
+              id="preview-id-principal-role"
               type="text"
               value={identity.principalRole ?? 'Kepala Madrasah'}
               onChange={(e) => onUpdateIdentity({ principalRole: e.target.value })}
@@ -174,10 +183,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-principal-name" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Nama Lengkap Pimpinan & Gelar
             </label>
             <input
+              id="preview-id-principal-name"
               type="text"
               value={identity.principalName}
               onChange={(e) => onUpdateIdentity({ principalName: e.target.value })}
@@ -186,10 +196,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-principal-nip" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               NIP / NPK Pimpinan
             </label>
             <input
+              id="preview-id-principal-nip"
               type="text"
               value={identity.principalNip}
               onChange={(e) => onUpdateIdentity({ principalNip: e.target.value })}
@@ -198,10 +209,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-sign-date" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Tanggal Pengesahan Dokumen
             </label>
             <input
+              id="preview-id-sign-date"
               type="text"
               value={identity.signatureDate}
               onChange={(e) => onUpdateIdentity({ signatureDate: e.target.value })}
@@ -210,10 +222,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-teacher-role" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Sebutan Jabatan Guru
             </label>
             <input
+              id="preview-id-teacher-role"
               type="text"
               value={identity.teacherRole ?? 'Guru Mata Pelajaran'}
               onChange={(e) => onUpdateIdentity({ teacherRole: e.target.value })}
@@ -222,10 +235,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-teacher-name" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Nama Lengkap Guru Pengampu & Gelar
             </label>
             <input
+              id="preview-id-teacher-name"
               type="text"
               value={identity.teacherName}
               onChange={(e) => onUpdateIdentity({ teacherName: e.target.value })}
@@ -234,10 +248,11 @@ export const PreviewIdentityEditor: React.FC<PreviewIdentityEditorProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="preview-id-teacher-nip" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               NIP / NPK Guru Pengampu
             </label>
             <input
+              id="preview-id-teacher-nip"
               type="text"
               value={identity.teacherNip}
               onChange={(e) => onUpdateIdentity({ teacherNip: e.target.value })}

@@ -55,6 +55,9 @@ function mockSupabase(rows: unknown[] | 'auth-fail', userId = OWNER_ID) {
       if (rows === 'auth-fail') return new Response('{}', { status: 401 });
       return new Response(JSON.stringify({ id: userId }), { status: 200 });
     }
+    if (url.includes('/rest/v1/user_roles')) {
+      return new Response(JSON.stringify([{ role: 'teacher', is_approved: true }]), { status: 200 });
+    }
     if (url.includes('/rest/v1/lesson_plans')) {
       return new Response(JSON.stringify(rows), { status: 200 });
     }
@@ -121,7 +124,7 @@ describe('createDocumentExportHandler', () => {
     vi.stubGlobal('fetch', fetchMock);
     await handler(makeReq(), makeRes().res);
 
-    const restCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/rest/v1/'));
+    const restCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/rest/v1/lesson_plans'));
     expect(restCall?.[0]).toContain(`id=eq.${LESSON_PLAN_ID}`);
     expect(restCall?.[0]).toContain('deleted_at=is.null');
     expect((restCall?.[1] as RequestInit).headers).toMatchObject({ Authorization: 'Bearer valid-token' });

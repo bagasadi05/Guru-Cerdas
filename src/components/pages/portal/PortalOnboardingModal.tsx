@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
     BarChart3,
@@ -12,6 +12,15 @@ import {
 } from 'lucide-react';
 
 export const PORTAL_TUTORIAL_STORAGE_KEY = 'portal_wali_tutorial_seen_v1';
+
+const FOCUSABLE_SELECTOR = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+].join(',');
 
 interface PortalOnboardingModalProps {
     isOpen: boolean;
@@ -104,25 +113,71 @@ export const PortalOnboardingModal: React.FC<PortalOnboardingModalProps> = ({
     onOpenCbt,
 }) => {
     const [stepIdx, setStepIdx] = useState(0);
+    const dialogRef = useRef<HTMLDivElement>(null);
 
-    const handleDismiss = React.useCallback(() => {
+    const handleDismiss = useCallback(() => {
         setStepIdx(0);
         onClose();
     }, [onClose]);
 
     useEffect(() => {
         if (!isOpen) return;
+        const previousActive = document.activeElement as HTMLElement | null;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        const container = dialogRef.current;
+        const getFocusable = () => (
+            container
+                ? Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+                    .filter((el) => el.offsetParent !== null)
+                : []
+        );
+
+        const rafId = window.requestAnimationFrame(() => {
+            const focusable = getFocusable();
+            if (focusable.length > 0) {
+                focusable[0].focus();
+            } else {
+                container?.focus();
+            }
+        });
+
         const handleKey = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
+                e.preventDefault();
                 handleDismiss();
             } else if (e.key === 'ArrowRight') {
                 setStepIdx((prev) => Math.min(STEPS.length - 1, prev + 1));
             } else if (e.key === 'ArrowLeft') {
                 setStepIdx((prev) => Math.max(0, prev - 1));
+            } else if (e.key === 'Tab') {
+                const focusable = getFocusable();
+                if (focusable.length === 0) {
+                    e.preventDefault();
+                    return;
+                }
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                const active = document.activeElement as HTMLElement | null;
+                if (e.shiftKey) {
+                    if (!active || active === first || !container?.contains(active)) {
+                        e.preventDefault();
+                        last.focus();
+                    }
+                } else if (!active || active === last || !container?.contains(active)) {
+                    e.preventDefault();
+                    first.focus();
+                }
             }
         };
         document.addEventListener('keydown', handleKey);
-        return () => document.removeEventListener('keydown', handleKey);
+        return () => {
+            window.cancelAnimationFrame(rafId);
+            document.removeEventListener('keydown', handleKey);
+            document.body.style.overflow = previousOverflow;
+            previousActive?.focus();
+        };
     }, [isOpen, handleDismiss]);
 
     if (!isOpen) return null;
@@ -157,7 +212,9 @@ export const PortalOnboardingModal: React.FC<PortalOnboardingModalProps> = ({
             onClick={handleFinish}
         >
             <div
-                className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+                ref={dialogRef}
+                tabIndex={-1}
+                className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden outline-none"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Top Progress Bar */}

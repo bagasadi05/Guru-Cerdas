@@ -4,7 +4,40 @@ import type { User } from '@supabase/supabase-js';
 import type { AppUser } from '../../../hooks/useAuth';
 import { supabase } from '../../../services/supabase';
 import { type TeacherClassAssignmentRow } from '../../../services/teacherAssignments';
+import { fetchAllPages } from '../../../utils/fetchAllPages';
 import { AttendanceRecord, AttendanceStatus, StudentRow, ClassRow, AttendanceRow, SemesterRow } from '../../../types';
+
+const STUDENT_ID_CHUNK_SIZE = 150;
+
+/** Runs a chunked .in('student_id', ...) query with mock-safe order tie-breaker and pagination. */
+async function runChunkedAttendanceQuery<T>(
+    studentIds: string[],
+    buildQuery: (chunk: string[]) => any,
+): Promise<T[]> {
+    const results: T[] = [];
+    for (let i = 0; i < studentIds.length; i += STUDENT_ID_CHUNK_SIZE) {
+        const chunk = studentIds.slice(i, i + STUDENT_ID_CHUNK_SIZE);
+        const probe = buildQuery(chunk);
+        const ordered = typeof probe?.order === 'function'
+            ? probe.order('id', { ascending: true })
+            : probe;
+        if (typeof ordered?.range === 'function') {
+            const paged = await fetchAllPages<T>((from, to) => {
+                const q = buildQuery(chunk);
+                const o = typeof q?.order === 'function'
+                    ? q.order('id', { ascending: true })
+                    : q;
+                return o.range(from, to);
+            });
+            results.push(...paged);
+        } else {
+            const { data, error } = await ordered;
+            if (error) throw error;
+            results.push(...((data || []) as T[]));
+        }
+    }
+    return results;
+}
 
 interface UseAttendanceDataProps {
     user: AppUser | User | null;
@@ -18,6 +51,7 @@ interface UseAttendanceDataProps {
     setAttendanceRecords: (records: Record<string, AttendanceRecord>) => void;
     setSelectedStudents: (students: Set<string>) => void;
     setIsDirty?: (dirty: boolean) => void;
+    isDirty?: boolean;
 }
 
 export const useAttendanceData = ({
@@ -32,6 +66,7 @@ export const useAttendanceData = ({
     setAttendanceRecords,
     setSelectedStudents,
     setIsDirty,
+    isDirty = false,
 }: UseAttendanceDataProps) => {
     const initialSyncRef = useRef(false);
     const localDirtyRef = useRef(false);
@@ -65,9 +100,10 @@ export const useAttendanceData = ({
     }, [classes, teacherAssignments, user, isAdmin, selectedSemesterId]);
 
     useEffect(() => {
+        if (isDirty || localDirtyRef.current) return;
         if (attendanceClasses.length === 0) { if (selectedClass) setSelectedClass(''); return; }
         if (!attendanceClasses.some(c => c.id === selectedClass)) setSelectedClass(attendanceClasses[0].id);
-    }, [attendanceClasses, selectedClass, setSelectedClass]);
+    }, [attendanceClasses, selectedClass, setSelectedClass, isDirty]);
 
     const { data: students = [], isLoading: isLoadingStudents, error: studentsError, refetch: refetchStudents } = useQuery({
         queryKey: ['studentsForAttendance', user?.id, selectedClass],
@@ -81,13 +117,32 @@ export const useAttendanceData = ({
         staleTime: 60 * 1000,
     });
 
-    const { data: existingAttendance, isSuccess: hasLoadedAttendance } = useQuery({
+    const { data: existingAttendance, isSuccess: hasLoadedAttendance, error: attendanceError } = useQuery({
         queryKey: ['attendanceData', user?.id, selectedClass, selectedDate],
         queryFn: async () => {
             if (!user || !students || students.length === 0) return {};
-            const { data, error } = await supabase.from('attendance').select('id, student_id, status, notes, official_status, teacher_id').eq('date', selectedDate).in('student_id', students.map(s => s.id)).is('deleted_at', null);
-            if (error) throw error;
-            return (data || []).reduce<Record<string, AttendanceRecord>>((acc, r: any) => { acc[r.student_id] = { id: r.id, status: r.status as AttendanceStatus, note: r.notes || '' }; return acc; }, {});
+            const studentIds = students.map(s => s.id);
+            const rows = await runChunkedAttendanceQuery<any>(studentIds, (chunk) => {
+                let query: any = supabase
+                    .from('attendance')
+                    .select('id, student_id, status, notes, official_status, teacher_id')
+                    .eq('date', selectedDate)
+                    .in('student_id', chunk)
+                    .is('deleted_at', null);
+                if (selectedSemesterId && typeof query?.eq === 'function') {
+                    query = query.eq('semester_id', selectedSemesterId);
+                }
+                return query;
+            });
+            return rows.reduce<Record<string, AttendanceRecord>>((acc, r: any) => {
+                acc[r.student_id] = {
+                    id: r.id,
+                    status: r.status as AttendanceStatus,
+                    note: r.notes || '',
+                    official_status: r.official_status ?? undefined,
+                };
+                return acc;
+            }, {});
         },
         enabled: !!user && !!selectedClass && !!selectedDate && students.length > 0,
     });
@@ -118,13 +173,25 @@ export const useAttendanceData = ({
         return s > e ? null : { start: s, end: e };
     }, [calendarMonth, selectedSemester]);
 
-    const { data: calendarAttendance = [] } = useQuery({
-        queryKey: ['attendanceCalendar', user?.id, selectedClass, calendarRange?.start, calendarRange?.end],
+    const { data: calendarAttendance = [], error: calendarAttendanceError } = useQuery({
+        queryKey: ['attendanceCalendar', user?.id, selectedClass, calendarRange?.start, calendarRange?.end, selectedSemesterId],
         queryFn: async () => {
             if (!user || !calendarRange || !students.length) return [];
-            const { data, error } = await supabase.from('attendance').select('student_id, date, status').in('student_id', students.map(s => s.id)).gte('date', calendarRange.start).lte('date', calendarRange.end).is('deleted_at', null);
-            if (error) throw error;
-            return (data || []) as unknown as AttendanceRow[];
+            const studentIds = students.map(s => s.id);
+            const rows = await runChunkedAttendanceQuery<AttendanceRow>(studentIds, (chunk) => {
+                let query: any = supabase
+                    .from('attendance')
+                    .select('id, student_id, date, status')
+                    .in('student_id', chunk)
+                    .gte('date', calendarRange.start)
+                    .lte('date', calendarRange.end)
+                    .is('deleted_at', null);
+                if (selectedSemesterId && typeof query?.eq === 'function') {
+                    query = query.eq('semester_id', selectedSemesterId);
+                }
+                return query;
+            });
+            return rows;
         },
         enabled: !!user && !!selectedClass && !!calendarRange && students.length > 0,
     });
@@ -134,6 +201,8 @@ export const useAttendanceData = ({
         teacherAssignments,
         attendanceClasses,
         students, isLoadingStudents, studentsError, refetchStudents,
+        attendanceError,
+        calendarAttendanceError,
         calendarRange,
         calendarAttendance,
         initialSyncRef,

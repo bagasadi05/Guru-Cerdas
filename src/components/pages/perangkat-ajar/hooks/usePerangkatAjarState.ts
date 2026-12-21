@@ -51,6 +51,22 @@ const ACTIVE_PROTA_KEY = 'guru_cerdas_perangkat_ajar_active_prota_id';
 const HEADER_AUTOSAVE_DELAY_MS = 800;
 const UNDO_WINDOW_MS = 10_000;
 
+const safeGetStorage = (storage: 'local' | 'session', key: string): string | null => {
+  try {
+    return (storage === 'local' ? localStorage : sessionStorage).getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const safeSetStorage = (storage: 'local' | 'session', key: string, value: string): void => {
+  try {
+    (storage === 'local' ? localStorage : sessionStorage).setItem(key, value);
+  } catch {
+    // Ignore storage quota/security errors
+  }
+};
+
 interface UsePerangkatAjarStateOptions {
   mode: PerangkatAjarMode;
   onSelectMode: (mode: PerangkatAjarMode) => void;
@@ -82,7 +98,7 @@ export function usePerangkatAjarState({
   const [promesCellsSem1, setPromesCellsSem1] = useState<MatrixCell[]>([]);
   const [promesCellsSem2, setPromesCellsSem2] = useState<MatrixCell[]>([]);
   const [protaId, setProtaId] = useState<string>(() => {
-    const cached = localStorage.getItem(ACTIVE_PROTA_KEY);
+    const cached = safeGetStorage('local', ACTIVE_PROTA_KEY);
     return cached && UUID_REGEX.test(cached) ? cached : crypto.randomUUID();
   });
   const [protaList, setProtaList] = useState<ProtaSummary[]>([]);
@@ -90,6 +106,7 @@ export function usePerangkatAjarState({
   // Save/Sync status indicator
   const [isSaving, setIsSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
+  const [isHeaderDirty, setIsHeaderDirty] = useState(false);
 
   // Quick Setup Wizard state
   const [isWizardOpen, setIsWizardOpen] = useState(false);
@@ -104,6 +121,15 @@ export function usePerangkatAjarState({
   }, [protaItems]);
 
   const savedHeaderKeyRef = useRef<string | null>(null);
+  const saveSeqRef = useRef(0);
+  const headerAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelPendingHeaderAutosave = useCallback(() => {
+    if (headerAutosaveTimerRef.current) {
+      clearTimeout(headerAutosaveTimerRef.current);
+      headerAutosaveTimerRef.current = null;
+    }
+  }, []);
 
   // Document Identity
   const [identity, setIdentity] = useState<DocumentIdentity>(() => {
@@ -219,19 +245,38 @@ export function usePerangkatAjarState({
   // Prota Auto-save
   const triggerProtaSave = useCallback(
     (itemsToSave: ProtaItem[]) => {
+      const seq = ++saveSeqRef.current;
+      const keyToSave = headerKeyOf(currentHeader);
+      const targetDocId = currentHeader.id;
       setIsSaving(true);
-      savedHeaderKeyRef.current = headerKeyOf(currentHeader);
+      setIsHeaderDirty(true);
       saveProta({ ...currentHeader, userId }, itemsToSave)
         .then(() => {
-          setLastSaved(new Date());
+          if (saveSeqRef.current === seq) {
+            savedHeaderKeyRef.current = keyToSave;
+            setIsHeaderDirty(false);
+            setLastSaved(new Date());
+          }
           refreshProtaList();
         })
         .catch((err) => {
           console.warn('[PerangkatAjarPage] Auto-save prota failed:', err);
+          if (saveSeqRef.current === seq) {
+            setIsHeaderDirty(true);
+          }
+          toast.error(
+            err instanceof Error
+              ? `Gagal menyimpan Prota otomatis: ${err.message}`
+              : `Gagal menyimpan Prota ${targetDocId ? '' : ''}otomatis. Tekan Simpan Semua.`
+          );
         })
-        .finally(() => setIsSaving(false));
+        .finally(() => {
+          if (saveSeqRef.current === seq) {
+            setIsSaving(false);
+          }
+        });
     },
-    [currentHeader, userId, refreshProtaList]
+    [currentHeader, userId, refreshProtaList, toast]
   );
 
   // Prota Sub-hook
@@ -303,18 +348,24 @@ export function usePerangkatAjarState({
       cellsSem2: MatrixCell[],
       limit: number
     ) => {
+      cancelPendingHeaderAutosave();
       promesDomain.flushPendingPromesSaves();
-      savedHeaderKeyRef.current = headerKeyOf(header);
+      const seq = ++saveSeqRef.current;
+      const keyToSave = headerKeyOf(header);
       const savedId = await saveProta(header, items);
       await Promise.all([
         savePromes(buildPromesHeader(1, savedId, limit), cellsSem1),
         savePromes(buildPromesHeader(2, savedId, limit), cellsSem2),
       ]);
-      setLastSaved(new Date());
+      if (saveSeqRef.current === seq) {
+        savedHeaderKeyRef.current = keyToSave;
+        setIsHeaderDirty(false);
+        setLastSaved(new Date());
+      }
       refreshProtaList();
       return savedId;
     },
-    [buildPromesHeader, promesDomain, refreshProtaList]
+    [buildPromesHeader, cancelPendingHeaderAutosave, promesDomain, refreshProtaList]
   );
 
   const applyDocument = useCallback(
@@ -325,7 +376,9 @@ export function usePerangkatAjarState({
       ]);
       if (!isCurrent()) return;
 
+      cancelPendingHeaderAutosave();
       savedHeaderKeyRef.current = headerKeyOf(header);
+      setIsHeaderDirty(false);
       setProtaId(header.id);
       setAcademicYear(header.academicYear || DEFAULT_ACADEMIC_YEAR);
       setSubject(header.subject);
@@ -339,13 +392,9 @@ export function usePerangkatAjarState({
       setPromesCellsSem1(promesRes1.cells);
       setPromesCellsSem2(promesRes2.cells);
       setUndo(null);
-      try {
-        localStorage.setItem(ACTIVE_PROTA_KEY, header.id);
-      } catch (_err) {
-        void _err;
-      }
+      safeSetStorage('local', ACTIVE_PROTA_KEY, header.id);
     },
-    []
+    [cancelPendingHeaderAutosave]
   );
 
   // Initial document load
@@ -381,9 +430,16 @@ export function usePerangkatAjarState({
   useEffect(() => {
     if (!hasLoadedInitial || savedHeaderKeyRef.current === headerKey) return;
     if (!isKnownDocument && protaItemsRef.current.length === 0) return;
-    const timer = setTimeout(() => triggerProtaSave(protaItemsRef.current), HEADER_AUTOSAVE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [headerKey, hasLoadedInitial, isKnownDocument, triggerProtaSave]);
+    setIsHeaderDirty(true);
+    cancelPendingHeaderAutosave();
+    headerAutosaveTimerRef.current = setTimeout(() => {
+      headerAutosaveTimerRef.current = null;
+      triggerProtaSave(protaItemsRef.current);
+    }, HEADER_AUTOSAVE_DELAY_MS);
+    return () => {
+      cancelPendingHeaderAutosave();
+    };
+  }, [headerKey, hasLoadedInitial, isKnownDocument, triggerProtaSave, cancelPendingHeaderAutosave]);
 
   // Schedule Batch Sub-hook
   const scheduleBatchDomain = usePerangkatAjarScheduleBatch({
@@ -426,7 +482,7 @@ export function usePerangkatAjarState({
     if (mode !== 'prota-promes' || !hasLoadedInitial || protaItems.length > 0) return;
     if (firstVisitHandledRef.current) return;
     const sessionKey = `guru_cerdas_prota_wizard_dismissed_${user?.id || 'guest'}`;
-    if (sessionStorage.getItem(sessionKey)) return;
+    if (safeGetStorage('session', sessionKey)) return;
     firstVisitHandledRef.current = true;
 
     let isMounted = true;
@@ -445,7 +501,7 @@ export function usePerangkatAjarState({
           openFallbackWizard();
           return;
         }
-        sessionStorage.setItem(sessionKey, 'true');
+        safeSetStorage('session', sessionKey, 'true');
         scheduleBatchDomain.setSchedulePlans(plans);
         scheduleBatchDomain.setScheduleStatus('ready');
         scheduleBatchDomain.setIsScheduleBatchOpen(true);
@@ -540,6 +596,8 @@ export function usePerangkatAjarState({
 
   const handleSwitchDocument = async (id: string) => {
     if (id === protaId) return;
+    cancelPendingHeaderAutosave();
+    saveSeqRef.current += 1;
     promesDomain.flushPendingPromesSaves();
     try {
       const { header, items } = await loadProta(id);
@@ -563,10 +621,11 @@ export function usePerangkatAjarState({
   const handleCloseWizard = () => {
     setIsWizardOpen(false);
     const sessionKey = `guru_cerdas_prota_wizard_dismissed_${user?.id || 'guest'}`;
-    sessionStorage.setItem(sessionKey, 'true');
+    safeSetStorage('session', sessionKey, 'true');
   };
 
   const handleApplyWizard = async (data: WizardApplyData) => {
+    cancelPendingHeaderAutosave();
     promesDomain.flushPendingPromesSaves();
     const isReplacing = data.target === 'replace';
     if (isReplacing && protaItems.length > 0) {
@@ -615,11 +674,7 @@ export function usePerangkatAjarState({
         data.promesCellsSem2,
         data.weeklyJpQuota
       );
-      try {
-        localStorage.setItem(ACTIVE_PROTA_KEY, targetId);
-      } catch (_err) {
-        void _err;
-      }
+      safeSetStorage('local', ACTIVE_PROTA_KEY, targetId);
 
       setIsWizardOpen(false);
       onNavigateToTab('prota');
@@ -637,7 +692,9 @@ export function usePerangkatAjarState({
 
   const handleDeleteDocument = async () => {
     if (!isKnownDocument && protaItems.length === 0) return;
-    promesDomain.flushPendingPromesSaves();
+    cancelPendingHeaderAutosave();
+    saveSeqRef.current += 1;
+    promesDomain.clearPendingPromesSaves();
     const deletedDocument = {
       header: { ...currentHeader, userId },
       items: protaItems,
@@ -659,6 +716,7 @@ export function usePerangkatAjarState({
     } else {
       const blankId = crypto.randomUUID();
       savedHeaderKeyRef.current = null;
+      setIsHeaderDirty(false);
       setProtaId(blankId);
       setSubject('');
       setGradeLevel('');
@@ -757,6 +815,7 @@ export function usePerangkatAjarState({
     handlePublishSchoolKaldik: kaldikDomain.handlePublishSchoolKaldik,
     // Sync & saving
     isSaving,
+    isDirty: isHeaderDirty || promesDomain.isPromesDirty,
     lastSaved,
     handleSaveAll,
     flushPendingPromesSaves: promesDomain.flushPendingPromesSaves,

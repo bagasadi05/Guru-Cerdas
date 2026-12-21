@@ -46,7 +46,7 @@ export const PreviewKopSurat: React.FC<PreviewKopSuratProps> = ({
             <p className="text-[10px] sm:text-[11px] text-slate-700 mt-0.5 leading-snug">
               {identity.schoolAddress || 'Jl. Diponegoro No. 112B, Madiun Lor, Kec. Manguharjo, Kota Madiun, Jawa Timur 63122'}
             </p>
-            <p className="text-[9px] sm:text-[10px] text-slate-500 mt-0.5 font-sans">
+            <p className="text-[9px] sm:text-[10px] text-slate-700 mt-0.5 font-sans">
               {[
                 identity.schoolPhone ? `Telp: ${identity.schoolPhone}` : 'Telp: (0351) 463765',
                 identity.schoolEmail ? `Email: ${identity.schoolEmail}` : 'Email: mialirsyadkotamadiun@gmail.com',
@@ -87,30 +87,30 @@ export const PreviewKopSurat: React.FC<PreviewKopSuratProps> = ({
       <div className="text-[11px] flex justify-between items-start mb-3 border border-slate-300 p-2 rounded bg-slate-50/50 w-full">
         <div className="space-y-1">
           <div className="flex">
-            <span className="w-28 font-medium text-slate-600">Satuan Pendidikan</span>
+            <span className="w-28 font-medium text-slate-700">Satuan Pendidikan</span>
             <span>: <strong>{identity.schoolName || 'MI AL IRSYAD KOTA MADIUN'}</strong></span>
           </div>
           <div className="flex">
-            <span className="w-28 font-medium text-slate-600">Mata Pelajaran</span>
+            <span className="w-28 font-medium text-slate-700">Mata Pelajaran</span>
             <span>: <strong>{identity.subject}</strong></span>
           </div>
           <div className="flex">
-            <span className="w-28 font-medium text-slate-600">Kelas / Fase</span>
+            <span className="w-28 font-medium text-slate-700">Kelas / Fase</span>
             <span>: {identity.gradeLevel} {identity.phase ? `(${identity.phase})` : ''}</span>
           </div>
         </div>
 
         <div className="space-y-1">
           <div className="flex">
-            <span className="w-24 font-medium text-slate-600">Kurikulum</span>
+            <span className="w-24 font-medium text-slate-700">Kurikulum</span>
             <span>: {identity.curriculum === 'K13' ? 'Kurikulum 2013' : 'Kurikulum Merdeka'}</span>
           </div>
           <div className="flex">
-            <span className="w-24 font-medium text-slate-600">Tahun Ajaran</span>
+            <span className="w-24 font-medium text-slate-700">Tahun Ajaran</span>
             <span>: {identity.academicYear}</span>
           </div>
           <div className="flex">
-            <span className="w-24 font-medium text-slate-600">Semester</span>
+            <span className="w-24 font-medium text-slate-700">Semester</span>
             <span>: {selectedDoc === 'PROTA' ? '1 (Ganjil) & 2 (Genap)' : (currentPromesSemester === 1 ? '1 (Ganjil)' : '2 (Genap)')}</span>
           </div>
         </div>

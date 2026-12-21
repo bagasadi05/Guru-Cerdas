@@ -10,6 +10,13 @@ import {
 import { AttendanceCalendar } from '../../attendance/AttendanceCalendar';
 import { AttendanceStatus } from '../../../types';
 import type { AttendanceSummary, PortalAttendance } from './types';
+import {
+    formatPortalDate,
+    formatPortalMonth,
+    normalizeAttendanceStatus,
+    parsePortalDate,
+    type NormalizedAttendanceStatus,
+} from './portalSelectors';
 
 interface PortalAttendanceTabProps {
     attendance: PortalAttendance[];
@@ -24,35 +31,35 @@ interface AttendanceInsight {
     tone: 'good' | 'watch' | 'alert';
 }
 
-const monthFormatter = new Intl.DateTimeFormat('id-ID', {
-    month: 'long',
-    year: 'numeric',
-});
-
-const dateFormatter = new Intl.DateTimeFormat('id-ID', {
+const LONG_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-});
+};
 
-const compactDateFormatter = new Intl.DateTimeFormat('id-ID', {
+const COMPACT_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-});
+};
 
-const statusToneMap: Record<PortalAttendance['status'], string> = {
+const statusToneMap: Record<NormalizedAttendanceStatus, string> = {
     Hadir: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
     Izin: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
     Sakit: 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300',
     Alpha: 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300',
+    Lainnya: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
 };
 
-const toDate = (value: string) => new Date(`${value}T00:00:00`);
+const getStatusTone = (status?: string | null): string => (
+    statusToneMap[normalizeAttendanceStatus(status)] ?? statusToneMap.Lainnya
+);
 
 const sortAttendanceDesc = (records: PortalAttendance[]) => (
-    [...records].sort((left, right) => toDate(right.date).getTime() - toDate(left.date).getTime())
+    [...records].sort((left, right) => (
+        (parsePortalDate(right.date)?.getTime() ?? 0) - (parsePortalDate(left.date)?.getTime() ?? 0)
+    ))
 );
 
 const getAttendanceInsights = (
@@ -73,9 +80,9 @@ const getAttendanceInsights = (
     const presentRate = totalRecorded > 0 ? Math.round((summary.present / totalRecorded) * 100) : 0;
     const sortedRecords = sortAttendanceDesc(attendance);
     const recentRecords = sortedRecords.slice(0, 6);
-    const recentNonPresent = recentRecords.filter((record) => record.status !== 'Hadir').length;
-    const recentAbsent = recentRecords.filter((record) => record.status === 'Alpha').length;
-    const latestNonPresent = sortedRecords.find((record) => record.status !== 'Hadir');
+    const recentNonPresent = recentRecords.filter((record) => normalizeAttendanceStatus(record.status) !== 'Hadir').length;
+    const recentAbsent = recentRecords.filter((record) => normalizeAttendanceStatus(record.status) === 'Alpha').length;
+    const latestNonPresent = sortedRecords.find((record) => normalizeAttendanceStatus(record.status) !== 'Hadir');
 
     const insights: AttendanceInsight[] = [];
 
@@ -136,7 +143,7 @@ const getAttendanceInsights = (
             id: 'attendance-stable',
             title: 'Kehadiran relatif stabil',
             description: latestNonPresent
-                ? `Secara umum kehadiran cukup terjaga. Catatan terakhir yang perlu dicermati adalah status ${latestNonPresent.status.toLowerCase()} pada ${compactDateFormatter.format(toDate(latestNonPresent.date))}.`
+                ? `Secara umum kehadiran cukup terjaga. Catatan terakhir yang perlu dicermati adalah status ${normalizeAttendanceStatus(latestNonPresent.status).toLowerCase()} pada ${formatPortalDate(latestNonPresent.date, COMPACT_DATE_OPTIONS)}.`
                 : 'Mayoritas catatan menunjukkan pola hadir yang cukup konsisten pada semester ini.',
             action: 'Tetap cek kalender presensi secara berkala agar perubahan pola cepat terdeteksi.',
             tone: 'good',
@@ -151,14 +158,15 @@ export const PortalAttendanceTab: React.FC<PortalAttendanceTabProps> = ({ attend
     const defaultSelectedDate = sortedAttendance[0]?.date ?? null;
     const [selectedDate, setSelectedDate] = useState<string | undefined>(defaultSelectedDate ?? undefined);
     const [visibleMonth, setVisibleMonth] = useState<Date>(() => (
-        defaultSelectedDate ? toDate(defaultSelectedDate) : new Date()
+        parsePortalDate(defaultSelectedDate) ?? new Date()
     ));
 
     useEffect(() => {
         const timer = window.setTimeout(() => {
             setSelectedDate(defaultSelectedDate ?? undefined);
-            if (defaultSelectedDate) {
-                setVisibleMonth(toDate(defaultSelectedDate));
+            const parsed = parsePortalDate(defaultSelectedDate);
+            if (parsed) {
+                setVisibleMonth(parsed);
             }
         }, 0);
 
@@ -172,7 +180,8 @@ export const PortalAttendanceTab: React.FC<PortalAttendanceTabProps> = ({ attend
 
     const currentMonthRecords = useMemo(() => (
         attendance.filter((record) => {
-            const recordDate = toDate(record.date);
+            const recordDate = parsePortalDate(record.date);
+            if (!recordDate) return false;
             return (
                 recordDate.getMonth() === visibleMonth.getMonth() &&
                 recordDate.getFullYear() === visibleMonth.getFullYear()
@@ -181,10 +190,10 @@ export const PortalAttendanceTab: React.FC<PortalAttendanceTabProps> = ({ attend
     ), [attendance, visibleMonth]);
 
     const currentMonthSummary = useMemo(() => ({
-        present: currentMonthRecords.filter((record) => record.status === 'Hadir').length,
-        permission: currentMonthRecords.filter((record) => record.status === 'Izin').length,
-        sick: currentMonthRecords.filter((record) => record.status === 'Sakit').length,
-        absent: currentMonthRecords.filter((record) => record.status === 'Alpha').length,
+        present: currentMonthRecords.filter((record) => normalizeAttendanceStatus(record.status) === 'Hadir').length,
+        permission: currentMonthRecords.filter((record) => normalizeAttendanceStatus(record.status) === 'Izin').length,
+        sick: currentMonthRecords.filter((record) => normalizeAttendanceStatus(record.status) === 'Sakit').length,
+        absent: currentMonthRecords.filter((record) => normalizeAttendanceStatus(record.status) === 'Alpha').length,
     }), [currentMonthRecords]);
 
     const attendanceRate = useMemo(() => {
@@ -238,14 +247,14 @@ export const PortalAttendanceTab: React.FC<PortalAttendanceTabProps> = ({ attend
                             </p>
                         </div>
                         <div className="text-sm text-slate-500 dark:text-slate-400">
-                            Bulan aktif: {monthFormatter.format(visibleMonth)}
+                            Bulan aktif: {formatPortalMonth(visibleMonth.toISOString())}
                         </div>
                     </div>
                     <div className="mt-5">
                         <AttendanceCalendar
                             records={attendance.map((record) => ({
                                 date: record.date,
-                                status: record.status as AttendanceStatus,
+                                status: normalizeAttendanceStatus(record.status) as AttendanceStatus,
                             }))}
                             selectedDate={selectedDate}
                             onDateClick={setSelectedDate}
@@ -266,13 +275,13 @@ export const PortalAttendanceTab: React.FC<PortalAttendanceTabProps> = ({ attend
                                     <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/70">
                                         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Tanggal</p>
                                         <p className="mt-2 text-base font-semibold text-slate-900 dark:text-white">
-                                            {dateFormatter.format(toDate(selectedRecord.date))}
+                                            {formatPortalDate(selectedRecord.date, LONG_DATE_OPTIONS)}
                                         </p>
                                     </div>
                                     <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/70">
                                         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Status</p>
-                                        <span className={`mt-2 inline-flex rounded-full px-3 py-1 text-sm font-semibold ${statusToneMap[selectedRecord.status]}`}>
-                                            {selectedRecord.status}
+                                        <span className={`mt-2 inline-flex rounded-full px-3 py-1 text-sm font-semibold ${getStatusTone(selectedRecord.status)}`}>
+                                            {normalizeAttendanceStatus(selectedRecord.status)}
                                         </span>
                                     </div>
                                     <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/70">
@@ -363,20 +372,23 @@ export const PortalAttendanceTab: React.FC<PortalAttendanceTabProps> = ({ attend
                 <div className="mt-5 space-y-3">
                     {sortedAttendance.length === 0 ? (
                         <p className="text-sm text-slate-500 dark:text-slate-400">Belum ada data kehadiran untuk semester ini.</p>
-                    ) : sortedAttendance.slice(0, 8).map((record) => (
-                        <button
-                            key={record.id}
-                            type="button"
-                            onClick={() => setSelectedDate(record.date)}
-                            className="flex w-full items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left transition hover:border-slate-300 hover:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:hover:border-slate-600 dark:hover:bg-slate-800"
-                        >
-                            <div className="min-w-0 flex-1">
-                                <p className="font-medium text-slate-900 dark:text-white">{dateFormatter.format(toDate(record.date))}</p>
-                                <p className="text-xs text-slate-500 dark:text-slate-400">{record.notes || 'Tidak ada catatan tambahan.'}</p>
-                            </div>
-                            <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusToneMap[record.status]}`}>{record.status}</span>
-                        </button>
-                    ))}
+                    ) : sortedAttendance.slice(0, 8).map((record) => {
+                        const statusLabel = normalizeAttendanceStatus(record.status);
+                        return (
+                            <button
+                                key={record.id}
+                                type="button"
+                                onClick={() => setSelectedDate(record.date)}
+                                className="flex w-full items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left transition hover:border-slate-300 hover:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:hover:border-slate-600 dark:hover:bg-slate-800"
+                            >
+                                <div className="min-w-0 flex-1">
+                                    <p className="font-medium text-slate-900 dark:text-white">{formatPortalDate(record.date, LONG_DATE_OPTIONS)}</p>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">{record.notes || 'Tidak ada catatan tambahan.'}</p>
+                                </div>
+                                <span className={`rounded-full px-3 py-1 text-xs font-bold ${getStatusTone(record.status)}`}>{statusLabel}</span>
+                            </button>
+                        );
+                    })}
                 </div>
             </section>
         </div>

@@ -73,6 +73,11 @@ export const AttendanceExportModal: React.FC<AttendanceExportModalProps> = ({
         return selectedExportClasses.includes(classId);
     };
 
+    const isPeriodInvalid = exportPeriod === 'monthly'
+        ? !/^\d{4}-\d{2}$/.test(exportMonth)
+        : !exportSemesterId;
+    const isExportDisabled = isExporting || classes.length === 0 || selectedExportClasses.includes('_none_') || isPeriodInvalid;
+
     return (
         <Modal title="Export Laporan Absensi" isOpen={isOpen} onClose={onClose}>
             <div className="space-y-4">
@@ -80,10 +85,11 @@ export const AttendanceExportModal: React.FC<AttendanceExportModalProps> = ({
 
                 {/* Class Filter (Multi-select) */}
                 <div>
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Pilih Kelas</label>
-                    <div className="max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-md p-2 space-y-1 bg-white dark:bg-slate-900">
-                        <label className="flex items-center gap-3 cursor-pointer p-2 hover:bg-slate-50 dark:hover:bg-slate-800 rounded transition-colors">
+                    <span id="export-class-filter-label" className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Pilih Kelas</span>
+                    <div role="group" aria-labelledby="export-class-filter-label" className="max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-md p-2 space-y-1 bg-white dark:bg-slate-900">
+                        <label htmlFor="export-class-all" className="flex items-center gap-3 cursor-pointer p-2 hover:bg-slate-50 dark:hover:bg-slate-800 rounded transition-colors">
                             <input
+                                id="export-class-all"
                                 type="checkbox"
                                 checked={isAllSelected}
                                 onChange={(e) => {
@@ -96,8 +102,9 @@ export const AttendanceExportModal: React.FC<AttendanceExportModalProps> = ({
                         </label>
                         <div className="h-px bg-slate-100 dark:bg-slate-800 my-1"></div>
                         {classes.map(c => (
-                            <label key={c.id} className="flex items-center gap-3 cursor-pointer p-2 hover:bg-slate-50 dark:hover:bg-slate-800 rounded transition-colors ml-2">
+                            <label key={c.id} htmlFor={`export-class-${c.id}`} className="flex items-center gap-3 cursor-pointer p-2 hover:bg-slate-50 dark:hover:bg-slate-800 rounded transition-colors ml-2">
                                 <input
+                                    id={`export-class-${c.id}`}
                                     type="checkbox"
                                     checked={isClassSelected(c.id)}
                                     onChange={(e) => toggleClass(c.id, e.target.checked)}
@@ -135,22 +142,24 @@ export const AttendanceExportModal: React.FC<AttendanceExportModalProps> = ({
                     </div>
                 ) : (
                     <div>
-                        <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Pilih Semester</label>
-                        <SemesterSelector
-                            value={exportSemesterId || ''}
-                            onChange={(id) => setExportSemesterId(id === 'all' ? null : id)}
-                            includeAllOption={false}
-                            className="h-12 w-full"
-                        />
+                        <label htmlFor="export-semester" className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Pilih Semester</label>
+                        <div id="export-semester">
+                            <SemesterSelector
+                                value={exportSemesterId || ''}
+                                onChange={(id) => setExportSemesterId(id === 'all' ? null : id)}
+                                includeAllOption={false}
+                                className="h-12 w-full"
+                            />
+                        </div>
                     </div>
                 )}
 
                 <div className="flex justify-end gap-3 pt-4">
                     <Button type="button" variant="ghost" onClick={onClose} disabled={isExporting}>Batal</Button>
-                    <Button type="button" variant="outline" onClick={() => onExport('excel')} disabled={isExporting || selectedExportClasses.includes('_none_')} className="border-emerald-500 text-emerald-600 hover:bg-emerald-50 disabled:opacity-50">
+                    <Button type="button" variant="outline" onClick={() => onExport('excel')} disabled={isExportDisabled} className="border-emerald-500 text-emerald-600 hover:bg-emerald-50 disabled:opacity-50">
                         {isExporting ? '...' : 'Excel (.xlsx)'}
                     </Button>
-                    <Button type="button" onClick={() => onExport('pdf')} disabled={isExporting || selectedExportClasses.includes('_none_')} className="bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50">
+                    <Button type="button" onClick={() => onExport('pdf')} disabled={isExportDisabled} className="bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50">
                         {isExporting ? 'Mengekspor...' : 'PDF (.pdf)'}
                     </Button>
                 </div>

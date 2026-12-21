@@ -19,6 +19,7 @@ interface UseGradeDeletionMutationParams {
     setIsScoresDirty?: (isDirty: boolean) => void;
     queryClient: QueryClient;
     toast: ReturnType<typeof useToast>;
+    isSemesterLocked?: boolean;
 }
 
 export function useGradeDeletionMutation({
@@ -34,12 +35,16 @@ export function useGradeDeletionMutation({
     setIsScoresDirty,
     queryClient,
     toast,
+    isSemesterLocked = false,
 }: UseGradeDeletionMutationParams) {
     const [confirmDeleteModal, setConfirmDeleteModal] = useState<{ isOpen: boolean; count: number }>({ isOpen: false, count: 0 });
     const [confirmDeleteText, setConfirmDeleteText] = useState('');
 
     const { mutate: deleteGrades, mutateAsync: deleteGradesAsync, isPending: isDeleting } = useMutation({
         mutationFn: async ({ studentIds, recordIds }: { studentIds: string[]; recordIds: string[] }) => {
+            if (isSemesterLocked) {
+                throw new Error('Semester ini sedang terkunci dan tidak dapat diubah.');
+            }
             if (studentIds.length === 0 && recordIds.length === 0) {
                 throw new Error('Pilih setidaknya satu siswa untuk dihapus.');
             }
@@ -50,7 +55,7 @@ export function useGradeDeletionMutation({
                 .update({ deleted_at: new Date().toISOString() } as never);
 
             if (recordIds.length > 0) {
-                query = query.in('id', recordIds);
+                query = query.in('id', recordIds).is('deleted_at', null);
             } else {
                 query = query
                     .in('student_id', studentIds)
@@ -60,6 +65,8 @@ export function useGradeDeletionMutation({
 
                 if (subjectGradeInfo.semester) {
                     query = query.eq('semester_id', subjectGradeInfo.semester);
+                } else {
+                    query = query.is('semester_id', null);
                 }
             }
 

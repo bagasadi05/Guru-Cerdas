@@ -109,7 +109,7 @@ export const QuickInsightStrip: React.FC<QuickInsightStripProps> = ({
 
           {/* Text content */}
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-0.5">
+            <p className="text-xxs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-0.5">
               {cfg.title}
             </p>
             <p className="text-sm font-medium leading-snug text-slate-700 dark:text-slate-200 line-clamp-3">

@@ -309,8 +309,10 @@ export const queryKeys = {
             [...queryKeys.teachingJournals.all, 'class', classId] as const,
 
         /** Key for journals by date */
-        byDate: (date: string) =>
-            [...queryKeys.teachingJournals.all, 'date', date] as const,
+        byDate: (date: string, userId?: string) =>
+            userId
+                ? ([...queryKeys.teachingJournals.all, 'date', date, userId] as const)
+                : ([...queryKeys.teachingJournals.all, 'date', date] as const),
 
         /** Key for specific journal detail */
         detail: (id: string) =>
@@ -349,16 +351,18 @@ export const queryKeys = {
             [...queryKeys.dashboard.all, 'core', userId, userRole ?? ''] as const,
 
         /** Key for dashboard agenda (schedules, active tasks, recent tasks) */
-        agenda: (userId: string) =>
-            [...queryKeys.dashboard.all, 'agenda', userId] as const,
+        agenda: (userId: string, today?: string) =>
+            today
+                ? ([...queryKeys.dashboard.all, 'agenda', userId, today] as const)
+                : ([...queryKeys.dashboard.all, 'agenda', userId] as const),
 
         /** Key for dashboard attendance (daily, weekly trend, recent logs) */
-        attendance: (userId: string, date: string) =>
-            [...queryKeys.dashboard.all, 'attendance', userId, date] as const,
+        attendance: (userId: string, date: string, semesterId?: string | null) =>
+            [...queryKeys.dashboard.all, 'attendance', userId, date, semesterId ?? 'all'] as const,
 
         /** Key for dashboard academic & behavior (academic records, violations, achievements) */
-        academic: (userId: string) =>
-            [...queryKeys.dashboard.all, 'academic', userId] as const,
+        academic: (userId: string, semesterId?: string | null) =>
+            [...queryKeys.dashboard.all, 'academic', userId, semesterId ?? 'all'] as const,
 
         /** Key for dashboard communications (unread messages) */
         communications: (userId: string) =>

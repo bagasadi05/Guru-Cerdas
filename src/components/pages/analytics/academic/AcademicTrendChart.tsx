@@ -385,7 +385,11 @@ export const AcademicTrendChart: React.FC<AcademicTrendChartProps> = ({
             <CardContent className="pt-2">
                 {hasMultiplePoints ? (
                     // Multiple points -> Render LineChart multi-series trend
-                    <div className="h-68">
+                    <div
+                        className="h-72"
+                        role="img"
+                        aria-label={`Grafik tren nilai per mata pelajaran untuk ${activeSubjects.size} mapel`}
+                    >
                         <ResponsiveContainer width="100%" height="100%">
                             <LineChart data={chartData} margin={{ top: 20, right: 25, left: 0, bottom: 5 }}>
                                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" className="dark:stroke-slate-800/80" />
@@ -444,7 +448,11 @@ export const AcademicTrendChart: React.FC<AcademicTrendChartProps> = ({
                 ) : hasSinglePoint ? (
                     // Single assessment -> Render BarChart benchmark against KKTP to avoid floating single dots
                     <div>
-                        <div className="h-64">
+                        <div
+                            className="h-64"
+                            role="img"
+                            aria-label={`Grafik perbandingan rata-rata nilai pada asesmen ${chartData[0]?.label || 'Penilaian'} terhadap batas KKTP ${kktpThreshold}`}
+                        >
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart data={barData} margin={{ top: 25, right: 25, left: -15, bottom: 10 }}>
                                     <CartesianGrid

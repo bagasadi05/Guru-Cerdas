@@ -68,10 +68,26 @@ interface NavigatorWithBrave extends Navigator {
  */
 export class BrowserSpeechRecognitionAdapter implements SpeechRecognitionPort {
     private recognition: ISpeechRecognition | null = null;
+    private restartTimer: ReturnType<typeof setTimeout> | null = null;
     private restartTimestamps: number[] = [];
     private handlers: SpeechRecognitionHandlers | null = null;
     private shouldStayListening = false;
     private processedPrefixByResultIndex: Map<number, number> = new Map();
+
+    private clearRestartTimer(): void {
+        if (this.restartTimer) {
+            clearTimeout(this.restartTimer);
+            this.restartTimer = null;
+        }
+    }
+
+    private detachRecognition(rec: ISpeechRecognition | null): void {
+        if (!rec) return;
+        rec.onstart = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+    }
 
     public isSupported(): boolean {
         if (typeof window === 'undefined') return false;
@@ -114,6 +130,7 @@ export class BrowserSpeechRecognitionAdapter implements SpeechRecognitionPort {
                 } catch (err: unknown) {
                     const e = err as { name?: string };
                     if (e?.name === 'NotAllowedError' || e?.name === 'PermissionDeniedError') {
+                        this.shouldStayListening = false;
                         handlers.onError('not-allowed', 'Izin mikrofon ditolak.');
                         return;
                     }
@@ -121,6 +138,7 @@ export class BrowserSpeechRecognitionAdapter implements SpeechRecognitionPort {
             }
         }
 
+        if (!this.shouldStayListening) return;
         this.initRecognition();
     }
 
@@ -135,9 +153,13 @@ export class BrowserSpeechRecognitionAdapter implements SpeechRecognitionPort {
         if (!SpeechClass) return;
 
         try {
+            this.clearRestartTimer();
             if (this.recognition) {
+                const previous = this.recognition;
+                this.recognition = null;
+                this.detachRecognition(previous);
                 try {
-                    this.recognition.abort();
+                    previous.abort();
                 } catch {
                     // Ignore abort error
                 }
@@ -150,10 +172,12 @@ export class BrowserSpeechRecognitionAdapter implements SpeechRecognitionPort {
             rec.maxAlternatives = 1;
 
             rec.onstart = () => {
+                if (this.recognition !== rec) return;
                 this.handlers?.onStart();
             };
 
             rec.onresult = (event: SpeechRecognitionResultEvent) => {
+                if (this.recognition !== rec) return;
                 let currentInterim = '';
                 for (let i = event.resultIndex; i < event.results.length; i++) {
                     const res = event.results[i];
@@ -173,6 +197,7 @@ export class BrowserSpeechRecognitionAdapter implements SpeechRecognitionPort {
             };
 
             rec.onerror = (event: SpeechRecognitionErrorEvent) => {
+                if (this.recognition !== rec) return;
                 const err = event.error || '';
                 if (err === 'not-allowed' || err === 'service-not-allowed') {
                     // Fatal: user denied mic permission — stop forever, don't restart
@@ -190,9 +215,12 @@ export class BrowserSpeechRecognitionAdapter implements SpeechRecognitionPort {
             };
 
             rec.onend = () => {
+                if (this.recognition !== rec) return;
                 this.processedPrefixByResultIndex.clear();
                 if (!this.shouldStayListening) {
-                    this.handlers?.onEnd();
+                    const activeHandlers = this.handlers;
+                    this.handlers = null;
+                    activeHandlers?.onEnd();
                     return;
                 }
 
@@ -203,13 +231,17 @@ export class BrowserSpeechRecognitionAdapter implements SpeechRecognitionPort {
 
                 if (this.restartTimestamps.length > 5) {
                     this.shouldStayListening = false;
-                    this.handlers?.onError('crash_loop', 'Terlalu banyak crash speech loop dalam waktu singkat.');
-                    this.handlers?.onEnd();
+                    const activeHandlers = this.handlers;
+                    this.handlers = null;
+                    activeHandlers?.onError('crash_loop', 'Terlalu banyak crash speech loop dalam waktu singkat.');
+                    activeHandlers?.onEnd();
                     return;
                 }
 
                 // Restart listening automatically
-                setTimeout(() => {
+                this.clearRestartTimer();
+                this.restartTimer = setTimeout(() => {
+                    this.restartTimer = null;
                     if (this.shouldStayListening) {
                         try {
                             this.recognition?.start();
@@ -224,32 +256,44 @@ export class BrowserSpeechRecognitionAdapter implements SpeechRecognitionPort {
             rec.start();
         } catch (error: unknown) {
             const e = error as { message?: string };
-            this.handlers.onError('crash_loop', e?.message);
+            this.handlers?.onError('crash_loop', e?.message);
         }
     }
 
     public stop(): void {
         this.shouldStayListening = false;
+        this.clearRestartTimer();
         if (this.recognition) {
+            const rec = this.recognition;
+            this.recognition = null;
+            this.detachRecognition(rec);
             try {
-                this.recognition.stop();
+                rec.stop();
             } catch {
                 // Ignore stop error
             }
         }
-        this.handlers?.onEnd();
+        const activeHandlers = this.handlers;
+        this.handlers = null;
+        activeHandlers?.onEnd();
     }
 
     public abort(): void {
         this.shouldStayListening = false;
+        this.clearRestartTimer();
         if (this.recognition) {
+            const rec = this.recognition;
+            this.recognition = null;
+            this.detachRecognition(rec);
             try {
-                this.recognition.abort();
+                rec.abort();
             } catch {
                 // Ignore abort error
             }
         }
-        this.handlers?.onEnd();
+        const activeHandlers = this.handlers;
+        this.handlers = null;
+        activeHandlers?.onEnd();
     }
 }
 

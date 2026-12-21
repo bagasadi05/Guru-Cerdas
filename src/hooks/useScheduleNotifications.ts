@@ -3,7 +3,7 @@ import { logger } from '../services/logger';
 import { pushNotificationService } from '../services/PushNotificationService';
 import { supabase } from '../services/supabase';
 import { syncNotificationPreferences } from '../services/notificationPreferenceSync';
-import { unbindPreferences } from '../services/NotificationService';
+import { clearNotifications, unbindPreferences } from '../services/NotificationService';
 
 /**
  * usePushSubscriptionSync
@@ -22,23 +22,33 @@ import { unbindPreferences } from '../services/NotificationService';
 export const usePushSubscriptionSync = (userId: string | null | undefined) => {
   const lastUserIdRef = useRef<string | null>(null);
 
-  // Cleanup stale subscriptions on mount
+  // Cleanup stale subscriptions for the authenticated user
   useEffect(() => {
+    if (!userId) return;
     const cleanup = async () => {
       try {
-        await supabase
+        const { error } = await supabase
           .from('push_subscriptions' as any)
           .delete()
+          .eq('user_id', userId)
           .lt('last_seen_at', new Date(Date.now() - 90 * 86400000).toISOString());
+        if (error) {
+          logger.warn('Push subscription cleanup failed', 'PushSubscriptionSync', error);
+        }
       } catch (e) {
         logger.warn('Push subscription cleanup failed', 'PushSubscriptionSync', e);
       }
     };
     cleanup();
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!userId) {
+      if (lastUserIdRef.current) {
+        clearNotifications(lastUserIdRef.current);
+      } else {
+        clearNotifications();
+      }
       lastUserIdRef.current = null;
       unbindPreferences();
       return;

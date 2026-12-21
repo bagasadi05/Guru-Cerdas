@@ -62,9 +62,17 @@ type InitialDraftResolution =
     | { kind: 'mode'; draft: MassInputModeDraft }
     | null;
 
-const resolveInitialDraft = (userId: string | null): InitialDraftResolution => {
+const resolveInitialDraft = (
+    userId: string | null,
+    activeSemesterId?: string | null,
+): InitialDraftResolution => {
     const rawGrade = readLatestSubjectGradeDraft(userId);
-    const gradeDraft = rawGrade && countFilledScores(rawGrade.scores) > 0 ? rawGrade : null;
+    const gradeMatchesSemester = !activeSemesterId
+        || !rawGrade?.subjectGradeInfo.semester
+        || rawGrade.subjectGradeInfo.semester === activeSemesterId;
+    const gradeDraft = rawGrade && gradeMatchesSemester && countFilledScores(rawGrade.scores) > 0
+        ? rawGrade
+        : null;
     const modeDraft = readLatestMassInputModeDraft(userId);
 
     if (gradeDraft && modeDraft) {
@@ -85,7 +93,7 @@ export function useMassInputState() {
     const userId = user?.id ?? null;
     const location = useLocation();
     const navigate = useNavigate();
-    const [initialResolution] = useState<InitialDraftResolution>(() => resolveInitialDraft(userId));
+    const [initialResolution] = useState<InitialDraftResolution>(() => resolveInitialDraft(userId, activeSemester?.id));
     const initialDraft = initialResolution?.kind === 'subject_grade' ? initialResolution.draft : null;
     const initialModeDraft = initialResolution?.kind === 'mode' ? initialResolution.draft : null;
 
@@ -232,12 +240,23 @@ export function useMassInputState() {
         setStudentFilter('all');
         setBypassDuplicateGuard(false);
         setIsScoresDirtyState(false);
+        setRestoredDraft(null);
     }
 
     // When the assessment context changes in subject_grade mode, bring back the
     // draft saved for that context, or start empty so the server sync fills it.
+    // Exception: if the key changed solely because an empty semester was auto-filled
+    // with activeSemester.id and no draft exists yet for the filled key, keep the
+    // just-restored or typed scores instead of wiping them.
     const currentAssessmentKey = getSubjectGradeContextKey(selectedClass, subjectGradeInfo);
     if (prevAssessmentKey !== currentAssessmentKey) {
+        const [prevCls = '', prevSubj = '', prevAssess = '', prevSem = ''] = prevAssessmentKey.split('::');
+        const isOnlySemesterAutoFill =
+            prevCls === selectedClass &&
+            prevSubj === subjectGradeInfo.subject &&
+            prevAssess === subjectGradeInfo.assessment_name &&
+            prevSem === '' &&
+            subjectGradeInfo.semester !== '';
         setPrevAssessmentKey(currentAssessmentKey);
         if (mode === 'subject_grade') {
             const draft = readSubjectGradeDraft(userId, currentAssessmentKey);
@@ -248,7 +267,7 @@ export function useMassInputState() {
                 setScoreBaseline(draft.baseline ?? null);
                 setIsScoresDirtyState(true);
                 setRestoredDraft({ savedAt: draft.savedAt ?? null, count: filled, mode: 'subject_grade' });
-            } else {
+            } else if (!isOnlySemesterAutoFill) {
                 setScores({});
                 setValidationErrors({});
                 setScoreBaseline(null);
@@ -377,10 +396,14 @@ export function useMassInputState() {
         violationNotes,
     ]);
 
+    const activeSemesterId = activeSemester?.id;
     const handleModeSelect = useCallback((selectedMode: InputMode) => {
         if (selectedMode === 'subject_grade') {
             const draft = readLatestSubjectGradeDraft(userId);
-            const filled = draft ? countFilledScores(draft.scores) : 0;
+            const draftMatchesSemester = !activeSemesterId
+                || !draft?.subjectGradeInfo.semester
+                || draft.subjectGradeInfo.semester === activeSemesterId;
+            const filled = draft && draftMatchesSemester ? countFilledScores(draft.scores) : 0;
             if (draft && filled > 0) {
                 setSelectedClass(draft.selectedClass);
                 setPrevClass(draft.selectedClass);
@@ -430,7 +453,7 @@ export function useMassInputState() {
         setMode(selectedMode);
         setStep(2);
         setIsCustomSubject(false);
-    }, [userId]);
+    }, [userId, activeSemesterId]);
 
     const handleBack = useCallback(() => {
         // Leaving was confirmed, so the typed scores/selections of this context are discarded.

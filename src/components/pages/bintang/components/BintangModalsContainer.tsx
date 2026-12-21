@@ -54,6 +54,7 @@ interface BintangModalsContainerProps {
     studentQuizMap: Map<string, { totalPoints: number; count: number }>;
     studentAttitudeMap: Record<string, { spiritual?: string; social?: string }>;
     getStudentName: (id: string) => string;
+    isSemesterLocked?: boolean;
 }
 
 export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
@@ -86,17 +87,21 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
     studentQuizMap,
     studentAttitudeMap,
     getStudentName,
+    isSemesterLocked = false,
 }) => {
     return (
         <>
             <BintangEvaluationModal
                 isOpen={evalHook.isEditModalOpen}
-                onClose={() => evalHook.setIsEditModalOpen(false)}
+                onClose={() => {
+                    if (!evalHook.isSubmitting) evalHook.setIsEditModalOpen(false);
+                }}
                 evalHook={evalHook}
                 getAspectSummary={getAspectSummary}
                 studentViolationsMap={studentViolationsMap}
                 studentQuizMap={studentQuizMap}
                 studentAttitudeMap={studentAttitudeMap}
+                isSemesterLocked={isSemesterLocked}
             />
 
             <BintangStudentHistoryModal
@@ -136,6 +141,7 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
             <BintangAddViolationModal
                 isOpen={mutations.isAddViolationModalOpen}
                 onClose={() => {
+                    if (mutations.isViolationSaving) return;
                     mutations.setIsAddViolationModalOpen(false);
                     mutations.setViolationStudentId('');
                     mutations.setViolationSelectedStudentIds([]);
@@ -155,11 +161,13 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
                 filteredStudents={mutations.filteredViolationStudents}
                 onSubmit={mutations.handleAddViolation}
                 isSaving={mutations.isViolationSaving}
+                isSemesterLocked={isSemesterLocked}
             />
 
             <BintangEditViolationModal
                 isOpen={mutations.isViolationModalOpen}
                 onClose={() => {
+                    if (mutations.isViolationSaving) return;
                     mutations.setIsViolationModalOpen(false);
                     mutations.setEditingViolation(null);
                 }}
@@ -180,11 +188,13 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
                 userId={userId}
                 onSuccess={fetchAllData}
                 semesterId={semesterId}
+                isSemesterLocked={isSemesterLocked}
             />
 
             <BintangEditQuizModal
                 isOpen={mutations.isQuizModalOpen}
                 onClose={() => {
+                    if (mutations.isQuizSaving) return;
                     mutations.setIsQuizModalOpen(false);
                     mutations.setEditingQuizPoint(null);
                 }}
@@ -196,7 +206,10 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
 
             <BintangObservationModal
                 isOpen={mutations.isObservationModalOpen}
-                onClose={() => mutations.setIsObservationModalOpen(false)}
+                onClose={() => {
+                    if (mutations.isObsSubmitting) return;
+                    mutations.setIsObservationModalOpen(false);
+                }}
                 students={students}
                 studentId={mutations.obsStudentId}
                 onStudentIdChange={mutations.setObsStudentId}
@@ -208,11 +221,15 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
                 onNotesChange={mutations.setObsNotes}
                 onSubmit={mutations.handleObservationSubmit}
                 isSubmitting={mutations.isObsSubmitting}
+                            isSemesterLocked={isSemesterLocked}
             />
 
             <BintangMentoringModal
                 isOpen={mutations.isMentoringModalOpen}
-                onClose={() => mutations.setIsMentoringModalOpen(false)}
+                onClose={() => {
+                    if (mutations.isMentoringSubmitting) return;
+                    mutations.setIsMentoringModalOpen(false);
+                }}
                 date={mutations.mentoringDate}
                 onDateChange={mutations.setMentoringDate}
                 role={mutations.mentoringRole}
@@ -229,11 +246,13 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
                 onNotesChange={mutations.setMentoringNotes}
                 onSubmit={mutations.handleMentoringSubmit}
                 isSubmitting={mutations.isMentoringSubmitting}
+                            isSemesterLocked={isSemesterLocked}
             />
 
             <BintangMentoringEditModal
                 isOpen={mutations.isMentoringEditModalOpen}
                 onClose={() => {
+                    if (mutations.isMentoringSubmitting) return;
                     mutations.setIsMentoringEditModalOpen(false);
                     mutations.setEditingMentoringLog(null);
                 }}
@@ -245,6 +264,7 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
                 onNotesChange={mutations.setMentoringNotes}
                 onSubmit={mutations.handleSaveMentoringEdit}
                 isSubmitting={mutations.isMentoringSubmitting}
+                            isSemesterLocked={isSemesterLocked}
             />
 
             <BintangDownloadProgressModal
@@ -258,7 +278,11 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
             {isBulkExportModalOpen && (
                 <BintangBulkExportModal
                     isOpen={isBulkExportModalOpen}
-                    onClose={onCloseBulkExportModal}
+                    onClose={() => {
+                        if (!evalHook.isDownloadingBulk && !evalHook.isExportingExcel) {
+                            onCloseBulkExportModal();
+                        }
+                    }}
                     classNameTitle={classes.find((c) => c.id === selectedClass)?.name || 'Kelas'}
                     selectedMonth={selectedMonth}
                     defaultPrintDate={selectedPrintDate}
@@ -267,20 +291,14 @@ export const BintangModalsContainer: React.FC<BintangModalsContainerProps> = ({
                     evaluations={evaluations}
                     getAspectSummary={getAspectSummary}
                     onExportPdf={async (ids, printDate) => {
-                        try {
-                            await evalHook.handleDownloadBulkPdf(ids, printDate);
-                            onCloseBulkExportModal();
-                        } catch {
-                            // Keep modal open on failure so user can retry
-                        }
+                        const ok = await evalHook.handleDownloadBulkPdf(ids, printDate);
+                        if (ok) onCloseBulkExportModal();
+                        return ok;
                     }}
                     onExportExcel={async (ids) => {
-                        try {
-                            await evalHook.handleExportExcel(ids);
-                            onCloseBulkExportModal();
-                        } catch {
-                            // Keep modal open on failure so user can retry
-                        }
+                        const ok = await evalHook.handleExportExcel(ids);
+                        if (ok) onCloseBulkExportModal();
+                        return ok;
                     }}
                     isExporting={evalHook.isDownloadingBulk || evalHook.isExportingExcel}
                     progress={evalHook.downloadProgress}

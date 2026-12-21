@@ -72,6 +72,7 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
           height={size}
           viewBox={`0 0 ${size} ${size}`}
           className="transform -rotate-90"
+          aria-hidden="true"
         >
           {/* Background track */}
           <circle

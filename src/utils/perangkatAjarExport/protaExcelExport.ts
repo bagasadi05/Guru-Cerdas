@@ -1,5 +1,5 @@
 import { getExcelJS } from '../dynamicImports';
-import { THIN_BORDER } from './exportConstants';
+import { THIN_BORDER, sanitizeExcelText } from './exportConstants';
 import type {
   DocumentIdentity,
   ProtaItem,
@@ -35,13 +35,13 @@ export async function exportProtaToExcel(data: {
   // 1. Header & Kop Surat (Kemenag & Madrasah)
   worksheet.mergeCells('A1:F1');
   const titleRow1 = worksheet.getCell('A1');
-  titleRow1.value = `${(identity.ministryName || 'KEMENTERIAN AGAMA REPUBLIK INDONESIA').toUpperCase()} — ${(identity.schoolName || 'MI AL IRSYAD KOTA MADIUN').toUpperCase()}`;
+  titleRow1.value = sanitizeExcelText(`${(identity.ministryName || 'KEMENTERIAN AGAMA REPUBLIK INDONESIA').toUpperCase()} — ${(identity.schoolName || 'MI AL IRSYAD KOTA MADIUN').toUpperCase()}`);
   titleRow1.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FF1E293B' } };
   titleRow1.alignment = { horizontal: 'center', vertical: 'middle' };
 
   worksheet.mergeCells('A2:F2');
   const titleRow2 = worksheet.getCell('A2');
-  titleRow2.value = identity.schoolAddress || 'Jl. Diponegoro No. 112B, Madiun Lor, Kec. Manguharjo, Kota Madiun';
+  titleRow2.value = sanitizeExcelText(identity.schoolAddress || 'Jl. Diponegoro No. 112B, Madiun Lor, Kec. Manguharjo, Kota Madiun');
   titleRow2.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF64748B' } };
   titleRow2.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -53,7 +53,7 @@ export async function exportProtaToExcel(data: {
 
   worksheet.mergeCells('A5:F5');
   const docYear = worksheet.getCell('A5');
-  docYear.value = `TAHUN AJARAN ${identity.academicYear}`;
+  docYear.value = sanitizeExcelText(`TAHUN AJARAN ${identity.academicYear}`);
   docYear.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF334155' } };
   docYear.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -65,13 +65,13 @@ export async function exportProtaToExcel(data: {
 
   metaRows.forEach((row, i) => {
     const r = worksheet.getRow(7 + i);
-    r.getCell(1).value = row[0];
+    r.getCell(1).value = sanitizeExcelText(row[0]);
     r.getCell(1).font = { name: 'Calibri', size: 10, bold: true };
-    r.getCell(2).value = row[1];
+    r.getCell(2).value = sanitizeExcelText(row[1]);
     r.getCell(2).font = { name: 'Calibri', size: 10 };
-    r.getCell(4).value = row[3];
+    r.getCell(4).value = sanitizeExcelText(row[3]);
     r.getCell(4).font = { name: 'Calibri', size: 10, bold: true };
-    r.getCell(5).value = row[4];
+    r.getCell(5).value = sanitizeExcelText(row[4]);
     r.getCell(5).font = { name: 'Calibri', size: 10 };
   });
 
@@ -122,11 +122,13 @@ export async function exportProtaToExcel(data: {
     row.values = [
       index + 1,
       item.semesterNumber === 1 ? 'Semester 1 (Ganjil)' : 'Semester 2 (Genap)',
-      item.elementOrDomain || '-',
-      item.learningObjectiveCode
-        ? `${item.learningObjectiveCode} - ${item.learningObjectiveText}`
-        : item.learningObjectiveText,
-      item.coreTopic || '-',
+      sanitizeExcelText(item.elementOrDomain || '-'),
+      sanitizeExcelText(
+        item.learningObjectiveCode
+          ? `${item.learningObjectiveCode} - ${item.learningObjectiveText}`
+          : item.learningObjectiveText
+      ),
+      sanitizeExcelText(item.coreTopic || '-'),
       item.targetJp ?? 0,
     ];
 
@@ -169,21 +171,21 @@ export async function exportProtaToExcel(data: {
 
   // 6. Signature Block
   const sigRowStart = currentRowIdx;
-  const sigCityDate = `${identity.city || 'Madiun'}, ${identity.signatureDate || new Date().toLocaleDateString('id-ID')}`;
+  const sigCityDate = sanitizeExcelText(`${identity.city || 'Madiun'}, ${identity.signatureDate || new Date().toLocaleDateString('id-ID')}`);
 
   worksheet.getCell(`B${sigRowStart}`).value = 'Mengetahui,';
   worksheet.getCell(`E${sigRowStart}`).value = sigCityDate;
 
-  worksheet.getCell(`B${sigRowStart + 1}`).value = identity.principalRole || 'Kepala Madrasah';
-  worksheet.getCell(`E${sigRowStart + 1}`).value = identity.teacherRole || 'Guru Mata Pelajaran';
+  worksheet.getCell(`B${sigRowStart + 1}`).value = sanitizeExcelText(identity.principalRole || 'Kepala Madrasah');
+  worksheet.getCell(`E${sigRowStart + 1}`).value = sanitizeExcelText(identity.teacherRole || 'Guru Mata Pelajaran');
 
-  worksheet.getCell(`B${sigRowStart + 5}`).value = identity.principalName || 'H. Masturi, S.Pd.I.';
+  worksheet.getCell(`B${sigRowStart + 5}`).value = sanitizeExcelText(identity.principalName || '');
   worksheet.getCell(`B${sigRowStart + 5}`).font = { bold: true, underline: true };
-  worksheet.getCell(`B${sigRowStart + 6}`).value = identity.principalNip && identity.principalNip !== '-' ? `NIP. ${identity.principalNip}` : 'NIP. -';
+  worksheet.getCell(`B${sigRowStart + 6}`).value = sanitizeExcelText(identity.principalNip && identity.principalNip !== '-' ? `NIP. ${identity.principalNip}` : 'NIP. -');
 
-  worksheet.getCell(`E${sigRowStart + 5}`).value = identity.teacherName || 'Bagas Riyadi, S.Pd';
+  worksheet.getCell(`E${sigRowStart + 5}`).value = sanitizeExcelText(identity.teacherName || '');
   worksheet.getCell(`E${sigRowStart + 5}`).font = { bold: true, underline: true };
-  worksheet.getCell(`E${sigRowStart + 6}`).value = identity.teacherNip && identity.teacherNip !== '-' ? `NIP. ${identity.teacherNip}` : 'NIP. -';
+  worksheet.getCell(`E${sigRowStart + 6}`).value = sanitizeExcelText(identity.teacherNip && identity.teacherNip !== '-' ? `NIP. ${identity.teacherNip}` : 'NIP. -');
 
   const buffer = await workbook.xlsx.writeBuffer();
   return new Blob([buffer], {

@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import type {
   KaldikWeek,
   ProtaItem,
@@ -63,16 +63,22 @@ export function usePerangkatAjarAi({
 }: UsePerangkatAjarAiOptions) {
   const toast = useToast();
   const [isAiBusy, setIsAiBusy] = useState(false);
+  const busyRef = useRef(false);
+  const reqSeqRef = useRef(0);
 
   const handleFillWithAi = useCallback(async () => {
+    if (busyRef.current) return;
     if (!subject.trim() || !gradeLevel.trim()) {
       toast.info('Isi mata pelajaran dan kelas terlebih dahulu.');
       return;
     }
+    busyRef.current = true;
+    const seq = ++reqSeqRef.current;
     flushPendingPromesSaves();
     setIsAiBusy(true);
     try {
       const topics = await generateProtaTopicsWithAi({ subject, gradeLevel, phase, curriculum });
+      if (reqSeqRef.current !== seq) return;
       const items = aiTopicsToProtaItems(topics, rmeSem1.netTeachingJp, rmeSem2.netTeachingJp);
       const distribute = (semesterNumber: 1 | 2) =>
         autoDistributePromes({
@@ -93,14 +99,19 @@ export function usePerangkatAjarAi({
       setPromesCellsSem1(cellsSem1);
       setPromesCellsSem2(cellsSem2);
       await persistDocument({ ...currentHeader, userId }, items, cellsSem1, cellsSem2, weeklyJpLimit);
+      if (reqSeqRef.current !== seq) return;
       if (protaItems.length === 0) {
         toast.success(`Draf materi ${subject} ${gradeLevel} dari AI siap. Periksa dengan CP terbaru.`);
       }
     } catch (err) {
+      if (reqSeqRef.current !== seq) return;
       console.warn('[PerangkatAjarPage] AI Prota draft failed:', err);
       toast.error(err instanceof Error ? err.message : 'AI tidak bisa dihubungi. Coba lagi.');
     } finally {
-      setIsAiBusy(false);
+      if (reqSeqRef.current === seq) {
+        busyRef.current = false;
+        setIsAiBusy(false);
+      }
     }
   }, [
     subject,

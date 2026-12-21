@@ -80,10 +80,15 @@ export const BintangHeaderCard: React.FC<BintangHeaderCardProps> = ({
                 {/* Filters */}
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5 w-full lg:w-auto">
                     <div className="min-w-[155px] flex-1 sm:flex-initial">
-                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1 px-1">
+                        <label
+                            htmlFor="bintang-class-select"
+                            className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1 px-1"
+                        >
                             Kelas
                         </label>
                         <CustomDropdown
+                            id="bintang-class-select"
+                            aria-label="Kelas"
                             value={selectedClass}
                             onChange={onSelectClass}
                             placeholder="Pilih Kelas"
@@ -91,10 +96,15 @@ export const BintangHeaderCard: React.FC<BintangHeaderCardProps> = ({
                         />
                     </div>
                     <div className="min-w-[160px] flex-1 sm:flex-initial">
-                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1 px-1">
+                        <label
+                            htmlFor="bintang-month-select"
+                            className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1 px-1"
+                        >
                             Bulan Rapor
                         </label>
                         <CustomDropdown
+                            id="bintang-month-select"
+                            aria-label="Bulan Rapor"
                             value={selectedMonth}
                             onChange={onSelectMonth}
                             options={MONTH_OPTIONS}
@@ -109,8 +119,9 @@ export const BintangHeaderCard: React.FC<BintangHeaderCardProps> = ({
                                 <button
                                     type="button"
                                     onClick={onResetPrintDate}
-                                    className="inline-flex items-center gap-1 text-[10px] font-bold text-brand-600 dark:text-brand-400 hover:underline"
+                                    className="inline-flex items-center gap-1 text-[10px] font-bold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
                                     title="Kembalikan ke tanggal akhir bulan"
+                                    aria-label="Kembalikan tanggal cetak ke akhir bulan"
                                 >
                                     <RotateCcw size={10} />
                                     <span>Reset</span>
@@ -125,23 +136,12 @@ export const BintangHeaderCard: React.FC<BintangHeaderCardProps> = ({
                                 value={selectedPrintDate}
                                 onChange={(e) => onSelectPrintDate(e.target.value)}
                                 aria-label="Tanggal Cetak Rapor"
-                                className={`w-full min-h-[48px] h-12 pl-9 ${isPrintDateCustom ? 'pr-9' : 'pr-3'} py-2 text-xs sm:text-sm font-medium rounded-xl border ${
+                                className={`w-full min-h-[48px] h-12 pl-9 pr-3 py-2 text-xs sm:text-sm font-medium rounded-xl border ${
                                     isPrintDateCustom
                                         ? 'border-brand-500/80 bg-brand-50/20 dark:bg-brand-950/20 text-slate-900 dark:text-slate-100 ring-1 ring-brand-500/30'
                                         : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white'
                                 } focus:outline-none focus:ring-2 focus:ring-brand-500 cursor-pointer shadow-xs transition-colors`}
                             />
-                            {isPrintDateCustom && onResetPrintDate && (
-                                <button
-                                    type="button"
-                                    onClick={onResetPrintDate}
-                                    title="Kembalikan ke akhir bulan"
-                                    aria-label="Kembalikan tanggal cetak ke akhir bulan"
-                                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 transition-colors"
-                                >
-                                    <RotateCcw size={13} />
-                                </button>
-                            )}
                         </div>
                     </div>
                 </div>

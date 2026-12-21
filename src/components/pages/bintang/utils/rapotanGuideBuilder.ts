@@ -458,7 +458,7 @@ export function buildRapotanGuideCards(params: {
     // Attendance
     const att = attByStudent.get(student.id) || { hadir: 0, sakit: 0, izin: 0, alpha: 0 };
     const totalDays = att.hadir + att.sakit + att.izin + att.alpha;
-    const pct = totalDays > 0 ? Math.round((att.hadir / totalDays) * 1000) / 10 : 100;
+    const pct = totalDays > 0 ? Math.round((att.hadir / totalDays) * 1000) / 10 : 0;
 
     // Violations
     const studentVios = [...(viosByStudent.get(student.id) || [])].sort((a, b) =>
@@ -492,7 +492,7 @@ export function buildRapotanGuideCards(params: {
       priorityLabel = 'Perlu Obrolan Khusus';
     } else if (
       studentVios.length >= 4 ||
-      pct < 92 ||
+      (totalDays > 0 && pct < 92) ||
       [bintangLatest.adab, bintangLatest.kedisiplinan, bintangLatest.kerapian].includes('B') ||
       (hasAcademicData && belowKkmSubjects.length > 0)
     ) {
@@ -789,8 +789,13 @@ export function buildRapotanWhatsAppText(
     lines.push('');
   }
 
+  const attendanceText =
+    card.attendance.total > 0
+      ? `Hadir ${card.attendance.hadir}/${card.attendance.total} (${card.attendance.pct}%) | S:${card.attendance.sakit} I:${card.attendance.izin} A:${card.attendance.alpha}`
+      : 'Belum ada data';
+
   lines.push(
-    `*Kehadiran:* Hadir ${card.attendance.hadir}/${card.attendance.total} (${card.attendance.pct}%) | S:${card.attendance.sakit} I:${card.attendance.izin} A:${card.attendance.alpha}`,
+    `*Kehadiran:* ${attendanceText}`,
     `*Rapor BINTANG${card.bintangLatest.month !== '-' ? ` (${monthToShortLabel(card.bintangLatest.month)})` : ''}:* ${bintangStatus}`
   );
 
@@ -966,7 +971,7 @@ export function buildRapotanPrintHtml(
             </div>
             <div class="right">
               <span class="pill">${escapeHtml(card.priorityLabel)}</span>
-              <div class="stat">Akademik: ${card.academic.hasData ? `${card.academic.overallAverage} (${escapeHtml(card.academic.predicate)})` : '-'} • Hadir ${att.pct}%</div>
+              <div class="stat">Akademik: ${card.academic.hasData ? `${card.academic.overallAverage} (${escapeHtml(card.academic.predicate)})` : '-'} • Hadir ${att.total > 0 ? `${att.pct}%` : '-'}</div>
               <div class="meta">H:${att.hadir} S:${att.sakit} I:${att.izin} A:${att.alpha} • BINTANG ${escapeHtml(bintangLabel)}</div>
             </div>
           </div>

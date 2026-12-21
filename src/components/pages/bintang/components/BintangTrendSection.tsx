@@ -14,6 +14,8 @@ export const BintangTrendSection: React.FC<BintangTrendSectionProps> = ({ select
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700/60 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
             <button
                 type="button"
+                aria-expanded={showTrendChart}
+                aria-controls="bintang-trend-chart-panel"
                 onClick={() => setShowTrendChart(!showTrendChart)}
                 className="w-full flex items-center justify-between px-4 py-3.5 sm:px-5 sm:py-4 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-all cursor-pointer active:scale-[0.99] duration-150"
             >
@@ -44,6 +46,7 @@ export const BintangTrendSection: React.FC<BintangTrendSectionProps> = ({ select
             <AnimatePresence>
                 {showTrendChart && (
                     <MotionDiv
+                        id="bintang-trend-chart-panel"
                         initial={{ height: 0, opacity: 0 }}
                         animate={{ height: 'auto', opacity: 1 }}
                         exit={{ height: 0, opacity: 0 }}

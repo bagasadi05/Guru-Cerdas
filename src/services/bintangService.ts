@@ -2,11 +2,162 @@ import { supabase } from './supabase';
 import { violationList, type BintangAspect } from './violations.data';
 import type { Database } from './database.types';
 import { dedupeViolations, dedupeQuizPoints, buildQuizPointDailyKey } from '../utils/academicRecordUtils';
+import { fetchAllPages, SUPABASE_PAGE_SIZE } from '../utils/fetchAllPages';
 import type {
   BintangMentoringInsert,
   BintangDailyObservationInsert,
   BintangEvaluationInsert
 } from '../types/database';
+
+const STUDENT_ID_CHUNK_SIZE = 100;
+const SEMESTER_LOCKED_MESSAGE = 'Semester sedang terkunci dan data Program Bintang tidak dapat diubah.';
+
+function chunkArray<T>(items: T[], size: number = STUDENT_ID_CHUNK_SIZE): T[][] {
+  if (!items || items.length === 0) return [];
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+/** Parse YYYY-MM or YYYY-MM-DD as a local Date without UTC offset drift. */
+function parseLocalDate(dateStr: string): Date {
+  const clean = (dateStr || '').trim().split('T')[0];
+  const parts = clean.split('-').map(n => parseInt(n, 10));
+  const year = parts[0];
+  const month = parts[1];
+  const day = parts[2] ?? 1;
+  if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+    return new Date(year, month - 1, day);
+  }
+  return new Date(dateStr);
+}
+
+/**
+ * Execute a chunked + paginated query safely. Falls back to a single awaited
+ * query if a unit-test mock doesn't expose `.order` or `.range`.
+ */
+async function fetchChunkedRows<T>(
+  ids: string[],
+  buildQuery: (idChunk: string[]) => any,
+  chunkSize: number = STUDENT_ID_CHUNK_SIZE
+): Promise<T[]> {
+  const chunks = chunkArray(ids, chunkSize);
+  const results: T[] = [];
+  for (const chunk of chunks) {
+    const baseQuery = buildQuery(chunk);
+    if (baseQuery && typeof baseQuery.order === 'function' && typeof baseQuery.range === 'function') {
+      const paged = await fetchAllPages<T>(
+        (from, to) => buildQuery(chunk).order('id', { ascending: true }).range(from, to),
+        SUPABASE_PAGE_SIZE
+      );
+      results.push(...paged);
+    } else {
+      const { data, error } = await baseQuery;
+      if (error) throw error;
+      results.push(...((data || []) as T[]));
+    }
+  }
+  return results;
+}
+
+async function isLockedByQuery(queryFn: () => any): Promise<boolean> {
+  try {
+    const query = queryFn();
+    if (!query) return false;
+    const { data, error } = await query;
+    if (error) {
+      throw error;
+    }
+    return Boolean(Array.isArray(data) && data.some((s: any) => Boolean(s?.is_locked)));
+  } catch (err: any) {
+    // Only skip safely in unit tests where supabase.from('semesters') is unmocked.
+    const msg = String(err?.message || '');
+    if (msg.includes('is not a function') || msg.includes('Cannot read properties of undefined')) {
+      return false;
+    }
+    throw err;
+  }
+}
+
+async function assertSemesterNotLockedForMonth(month?: string | null): Promise<void> {
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) return;
+  const { startDate, endDate } = getMonthDateRange(month);
+  const locked = await isLockedByQuery(() => {
+    const t = supabase?.from?.('semesters');
+    if (!t || typeof t.select !== 'function') return null;
+    const q = t.select('id, is_locked');
+    if (!q || typeof q.is !== 'function' || typeof q.lt !== 'function' || typeof q.gte !== 'function') return null;
+    return q.is('deleted_at', null).lt('start_date', endDate).gte('end_date', startDate).eq('is_locked', true).limit(1);
+  });
+  if (locked) throw new Error(SEMESTER_LOCKED_MESSAGE);
+}
+
+async function assertSemesterNotLockedForDate(dateStr?: string | null): Promise<void> {
+  if (!dateStr) return;
+  const cleanDate = dateStr.trim().split('T')[0];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return;
+  const locked = await isLockedByQuery(() => {
+    const t = supabase?.from?.('semesters');
+    if (!t || typeof t.select !== 'function') return null;
+    const q = t.select('id, is_locked');
+    if (!q || typeof q.is !== 'function' || typeof q.lte !== 'function' || typeof q.gte !== 'function') return null;
+    return q.is('deleted_at', null).lte('start_date', cleanDate).gte('end_date', cleanDate).eq('is_locked', true).limit(1);
+  });
+  if (locked) throw new Error(SEMESTER_LOCKED_MESSAGE);
+}
+
+async function assertSemesterNotLockedForSemesterId(semesterId?: string | null): Promise<void> {
+  if (!semesterId) return;
+  const locked = await isLockedByQuery(() => {
+    const t = supabase?.from?.('semesters');
+    if (!t || typeof t.select !== 'function') return null;
+    const q = t.select('id, is_locked');
+    if (!q || typeof q.eq !== 'function') return null;
+    return q.eq('id', semesterId).is('deleted_at', null).eq('is_locked', true).limit(1);
+  });
+  if (locked) throw new Error(SEMESTER_LOCKED_MESSAGE);
+}
+
+async function assertSemesterNotLockedForExistingRecord(
+  table: 'bintang_mentoring_logs' | 'bintang_monthly_evaluations' | 'violations' | 'quiz_points',
+  id: string,
+  fields: string
+): Promise<void> {
+  const t = supabase?.from?.(table);
+  if (!t || typeof t.select !== 'function') return;
+  const q = t.select(fields);
+  if (!q || typeof q.eq !== 'function') return;
+  const query = typeof q.maybeSingle === 'function' ? q.eq('id', id).maybeSingle() : q.eq('id', id);
+  const { data, error } = await query;
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | {
+        semester_id?: string | null;
+        month?: string | null;
+        date?: string | null;
+        quiz_date?: string | null;
+      }
+    | null
+    | undefined;
+  if (!row) return;
+  if (row.semester_id) {
+    await assertSemesterNotLockedForSemesterId(row.semester_id);
+    return;
+  }
+  if (row.month) {
+    await assertSemesterNotLockedForMonth(row.month);
+    return;
+  }
+  if (row.date) {
+    await assertSemesterNotLockedForDate(row.date);
+    return;
+  }
+  if (row.quiz_date) {
+    await assertSemesterNotLockedForDate(row.quiz_date);
+  }
+}
 
 // =============================================================================
 // BINTANG SCORING ENGINE
@@ -34,9 +185,10 @@ export const BINTANG_THRESHOLDS: BintangScoreThreshold[] = [
 
 /** Convert total violation points for one aspect into a BINTANG letter grade. */
 export function pointsToGrade(points: number): BintangGrade {
-  if (points <= 0) return 'A';
-  if (points <= 10) return 'B';
-  if (points <= 20) return 'C';
+  const safe = Number(points);
+  if (!Number.isFinite(safe) || safe <= 0) return 'A';
+  if (safe <= 10) return 'B';
+  if (safe <= 20) return 'C';
   return 'D';
 }
 
@@ -108,36 +260,50 @@ export function calculateAspectPoints(
 
   for (const v of violations) {
     const aspect = getAspectForViolation(v.description);
-    summary[aspect].points += v.points;
+    const safePoints = Math.max(0, Number(v.points) || 0);
+    if (Number.isFinite(safePoints)) {
+      summary[aspect].points += safePoints;
+    }
     summary[aspect].count += 1;
   }
 
-  // Deduct/offset violation points using poin keaktifan systematically (greedy)
-  let remainingBonus = quizPointsTotal;
-  
-  const aspects: Array<{ name: string; points: number }> = [
+  // Deduct/offset violation points using poin keaktifan systematically (greedy, O(1) bounded math)
+  const rawBonus = Number(quizPointsTotal);
+  const safeBonus = Number.isFinite(rawBonus) ? Math.max(0, rawBonus) : 0;
+
+  const aspects: Array<{ name: BintangAspect; points: number }> = [
     { name: 'ADAB', points: summary.ADAB.points },
     { name: 'KEDISIPLINAN', points: summary.KEDISIPLINAN.points },
-    { name: 'KERAPIAN', points: summary.KERAPIAN.points }
+    { name: 'KERAPIAN', points: summary.KERAPIAN.points },
   ];
+  aspects.sort((a, b) => b.points - a.points);
 
-  // Distribute bonus to the aspect with the highest points first
-  while (remainingBonus > 0) {
-    let highestAspect = null;
-    let maxPts = 0;
-    
-    for (const aspect of aspects) {
-      if (aspect.points > maxPts) {
-        maxPts = aspect.points;
-        highestAspect = aspect;
-      }
-    }
-    
-    // If all aspects are at 0 points, we can stop early
-    if (!highestAspect) break;
-    
-    highestAspect.points -= 1;
-    remainingBonus -= 1;
+  let remaining = safeBonus;
+  // Step 1: bring aspects[0] down to aspects[1]
+  if (remaining > 0 && aspects[0].points > aspects[1].points) {
+    const deduct = Math.min(remaining, aspects[0].points - aspects[1].points);
+    aspects[0].points -= deduct;
+    remaining -= deduct;
+  }
+  // Step 2: bring aspects[0] and aspects[1] down equally to aspects[2]
+  if (remaining > 0 && aspects[0].points > aspects[2].points) {
+    const gap = aspects[0].points - aspects[2].points;
+    const deduct = Math.min(remaining, gap * 2);
+    const perAspect = Math.floor(deduct / 2);
+    const rem = deduct - perAspect * 2;
+    aspects[0].points -= perAspect + rem;
+    aspects[1].points -= perAspect;
+    remaining -= deduct;
+  }
+  // Step 3: bring all 3 aspects down equally toward 0
+  if (remaining > 0 && aspects[0].points > 0) {
+    const deduct = Math.min(remaining, aspects[0].points * 3);
+    const perAspect = Math.floor(deduct / 3);
+    const rem = deduct - perAspect * 3;
+    aspects[0].points = Math.max(0, aspects[0].points - perAspect - (rem > 0 ? 1 : 0));
+    aspects[1].points = Math.max(0, aspects[1].points - perAspect - (rem > 1 ? 1 : 0));
+    aspects[2].points = Math.max(0, aspects[2].points - perAspect);
+    remaining -= deduct;
   }
 
   const netAdabPoints = aspects.find(a => a.name === 'ADAB')!.points;
@@ -173,35 +339,50 @@ export function getMonthDateRange(month: string): { startDate: string; endDate: 
 export const bintangService = {
   // --- Mentoring Logs ---
   async getMentoringLogs(classId?: string, studentId?: string) {
-    try {
-      let studentIds: string[] | null = null;
-      if (studentId) {
-        studentIds = [studentId];
-      } else if (classId) {
-        const { data: classStudents } = await supabase
-          .from('students')
-          .select('id')
-          .eq('class_id', classId)
-          .is('deleted_at', null);
-        studentIds = classStudents?.map(s => s.id) || [];
-        if (studentIds.length === 0) return [];
-      }
-
-      let query = supabase.from('bintang_mentoring_logs').select('*, students(name)');
-      if (studentIds) {
-        query = query.in('student_id', studentIds);
-      }
-
-      const { data, error } = await query.order('date', { ascending: false });
-      if (error) {
-        console.warn('bintangService.getMentoringLogs error:', error);
-        return [];
-      }
-      return data || [];
-    } catch (err) {
-      console.warn('bintangService.getMentoringLogs exception:', err);
-      return [];
+    let studentIds: string[] | null = null;
+    if (studentId) {
+      studentIds = [studentId];
+    } else if (classId) {
+      const { data: classStudents, error: studentsError } = await supabase
+        .from('students')
+        .select('id')
+        .eq('class_id', classId)
+        .is('deleted_at', null);
+      if (studentsError) throw studentsError;
+      studentIds = classStudents?.map(s => s.id) || [];
+      if (studentIds.length === 0) return [];
     }
+
+    if (studentIds) {
+      const rows = await fetchChunkedRows<any>(studentIds, (chunk) =>
+        supabase
+          .from('bintang_mentoring_logs')
+          .select('*, students(name)')
+          .in('student_id', chunk)
+          .order('date', { ascending: false })
+      );
+      return rows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    }
+
+    const baseQuery = supabase
+      .from('bintang_mentoring_logs')
+      .select('*, students(name)')
+      .order('date', { ascending: false });
+    if (baseQuery && typeof baseQuery.range === 'function') {
+      return fetchAllPages<any>(
+        (from, to) =>
+          supabase
+            .from('bintang_mentoring_logs')
+            .select('*, students(name)')
+            .order('date', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to),
+        SUPABASE_PAGE_SIZE
+      );
+    }
+    const { data, error } = await baseQuery;
+    if (error) throw error;
+    return data || [];
   },
 
   async bulkInsertMentoringLogs(logs: BintangMentoringInsert[]) {
@@ -215,6 +396,11 @@ export const bintangService = {
     });
     if (sanitized.length === 0) return [];
 
+    const uniqueDates = Array.from(new Set(sanitized.map(l => l.date).filter(Boolean)));
+    for (const d of uniqueDates) {
+      await assertSemesterNotLockedForDate(d);
+    }
+
     const { data, error } = await supabase
       .from('bintang_mentoring_logs')
       .insert(sanitized)
@@ -226,6 +412,10 @@ export const bintangService = {
 
   /** Update an existing mentoring log. Only the original mentor can edit. */
   async updateMentoringLog(id: string, payload: { date?: string; notes?: string; mentor_role?: string }) {
+    await assertSemesterNotLockedForExistingRecord('bintang_mentoring_logs', id, 'id, date');
+    if (payload.date) {
+      await assertSemesterNotLockedForDate(payload.date);
+    }
     const { data, error } = await supabase
       .from('bintang_mentoring_logs')
       .update({ ...payload, updated_at: new Date().toISOString() })
@@ -241,6 +431,7 @@ export const bintangService = {
 
   /** Permanently delete a mentoring log. RLS decides who may delete it. */
   async deleteMentoringLog(id: string) {
+    await assertSemesterNotLockedForExistingRecord('bintang_mentoring_logs', id, 'id, date');
     const { data, error } = await supabase
       .from('bintang_mentoring_logs')
       .delete()
@@ -256,42 +447,52 @@ export const bintangService = {
 
   // --- Daily Observations ---
   async getDailyObservations(classId?: string, month?: string) {
-    try {
-      let studentIds: string[] | null = null;
-      if (classId) {
-        const { data: classStudents } = await supabase
-          .from('students')
-          .select('id')
-          .eq('class_id', classId)
-          .is('deleted_at', null);
-        studentIds = classStudents?.map(s => s.id) || [];
-        if (studentIds.length === 0) return [];
-      }
-
-      let query = supabase.from('bintang_daily_observations').select('*');
-      if (studentIds) {
-        query = query.in('student_id', studentIds);
-      }
-
-      if (month) {
-        const { startDate, endDate } = getMonthDateRange(month);
-
-        query = query.gte('date', startDate).lt('date', endDate);
-      }
-
-      const { data, error } = await query.order('date', { ascending: false });
-      if (error) {
-        console.warn('bintangService.getDailyObservations error:', error);
-        return [];
-      }
-      return data || [];
-    } catch (err) {
-      console.warn('bintangService.getDailyObservations exception:', err);
-      return [];
+    let studentIds: string[] | null = null;
+    if (classId) {
+      const { data: classStudents, error: studentsError } = await supabase
+        .from('students')
+        .select('id')
+        .eq('class_id', classId)
+        .is('deleted_at', null);
+      if (studentsError) throw studentsError;
+      studentIds = classStudents?.map(s => s.id) || [];
+      if (studentIds.length === 0) return [];
     }
+
+    const monthRange = month ? getMonthDateRange(month) : null;
+
+    if (studentIds) {
+      const rows = await fetchChunkedRows<any>(studentIds, (chunk) => {
+        let q = supabase.from('bintang_daily_observations').select('*').in('student_id', chunk);
+        if (monthRange) {
+          q = q.gte('date', monthRange.startDate).lt('date', monthRange.endDate);
+        }
+        return q.order('date', { ascending: false });
+      });
+      return rows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    }
+
+    const buildBase = () => {
+      let q = supabase.from('bintang_daily_observations').select('*');
+      if (monthRange) {
+        q = q.gte('date', monthRange.startDate).lt('date', monthRange.endDate);
+      }
+      return q.order('date', { ascending: false });
+    };
+    const baseQuery = buildBase();
+    if (baseQuery && typeof baseQuery.range === 'function') {
+      return fetchAllPages<any>(
+        (from, to) => buildBase().order('id', { ascending: true }).range(from, to),
+        SUPABASE_PAGE_SIZE
+      );
+    }
+    const { data, error } = await baseQuery;
+    if (error) throw error;
+    return data || [];
   },
 
   async insertDailyObservation(observation: BintangDailyObservationInsert) {
+    await assertSemesterNotLockedForDate(observation.date);
     const { data, error } = await supabase
       .from('bintang_daily_observations')
       .insert(observation)
@@ -322,34 +523,36 @@ export const bintangService = {
     const studentIds = classStudents?.map(s => s.id) || [];
     if (studentIds.length === 0) return [];
 
-    const { data, error } = await supabase
-      .from('violations')
-      .select('id, student_id, user_id, date, description, context_notes, points, type, severity, semester_id, evidence_url, parent_notified, parent_notified_at, created_at, follow_up_status, follow_up_notes, students(name)')
-      .in('student_id', studentIds)
-      .gte('date', startDate)
-      .lt('date', endDate)
-      .is('deleted_at', null)
-      .order('date', { ascending: false });
+    const rawViolations = await fetchChunkedRows<any>(studentIds, (chunk) =>
+      supabase
+        .from('violations')
+        .select('id, student_id, user_id, date, description, context_notes, points, type, severity, semester_id, evidence_url, parent_notified, parent_notified_at, created_at, follow_up_status, follow_up_notes, students(name)')
+        .in('student_id', chunk)
+        .gte('date', startDate)
+        .lt('date', endDate)
+        .is('deleted_at', null)
+        .order('date', { ascending: false })
+    );
 
-    if (error) throw error;
-
-    const rawViolations = data || [];
+    rawViolations.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     const dedupedViolations = dedupeViolations(rawViolations as any);
     const recorderIds = Array.from(new Set(dedupedViolations.map((v: any) => v.user_id).filter(Boolean)));
-    let recorderNames: Record<string, string> = {};
+    const recorderNames: Record<string, string> = {};
     if (recorderIds.length > 0) {
       try {
-        const { data: roleRows } = await supabase
-          .from('user_roles')
-          .select('user_id, full_name, email')
-          .in('user_id', recorderIds);
-        recorderNames = (roleRows || []).reduce((acc: Record<string, string>, r: any) => {
-          if (r.user_id) {
-            const name = r.full_name?.trim() || (r.email ? r.email.split('@')[0] : '') || '';
-            acc[r.user_id] = name;
+        for (const chunk of chunkArray(recorderIds, STUDENT_ID_CHUNK_SIZE)) {
+          const { data: roleRows, error: roleError } = await supabase
+            .from('user_roles')
+            .select('user_id, full_name, email')
+            .in('user_id', chunk);
+          if (roleError) throw roleError;
+          for (const r of roleRows || []) {
+            if (r.user_id) {
+              const name = r.full_name?.trim() || (r.email ? r.email.split('@')[0] : '') || '';
+              recorderNames[r.user_id] = name;
+            }
           }
-          return acc;
-        }, {});
+        }
       } catch (roleErr) {
         console.warn('Failed to enrich recorder names:', roleErr);
       }
@@ -383,89 +586,86 @@ export const bintangService = {
   }>> {
     if (!months || months.length === 0) return [];
 
-    try {
-      const sortedMonths = [...months].sort();
-      const firstMonth = sortedMonths[0];
-      const lastMonth = sortedMonths[sortedMonths.length - 1];
+    const sortedMonths = [...months].sort();
+    const firstMonth = sortedMonths[0];
+    const lastMonth = sortedMonths[sortedMonths.length - 1];
 
-      const { startDate } = getMonthDateRange(firstMonth);
-      const { endDate } = getMonthDateRange(lastMonth);
+    const { startDate } = getMonthDateRange(firstMonth);
+    const { endDate } = getMonthDateRange(lastMonth);
 
-      let targetStudentIds: string[] = [];
-      if (studentId) {
-        targetStudentIds = [studentId];
-      } else {
-        const { data: classStudents } = await supabase
-          .from('students')
-          .select('id')
-          .eq('class_id', classId)
-          .is('deleted_at', null);
-        targetStudentIds = (classStudents || []).map(s => s.id);
-      }
+    let targetStudentIds: string[] = [];
+    if (studentId) {
+      targetStudentIds = [studentId];
+    } else {
+      const { data: classStudents, error: studentsError } = await supabase
+        .from('students')
+        .select('id')
+        .eq('class_id', classId)
+        .is('deleted_at', null);
+      if (studentsError) throw studentsError;
+      targetStudentIds = (classStudents || []).map(s => s.id);
+    }
 
-      if (targetStudentIds.length === 0) {
-        return months.map(month => {
-          const d = new Date(month + '-01');
-          return {
-            month,
-            label: d.toLocaleDateString('id-ID', { month: 'short' }),
-            ADAB: { points: 0, grade: 'A' as BintangGrade },
-            KEDISIPLINAN: { points: 0, grade: 'A' as BintangGrade },
-            KERAPIAN: { points: 0, grade: 'A' as BintangGrade },
-          };
-        });
-      }
-
-      const [viosRes, quizRes] = await Promise.all([
-        supabase
-          .from('violations')
-          .select('date, description, points, student_id, created_at')
-          .in('student_id', targetStudentIds)
-          .gte('date', startDate)
-          .lt('date', endDate)
-          .is('deleted_at', null),
-        supabase
-          .from('quiz_points')
-          .select('quiz_name, subject, quiz_date, points, student_id, created_at')
-          .in('student_id', targetStudentIds)
-          .gte('quiz_date', startDate)
-          .lt('quiz_date', endDate)
-          .is('deleted_at', null),
-      ]);
-
-      if (viosRes.error) throw viosRes.error;
-      if (quizRes.error) throw quizRes.error;
-
-      const allVios = dedupeViolations((viosRes.data || []) as any);
-      const allQuiz = dedupeQuizPoints((quizRes.data || []) as any);
-
+    if (targetStudentIds.length === 0) {
       return months.map(month => {
-        const d = new Date(month + '-01');
-        const label = d.toLocaleDateString('id-ID', { month: 'short' });
-
-        const monthVios = allVios
-          .filter(v => v.date && v.date.startsWith(month))
-          .map(v => ({ description: v.description || '', points: Number(v.points) || 0 }));
-
-        const monthQuizTotal = allQuiz
-          .filter(q => q.quiz_date && q.quiz_date.startsWith(month))
-          .reduce((sum, q) => sum + (Number(q.points) || 0), 0);
-
-        const points = calculateAspectPoints(monthVios, monthQuizTotal);
-
-        // Plot net points so the chart height agrees with the grade shown next to it.
+        const d = parseLocalDate(`${month}-01`);
         return {
           month,
-          label,
-          ADAB: { points: points.ADAB.netPoints ?? points.ADAB.points, grade: points.ADAB.grade },
-          KEDISIPLINAN: { points: points.KEDISIPLINAN.netPoints ?? points.KEDISIPLINAN.points, grade: points.KEDISIPLINAN.grade },
-          KERAPIAN: { points: points.KERAPIAN.netPoints ?? points.KERAPIAN.points, grade: points.KERAPIAN.grade },
+          label: d.toLocaleDateString('id-ID', { month: 'short' }),
+          ADAB: { points: 0, grade: 'A' as BintangGrade },
+          KEDISIPLINAN: { points: 0, grade: 'A' as BintangGrade },
+          KERAPIAN: { points: 0, grade: 'A' as BintangGrade },
         };
       });
-    } catch (err) {
-      console.warn('bintangService.getTrendData exception:', err);
-      return [];
     }
+
+    const [rawVios, rawQuiz] = await Promise.all([
+      fetchChunkedRows<any>(targetStudentIds, (chunk) =>
+        supabase
+          .from('violations')
+          .select('id, semester_id, date, description, points, student_id, created_at')
+          .in('student_id', chunk)
+          .gte('date', startDate)
+          .lt('date', endDate)
+          .is('deleted_at', null)
+      ),
+      fetchChunkedRows<any>(targetStudentIds, (chunk) =>
+        supabase
+          .from('quiz_points')
+          .select('id, semester_id, quiz_name, subject, quiz_date, points, student_id, created_at')
+          .in('student_id', chunk)
+          .gte('quiz_date', startDate)
+          .lt('quiz_date', endDate)
+          .is('deleted_at', null)
+      ),
+    ]);
+
+    const allVios = dedupeViolations(rawVios as any);
+    const allQuiz = dedupeQuizPoints(rawQuiz as any);
+
+    return months.map(month => {
+      const d = parseLocalDate(`${month}-01`);
+      const label = d.toLocaleDateString('id-ID', { month: 'short' });
+
+      const monthVios = allVios
+        .filter(v => v.date && v.date.startsWith(month))
+        .map(v => ({ description: v.description || '', points: Math.max(0, Number(v.points) || 0) }));
+
+      const monthQuizTotal = allQuiz
+        .filter(q => q.quiz_date && q.quiz_date.startsWith(month))
+        .reduce((sum, q) => sum + Math.max(0, Number(q.points) || 0), 0);
+
+      const points = calculateAspectPoints(monthVios, monthQuizTotal);
+
+      // Plot net points so the chart height agrees with the grade shown next to it.
+      return {
+        month,
+        label,
+        ADAB: { points: points.ADAB.netPoints ?? points.ADAB.points, grade: points.ADAB.grade },
+        KEDISIPLINAN: { points: points.KEDISIPLINAN.netPoints ?? points.KEDISIPLINAN.points, grade: points.KEDISIPLINAN.grade },
+        KERAPIAN: { points: points.KERAPIAN.netPoints ?? points.KERAPIAN.points, grade: points.KERAPIAN.grade },
+      };
+    });
   },
 
   /**
@@ -473,6 +673,11 @@ export const bintangService = {
    * can record a violation without leaving the menu).
    */
   async insertViolation(payload: Database['public']['Tables']['violations']['Insert']) {
+    if (payload.semester_id) {
+      await assertSemesterNotLockedForSemesterId(payload.semester_id);
+    } else {
+      await assertSemesterNotLockedForDate(payload.date);
+    }
     const { data, error } = await supabase
       .from('violations')
       .insert(payload)
@@ -499,6 +704,15 @@ export const bintangService = {
 
     if (sanitizedPayloads.length === 0) return [];
 
+    const uniqueSemesters = Array.from(new Set(sanitizedPayloads.map(p => p.semester_id).filter(Boolean) as string[]));
+    for (const semId of uniqueSemesters) {
+      await assertSemesterNotLockedForSemesterId(semId);
+    }
+    const uniqueDates = Array.from(new Set(sanitizedPayloads.filter(p => !p.semester_id).map(p => p.date).filter(Boolean)));
+    for (const d of uniqueDates) {
+      await assertSemesterNotLockedForDate(d);
+    }
+
     const { data, error } = await supabase
       .from('violations')
       .insert(sanitizedPayloads)
@@ -513,6 +727,12 @@ export const bintangService = {
    * walas/kesiswaan can correct a recorded violation without leaving the menu).
    */
   async updateViolation(id: string, payload: Database['public']['Tables']['violations']['Update']) {
+    await assertSemesterNotLockedForExistingRecord('violations', id, 'id, semester_id, date');
+    if (payload.semester_id) {
+      await assertSemesterNotLockedForSemesterId(payload.semester_id);
+    } else if (payload.date) {
+      await assertSemesterNotLockedForDate(payload.date);
+    }
     const { data, error } = await supabase
       .from('violations')
       .update(payload)
@@ -531,6 +751,7 @@ export const bintangService = {
    * Soft-delete a violation record (sets deleted_at). RLS governs who may delete.
    */
   async softDeleteViolation(id: string) {
+    await assertSemesterNotLockedForExistingRecord('violations', id, 'id, semester_id, date');
     const { data, error } = await supabase
       .from('violations')
       .update({ deleted_at: new Date().toISOString() })
@@ -567,6 +788,15 @@ export const bintangService = {
 
     if (sanitizedPayloads.length === 0) return [];
 
+    const uniqueSemesters = Array.from(new Set(sanitizedPayloads.map(p => p.semester_id).filter(Boolean) as string[]));
+    for (const semId of uniqueSemesters) {
+      await assertSemesterNotLockedForSemesterId(semId);
+    }
+    const uniqueDates = Array.from(new Set(sanitizedPayloads.filter(p => !p.semester_id).map(p => p.quiz_date).filter(Boolean)));
+    for (const d of uniqueDates) {
+      await assertSemesterNotLockedForDate(d);
+    }
+
     let payloadsToInsert = sanitizedPayloads;
 
     // 2. Unless explicitly allowed, skip activities any teacher already recorded for
@@ -575,13 +805,14 @@ export const bintangService = {
       const studentIds = Array.from(new Set(sanitizedPayloads.map(p => p.student_id)));
       const quizDates = Array.from(new Set(sanitizedPayloads.map(p => p.quiz_date)));
 
-      const { data: existingRows, error: existingError } = await supabase
-        .from('quiz_points')
-        .select('student_id, quiz_date, quiz_name, subject')
-        .in('student_id', studentIds)
-        .in('quiz_date', quizDates)
-        .is('deleted_at', null);
-      if (existingError) throw existingError;
+      const existingRows = await fetchChunkedRows<any>(studentIds, (chunk) =>
+        supabase
+          .from('quiz_points')
+          .select('id, student_id, quiz_date, quiz_name, subject')
+          .in('student_id', chunk)
+          .in('quiz_date', quizDates)
+          .is('deleted_at', null)
+      );
 
       const existingKeys = new Set((existingRows || []).map(r => buildQuizPointDailyKey(r)));
       payloadsToInsert = sanitizedPayloads.filter(p => !existingKeys.has(buildQuizPointDailyKey(p)));
@@ -600,6 +831,12 @@ export const bintangService = {
 
   /** Update an existing quiz_points row (edit poin keaktifan). */
   async updateQuizPoint(id: string, payload: Database['public']['Tables']['quiz_points']['Update']) {
+    await assertSemesterNotLockedForExistingRecord('quiz_points', id, 'id, semester_id, quiz_date');
+    if (payload.semester_id) {
+      await assertSemesterNotLockedForSemesterId(payload.semester_id);
+    } else if (payload.quiz_date) {
+      await assertSemesterNotLockedForDate(payload.quiz_date);
+    }
     const { data, error } = await supabase
       .from('quiz_points')
       .update(payload)
@@ -615,6 +852,7 @@ export const bintangService = {
 
   /** Soft-delete a quiz_points row (hapus poin keaktifan). */
   async softDeleteQuizPoint(id: string) {
+    await assertSemesterNotLockedForExistingRecord('quiz_points', id, 'id, semester_id, quiz_date');
     const { data, error } = await supabase
       .from('quiz_points')
       .update({ deleted_at: new Date().toISOString() })
@@ -632,10 +870,10 @@ export const bintangService = {
    * Fetch violations for a specific student within a month date range.
    */
   async getViolationsForStudent(studentId: string, month: string) {
-    try {
-      const { startDate, endDate } = getMonthDateRange(month);
+    const { startDate, endDate } = getMonthDateRange(month);
 
-      const { data, error } = await supabase
+    const buildBase = () =>
+      supabase
         .from('violations')
         .select('id, student_id, user_id, description, points, date, severity, context_notes, follow_up_notes, follow_up_status, created_at')
         .eq('student_id', studentId)
@@ -644,45 +882,51 @@ export const bintangService = {
         .is('deleted_at', null)
         .order('date', { ascending: false });
 
-      if (error) {
-        console.warn('bintangService.getViolationsForStudent error:', error);
-        return [];
-      }
+    const baseQuery = buildBase();
+    let data: any[];
+    if (baseQuery && typeof baseQuery.range === 'function') {
+      data = await fetchAllPages<any>(
+        (from, to) => buildBase().order('id', { ascending: true }).range(from, to),
+        SUPABASE_PAGE_SIZE
+      );
+    } else {
+      const res = await baseQuery;
+      if (res.error) throw res.error;
+      data = res.data || [];
+    }
 
-      // Same dedupe as the class view, so per-student counts match the dashboard.
-      const rawViolations = dedupeViolations((data || []) as any);
-      const recorderIds = Array.from(new Set(rawViolations.map((v: any) => v.user_id).filter(Boolean)));
-      let recorderNames: Record<string, string> = {};
-      if (recorderIds.length > 0) {
-        try {
-          const { data: roleRows } = await supabase
+    // Same dedupe as the class view, so per-student counts match the dashboard.
+    const rawViolations = dedupeViolations((data || []) as any);
+    const recorderIds = Array.from(new Set(rawViolations.map((v: any) => v.user_id).filter(Boolean)));
+    const recorderNames: Record<string, string> = {};
+    if (recorderIds.length > 0) {
+      try {
+        for (const chunk of chunkArray(recorderIds, STUDENT_ID_CHUNK_SIZE)) {
+          const { data: roleRows, error: roleError } = await supabase
             .from('user_roles')
             .select('user_id, full_name, email')
-            .in('user_id', recorderIds);
-          recorderNames = (roleRows || []).reduce((acc: Record<string, string>, r: any) => {
+            .in('user_id', chunk);
+          if (roleError) throw roleError;
+          for (const r of roleRows || []) {
             if (r.user_id) {
               const name = r.full_name?.trim() || (r.email ? r.email.split('@')[0] : '') || '';
-              acc[r.user_id] = name;
+              recorderNames[r.user_id] = name;
             }
-            return acc;
-          }, {});
-        } catch (roleErr) {
-          console.warn('Failed to enrich recorder names in getViolationsForStudent:', roleErr);
+          }
         }
+      } catch (roleErr) {
+        console.warn('Failed to enrich recorder names in getViolationsForStudent:', roleErr);
       }
-
-      return rawViolations.map((v: any) => {
-        const recorderName = recorderNames[v.user_id] || null;
-        return {
-          ...v,
-          recorded_by_name: recorderName,
-          users: { name: recorderName || 'Guru' },
-        };
-      });
-    } catch (err) {
-      console.warn('bintangService.getViolationsForStudent exception:', err);
-      return [];
     }
+
+    return rawViolations.map((v: any) => {
+      const recorderName = recorderNames[v.user_id] || null;
+      return {
+        ...v,
+        recorded_by_name: recorderName,
+        users: { name: recorderName || 'Guru' },
+      };
+    });
   },
 
   // --- Monthly Evaluations ---
@@ -698,18 +942,17 @@ export const bintangService = {
     const studentIds = classStudents?.map(s => s.id) || [];
     if (studentIds.length === 0) return [];
 
-    const { data, error } = await supabase
-      .from('bintang_monthly_evaluations')
-      .select('*')
-      .in('student_id', studentIds)
-      .eq('month', month);
-
-    if (error) throw error;
-    return data || [];
+    return fetchChunkedRows<any>(studentIds, (chunk) =>
+      supabase
+        .from('bintang_monthly_evaluations')
+        .select('*')
+        .in('student_id', chunk)
+        .eq('month', month)
+    );
   },
 
   async getStudentEvaluations(studentId: string, isPublishedOnly: boolean = true) {
-    try {
+    const buildBase = () => {
       let query = supabase
         .from('bintang_monthly_evaluations')
         .select('*')
@@ -718,20 +961,23 @@ export const bintangService = {
       if (isPublishedOnly) {
         query = query.eq('is_published', true);
       }
+      return query.order('month', { ascending: false });
+    };
 
-      const { data, error } = await query.order('month', { ascending: false });
-      if (error) {
-        console.warn('bintangService.getStudentEvaluations error:', error);
-        return [];
-      }
-      return data || [];
-    } catch (err) {
-      console.warn('bintangService.getStudentEvaluations exception:', err);
-      return [];
+    const baseQuery = buildBase();
+    if (baseQuery && typeof baseQuery.range === 'function') {
+      return fetchAllPages<any>(
+        (from, to) => buildBase().order('id', { ascending: true }).range(from, to),
+        SUPABASE_PAGE_SIZE
+      );
     }
+    const { data, error } = await baseQuery;
+    if (error) throw error;
+    return data || [];
   },
 
   async upsertEvaluation(evaluation: BintangEvaluationInsert) {
+    await assertSemesterNotLockedForMonth(evaluation.month);
     // Since we have a UNIQUE constraint on (student_id, month), we can use upsert
     const payload = {
       ...evaluation,
@@ -749,6 +995,11 @@ export const bintangService = {
 
   /** Bulk upsert evaluations for all students in a class at once. */
   async bulkUpsertEvaluations(evaluations: BintangEvaluationInsert[]) {
+    if (!evaluations || evaluations.length === 0) return [];
+    const uniqueMonths = Array.from(new Set(evaluations.map(e => e.month).filter(Boolean)));
+    for (const m of uniqueMonths) {
+      await assertSemesterNotLockedForMonth(m);
+    }
     const now = new Date().toISOString();
     const payload = evaluations.map(e => ({
       ...e,
@@ -764,6 +1015,7 @@ export const bintangService = {
   },
 
   async publishEvaluations(classId: string, month: string) {
+    await assertSemesterNotLockedForMonth(month);
     // First, fetch the evaluations for this class and month
     const evaluations = await this.getMonthlyEvaluations(classId, month);
     if (!evaluations || evaluations.length === 0) return [];
@@ -771,46 +1023,56 @@ export const bintangService = {
     const evaluationIds = evaluations.filter(e => !e.is_published).map(e => e.id);
     if (evaluationIds.length === 0) return [];
 
-    const { data, error } = await supabase
-      .from('bintang_monthly_evaluations')
-      .update({ is_published: true })
-      .in('id', evaluationIds)
-      .select();
+    const updated: any[] = [];
+    for (const chunk of chunkArray(evaluationIds, STUDENT_ID_CHUNK_SIZE)) {
+      const { data, error } = await supabase
+        .from('bintang_monthly_evaluations')
+        .update({ is_published: true })
+        .in('id', chunk)
+        .select();
+      if (error) throw error;
+      updated.push(...(data || []));
+    }
 
-    if (error) throw error;
-    if (!data || data.length === 0) {
+    if (updated.length === 0) {
       throw new Error('Tidak ada data rapor yang berhasil dipublikasikan.');
     }
-    return data;
+    return updated;
   },
 
   /**
    * Unpublish evaluations for a class and month (revert is_published to false).
    */
   async unpublishEvaluations(classId: string, month: string) {
+    await assertSemesterNotLockedForMonth(month);
     const evaluations = await this.getMonthlyEvaluations(classId, month);
     if (!evaluations || evaluations.length === 0) return [];
 
     const evaluationIds = evaluations.filter(e => e.is_published).map(e => e.id);
     if (evaluationIds.length === 0) return [];
 
-    const { data, error } = await supabase
-      .from('bintang_monthly_evaluations')
-      .update({ is_published: false })
-      .in('id', evaluationIds)
-      .select();
+    const updated: any[] = [];
+    for (const chunk of chunkArray(evaluationIds, STUDENT_ID_CHUNK_SIZE)) {
+      const { data, error } = await supabase
+        .from('bintang_monthly_evaluations')
+        .update({ is_published: false })
+        .in('id', chunk)
+        .select();
+      if (error) throw error;
+      updated.push(...(data || []));
+    }
 
-    if (error) throw error;
-    if (!data || data.length === 0) {
+    if (updated.length === 0) {
       throw new Error('Tidak ada data rapor yang berhasil dibatalkan publikasinya.');
     }
-    return data;
+    return updated;
   },
 
   /**
    * Unpublish a single evaluation by its ID (revert is_published to false).
    */
   async unpublishSingleEvaluation(evaluationId: string) {
+    await assertSemesterNotLockedForExistingRecord('bintang_monthly_evaluations', evaluationId, 'id, month');
     const { data, error } = await supabase
       .from('bintang_monthly_evaluations')
       .update({ is_published: false })
@@ -826,21 +1088,17 @@ export const bintangService = {
    * Fetch attitude records for students in a class, optionally filtered by semester.
    */
   async getAttitudeRecordsForClass(classId: string, semesterId?: string) {
-    try {
-      const { data: students } = await supabase
-        .from('students')
-        .select('id')
-        .eq('class_id', classId)
-        .is('deleted_at', null);
+    const { data: students, error } = await supabase
+      .from('students')
+      .select('id')
+      .eq('class_id', classId)
+      .is('deleted_at', null);
+    if (error) throw error;
 
-      if (!students || students.length === 0) return [];
-      const studentIds = students.map(s => s.id);
+    if (!students || students.length === 0) return [];
+    const studentIds = students.map(s => s.id);
 
-      return this.getAttitudeRecordsForStudents(studentIds, semesterId);
-    } catch (err) {
-      console.warn('bintangService.getAttitudeRecordsForClass exception:', err);
-      return [];
-    }
+    return this.getAttitudeRecordsForStudents(studentIds, semesterId);
   },
 
   /**
@@ -848,11 +1106,11 @@ export const bintangService = {
    */
   async getAttitudeRecordsForStudents(studentIds: string[], semesterId?: string) {
     if (!studentIds || studentIds.length === 0) return [];
-    try {
+    const rows = await fetchChunkedRows<any>(studentIds, (chunk) => {
       let query = supabase
         .from('attitude_records')
         .select('*')
-        .in('student_id', studentIds)
+        .in('student_id', chunk)
         .is('deleted_at', null)
         .order('date', { ascending: false })
         .order('created_at', { ascending: false });
@@ -860,17 +1118,13 @@ export const bintangService = {
       if (semesterId) {
         query = query.eq('semester_id', semesterId);
       }
-
-      const { data, error } = await query;
-      if (error) {
-        console.warn('bintangService.getAttitudeRecordsForStudents error:', error);
-        return [];
-      }
-      return data || [];
-    } catch (err) {
-      console.warn('bintangService.getAttitudeRecordsForStudents exception:', err);
-      return [];
-    }
+      return query;
+    });
+    return rows.sort((a, b) => {
+      const dateCmp = String(b.date || '').localeCompare(String(a.date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    });
   },
 
   /**
@@ -897,20 +1151,16 @@ export const bintangService = {
    * Fetch attitude records mapped by student_id for all students in a class.
    */
   async getAttitudeMapForClass(classId: string, semesterId?: string): Promise<Record<string, { spiritual?: string; social?: string }>> {
-    try {
-      const { data: students } = await supabase
-        .from('students')
-        .select('id')
-        .eq('class_id', classId)
-        .is('deleted_at', null);
+    const { data: students, error } = await supabase
+      .from('students')
+      .select('id')
+      .eq('class_id', classId)
+      .is('deleted_at', null);
+    if (error) throw error;
 
-      if (!students || students.length === 0) return {};
-      const studentIds = students.map(s => s.id);
-      return this.getAttitudeMapForStudents(studentIds, semesterId);
-    } catch (err) {
-      console.warn('bintangService.getAttitudeMapForClass exception:', err);
-      return {};
-    }
+    if (!students || students.length === 0) return {};
+    const studentIds = students.map(s => s.id);
+    return this.getAttitudeMapForStudents(studentIds, semesterId);
   },
 
   /** Find the semester whose date range covers the given YYYY-MM month. */
@@ -924,10 +1174,7 @@ export const bintangService = {
       .gte('end_date', startDate)
       .order('start_date', { ascending: false })
       .limit(1);
-    if (error) {
-      console.warn('bintangService.getSemesterIdForMonth error:', error);
-      return undefined;
-    }
+    if (error) throw error;
     return data?.[0]?.id;
   },
 

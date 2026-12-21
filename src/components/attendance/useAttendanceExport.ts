@@ -10,11 +10,17 @@ import { supabase } from '../../services/supabase';
 import { useToast } from '../../hooks/useToast';
 import { AttendanceStatus, StudentRow, ClassRow, AttendanceRow } from '../../types';
 import { getAutoTable, getJsPDF } from '../../utils/dynamicImports';
-import { exportAttendanceToExcel, exportSemesterAttendanceToExcel, getSemesterMonths } from '../../utils/exportUtils';
+import {
+  exportAttendanceToExcel,
+  exportSemesterAttendanceToExcel,
+  getSemesterMonths,
+  sanitizeExportFileName,
+} from '../../utils/exportUtils';
 import { addPdfHeader, ensureLogosLoaded } from '../../utils/pdfHeaderUtils';
 import { fetchAllPages } from '../../utils/fetchAllPages';
 
 const STUDENT_ID_CHUNK_SIZE = 150;
+const EXPORT_MONTH_REGEX = /^\d{4}-\d{2}$/;
 
 /** Format YYYY-MM menggunakan waktu lokal agar tidak mundur 1 bulan saat jam 00:00-06:59 WIB */
 function getLocalYearMonth(d: Date = new Date()): string {
@@ -36,15 +42,17 @@ function formatExportDate(d: Date = new Date()): string {
 }
 
 /** Nama file export mengikuti kelas terpilih: Kelas_Bulan_tanggal */
-function buildExportFileName(classes: { name: string }[], period: 'monthly' | 'semester', monthOrLabel: string): string {
+function buildExportFileName(classes: { name: string }[], _period: 'monthly' | 'semester', monthOrLabel: string): string {
   const dateStr = formatExportDate();
-  const monthPart = period === 'monthly' ? monthOrLabel : monthOrLabel;
+  const safeMonthPart = (monthOrLabel || 'PERIODE')
+    .replace(/[^a-zA-Z0-9-]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'PERIODE';
 
   if (classes.length === 1) {
     const safeName = classes[0].name.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').toUpperCase();
-    return `${safeName || 'Kelas'}_${monthPart}_${dateStr}`;
+    return sanitizeExportFileName(`${safeName || 'Kelas'}_${safeMonthPart}_${dateStr}`);
   }
-  return `SEMUA_KELAS_${monthPart}_${dateStr}`;
+  return sanitizeExportFileName(`SEMUA_KELAS_${safeMonthPart}_${dateStr}`);
 }
 
 export const useAttendanceExport = (
@@ -52,6 +60,7 @@ export const useAttendanceExport = (
   attendanceClasses: ClassRow[],
   semesters: any[],
   activeSemester: any | null,
+  signatureCity?: string,
 ) => {
   const toast = useToast();
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -72,7 +81,13 @@ export const useAttendanceExport = (
     let startDate: string, endDate: string;
 
     if (exportPeriod === 'monthly') {
+      if (!EXPORT_MONTH_REGEX.test(exportMonth)) {
+        throw new Error('Format bulan export tidak valid (gunakan YYYY-MM).');
+      }
       const [year, monthNum] = exportMonth.split('-').map(Number);
+      if (!year || !monthNum || monthNum < 1 || monthNum > 12) {
+        throw new Error('Bulan export tidak valid.');
+      }
       startDate = `${year}-${String(monthNum).padStart(2, '0')}-01`;
       endDate = `${year}-${String(monthNum).padStart(2, '0')}-${String(new Date(year, monthNum, 0).getDate()).padStart(2, '0')}`;
     } else {
@@ -155,10 +170,11 @@ export const useAttendanceExport = (
     ));
 
     if (teacherUserIds.length > 0) {
-      const { data: roleRows } = await supabase
+      const { data: roleRows, error: roleError } = await supabase
         .from('user_roles')
         .select('user_id, full_name')
         .in('user_id', teacherUserIds);
+      if (roleError) throw roleError;
       (roleRows || []).forEach(r => {
         if (r.user_id && r.full_name) {
           teacherNameMap.set(r.user_id, r.full_name);
@@ -166,21 +182,23 @@ export const useAttendanceExport = (
       });
     }
 
-    const { data: tcaRows } = await supabase
+    const { data: tcaRows, error: tcaError } = await supabase
       .from('teacher_class_assignments')
       .select('class_id, teacher_user_id, semester_id')
       .in('class_id', classIds)
       .eq('assignment_role', 'homeroom')
       .is('deleted_at', null);
+    if (tcaError) throw tcaError;
 
     if (tcaRows && tcaRows.length > 0) {
       const targetSemesterId = exportPeriod === 'semester' ? exportSemesterId : activeSemester?.id;
       const tcaUserIds = Array.from(new Set(tcaRows.map(t => t.teacher_user_id).filter(Boolean) as string[]));
       if (tcaUserIds.length > 0) {
-        const { data: tcaRoleRows } = await supabase
+        const { data: tcaRoleRows, error: tcaRoleError } = await supabase
           .from('user_roles')
           .select('user_id, full_name')
           .in('user_id', tcaUserIds);
+        if (tcaRoleError) throw tcaRoleError;
         const tcaMap = new Map((tcaRoleRows || []).map(r => [r.user_id, r.full_name]));
         // Isi fallback dulu, lalu timpa dengan penugasan semester target agar akurat
         tcaRows.forEach(t => {
@@ -203,10 +221,11 @@ export const useAttendanceExport = (
     return { students: studentsWithClasses, attendance: attendanceRows, classes: classRows, teacherNameMap };
   };
 
-  const handleExport = async (format: 'pdf' | 'excel', schoolName: string) => {
+  const handleExport = async (format: 'pdf' | 'excel', schoolName: string, cityOverride?: string) => {
     setIsExporting(true);
     toast.info(`Membuat laporan ${format.toUpperCase()}...`);
     try {
+      const resolvedCity = (cityOverride ?? signatureCity ?? '').trim();
       const data = await fetchAttendanceDataForExport();
       if (!data || !data.students || data.students.length === 0) {
         toast.warning('Tidak ada data untuk periode yang dipilih.');
@@ -240,6 +259,11 @@ export const useAttendanceExport = (
 
       if (selectedExportClasses.length > 0) {
         studentsByClass = studentsByClass.filter((c) => selectedExportClasses.includes(c.id));
+      }
+
+      if (studentsByClass.length === 0) {
+        toast.warning('Tidak ada data siswa untuk kelas yang dipilih.');
+        return;
       }
 
       if (exportPeriod === 'monthly' && format === 'pdf') {
@@ -385,10 +409,11 @@ export const useAttendanceExport = (
           const rightColX = pageWidth - 60;
           const printDateStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
+          const signatureDateText = resolvedCity ? `${resolvedCity}, ${printDateStr}` : printDateStr;
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(9);
           doc.setTextColor(0, 0, 0);
-          doc.text(`Madiun, ${printDateStr}`, rightColX, finalY + 6, { align: 'center' });
+          doc.text(signatureDateText, rightColX, finalY + 6, { align: 'center' });
           doc.text('Mengetahui,', rightColX, finalY + 10.5, { align: 'center' });
           doc.text(`Wali Kelas ${cleanClassName}`, rightColX, finalY + 15, { align: 'center' });
 
@@ -398,7 +423,7 @@ export const useAttendanceExport = (
           doc.text(`( ${teacherDisplay} )`, rightColX, finalY + 33, { align: 'center' });
         }
 
-        const fileName = buildExportFileName(studentsByClass, 'monthly', exportMonth);
+        const fileName = sanitizeExportFileName(buildExportFileName(studentsByClass, 'monthly', exportMonth));
         doc.save(`${fileName}.pdf`);
         toast.success('Laporan PDF berhasil diunduh!');
       } else if (exportPeriod === 'semester' && format === 'pdf') {
@@ -576,10 +601,11 @@ export const useAttendanceExport = (
           const rightColX = pageWidth - 60;
           const printDateStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
+          const signatureDateText = resolvedCity ? `${resolvedCity}, ${printDateStr}` : printDateStr;
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(9);
           doc.setTextColor(0, 0, 0);
-          doc.text(`Madiun, ${printDateStr}`, rightColX, finalY + 6, { align: 'center' });
+          doc.text(signatureDateText, rightColX, finalY + 6, { align: 'center' });
           doc.text('Mengetahui,', rightColX, finalY + 10.5, { align: 'center' });
           doc.text(`Wali Kelas ${cleanClassName}`, rightColX, finalY + 15, { align: 'center' });
 
@@ -589,7 +615,7 @@ export const useAttendanceExport = (
           doc.text(`( ${teacherDisplay} )`, rightColX, finalY + 33, { align: 'center' });
         }
 
-        const fileName = buildExportFileName(studentsByClass, 'semester', exportTitle.replace(/\s+/g, '_'));
+        const fileName = sanitizeExportFileName(buildExportFileName(studentsByClass, 'semester', exportTitle.replace(/\s+/g, '_')));
         doc.save(`${fileName}.pdf`);
         toast.success('Laporan PDF berhasil diunduh!');
       } else if (format === 'excel') {
@@ -607,7 +633,8 @@ export const useAttendanceExport = (
             monthNum,
             daysInMonth,
             buildExportFileName(studentsByClass, 'monthly', exportMonth),
-            schoolName || 'MI AL IRSYAD KOTA MADIUN'
+            schoolName || 'MI AL IRSYAD KOTA MADIUN',
+            resolvedCity || undefined
           );
         } else {
           const semester = semesters.find(s => s.id === exportSemesterId);
@@ -624,7 +651,8 @@ export const useAttendanceExport = (
             exportTitle,
             buildExportFileName(studentsByClass, 'semester', exportTitle.replace(/\s+/g, '_')),
             schoolName || 'MI AL IRSYAD KOTA MADIUN',
-            resolvedMonths
+            resolvedMonths,
+            resolvedCity || undefined
           );
         }
         toast.success('Laporan Excel berhasil diunduh!');

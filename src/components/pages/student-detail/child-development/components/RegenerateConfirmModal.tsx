@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Button } from '../../../../ui/Button';
 import { AlertCircleIcon } from '../../../../Icons';
 
@@ -8,6 +8,7 @@ interface RegenerateConfirmModalProps {
   description: string;
   onConfirm: () => void;
   onCancel: () => void;
+  isPending?: boolean;
 }
 
 export const RegenerateConfirmModal: React.FC<RegenerateConfirmModalProps> = ({
@@ -16,7 +17,19 @@ export const RegenerateConfirmModal: React.FC<RegenerateConfirmModalProps> = ({
   description,
   onConfirm,
   onCancel,
+  isPending = false,
 }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isPending) {
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isPending, onCancel]);
+
   if (!isOpen) return null;
 
   return (
@@ -29,11 +42,10 @@ export const RegenerateConfirmModal: React.FC<RegenerateConfirmModalProps> = ({
       <div
         role="presentation"
         aria-hidden="true"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') onCancel();
-        }}
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-        onClick={onCancel}
+        onClick={() => {
+          if (!isPending) onCancel();
+        }}
       />
       <div className="relative z-10 bg-white dark:bg-slate-900 rounded-xl transition-all shadow-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full p-6">
         <div className="flex items-start gap-4 mb-4">
@@ -48,11 +60,11 @@ export const RegenerateConfirmModal: React.FC<RegenerateConfirmModalProps> = ({
           </div>
         </div>
         <div className="flex gap-3 justify-end">
-          <Button variant="outline" size="sm" onClick={onCancel}>
+          <Button variant="outline" size="sm" onClick={onCancel} disabled={isPending}>
             Batal
           </Button>
-          <Button size="sm" onClick={onConfirm}>
-            Ya, Regenerate
+          <Button size="sm" onClick={onConfirm} disabled={isPending}>
+            {isPending ? 'Memproses...' : 'Ya, Regenerate'}
           </Button>
         </div>
       </div>

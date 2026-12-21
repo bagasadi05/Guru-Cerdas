@@ -41,6 +41,7 @@ export function useMassInputViewModel() {
     const state = useMassInputState();
     const { semesters } = useSemester();
     const isSubmittingOrCheckingRef = useRef(false);
+    const isApplyingKatrolRef = useRef(false);
     const {
         settings: userSettings,
         isLoading: isLoadingUserSettings,
@@ -134,10 +135,13 @@ export function useMassInputViewModel() {
         return () => clearTimeout(timer);
     }, [undoSnapshot]);
 
-    // Warn before unload if there are unsaved score changes
+    // Warn before unload if there are unsaved changes across any input mode
+    const hasUnsavedChanges =
+        (state.mode === 'subject_grade' && state.isScoresDirty) ||
+        state.hasUnsavedModeDraft;
     useWarnUnsavedChanges(
-        state.mode === 'subject_grade' && state.isScoresDirtyRef.current,
-        'Ada nilai yang belum disimpan. Yakin ingin keluar?'
+        hasUnsavedChanges,
+        'Ada data yang belum disimpan. Yakin ingin keluar?'
     );
 
     // Sync scores from existing grades. A clean form takes the server values
@@ -304,6 +308,7 @@ export function useMassInputViewModel() {
         attitudePoints: state.attitudePoints,
         attitudeNotes: state.attitudeNotes,
         scores: state.scores,
+        kkm: state.kkm,
         validationErrors: state.validationErrors,
         existingGrades: data.existingGrades,
         selectedStudentIds: state.selectedStudentIds,
@@ -379,7 +384,7 @@ export function useMassInputViewModel() {
         if (!state.selectedClass) return 'Pilih kelas terlebih dahulu.';
         switch (state.mode) {
             case 'subject_grade': {
-                if (!state.subjectGradeInfo.subject || !state.subjectGradeInfo.assessment_name) return 'Lengkapi mata pelajaran dan nama penilaian.';
+                if (!state.subjectGradeInfo.subject?.trim() || !state.subjectGradeInfo.assessment_name?.trim()) return 'Lengkapi mata pelajaran dan nama penilaian.';
                 if (isSelectedSemesterLocked) return 'Semester ini sudah dikunci. Nilainya tidak bisa diubah lagi.';
                 const invalidCount = Object.keys(state.validationErrors).length;
                 if (invalidCount > 0) return `Perbaiki ${invalidCount} nilai yang tidak valid (harus 0-100) sebelum menyimpan.`;
@@ -389,15 +394,15 @@ export function useMassInputViewModel() {
                 if (!state.attitudeName?.trim()) return 'Isi nama aktivitas sikap terlebih dahulu.';
                 if (state.selectedStudentIds.size === 0) return 'Pilih setidaknya satu siswa untuk diberi poin sikap.'; break;
             case 'quiz':
-                if (!state.quizInfo.name || !state.quizInfo.subject) return 'Lengkapi nama dan mata pelajaran aktivitas.';
+                if (!state.quizInfo.name?.trim() || !state.quizInfo.subject?.trim()) return 'Lengkapi nama dan mata pelajaran aktivitas.';
                 if (state.selectedStudentIds.size === 0) return 'Pilih setidaknya satu siswa.'; break;
             case 'violation':
-                if (!state.selectedViolationCode) return 'Pilih jenis pelanggaran.';
+                if (!state.selectedViolationCode?.trim()) return 'Pilih jenis pelanggaran.';
                 if (state.selectedStudentIds.size === 0) return 'Pilih setidaknya satu siswa.'; break;
             case 'bulk_report':
             case 'academic_print':
                 if (state.selectedStudentIds.size === 0) return 'Pilih setidaknya satu siswa.';
-                if (state.mode === 'academic_print' && !state.subjectGradeInfo.subject) return 'Pilih mata pelajaran untuk dicetak.'; break;
+                if (state.mode === 'academic_print' && !state.subjectGradeInfo.subject?.trim()) return 'Pilih mata pelajaran untuk dicetak.'; break;
         }
         return '';
     }, [mutations.isOnline, mutations.isSubmitting, mutations.isCheckingDuplicates, mutations.isExporting, mutations.isDeleting, state.selectedClass, state.mode, state.subjectGradeInfo, isSelectedSemesterLocked, state.validationErrors, gradedCount, state.attitudeName, state.selectedStudentIds, state.quizInfo, state.selectedViolationCode]);
@@ -424,12 +429,18 @@ export function useMassInputViewModel() {
         setPendingClearAction({ kind, count });
     };
 
+    const hasUnsavedWorkAcrossModes = () =>
+        (state.mode === 'subject_grade' && gradedCount > 0 && (state.isScoresDirty || state.isScoresDirtyRef.current)) ||
+        state.hasUnsavedModeDraft;
+
+    const getUnsavedCount = () =>
+        state.mode === 'subject_grade'
+            ? gradedCount
+            : Math.max(state.selectedStudentIds.size, 1);
+
     const handleBack = () => {
-        const hasUnsavedWork = state.mode === 'subject_grade'
-            && gradedCount > 0
-            && state.isScoresDirtyRef.current;
-        if (hasUnsavedWork) {
-            setPendingClearAction({ kind: 'back', count: gradedCount });
+        if (hasUnsavedWorkAcrossModes()) {
+            setPendingClearAction({ kind: 'back', count: getUnsavedCount() });
             return;
         }
         state.handleBack();
@@ -443,7 +454,7 @@ export function useMassInputViewModel() {
     // Unsaved scores belong to one assessment context (class, subject,
     // assessment, semester). Switching asks first; the typed scores stay as a
     // draft of the old context and come back when the teacher returns to it.
-    const hasUnsavedScores = () => state.mode === 'subject_grade' && state.isScoresDirtyRef.current && gradedCount > 0;
+    const hasUnsavedScores = () => state.mode === 'subject_grade' && (state.isScoresDirty || state.isScoresDirtyRef.current) && gradedCount > 0;
 
     const handleSubjectGradeInfoChange = (updater: React.SetStateAction<SubjectGradeInfo>) => {
         const next = typeof updater === 'function' ? updater(state.subjectGradeInfo) : updater;
@@ -455,8 +466,8 @@ export function useMassInputViewModel() {
     };
 
     const handleSelectedClassChange = (classId: string) => {
-        if (classId !== state.selectedClass && hasUnsavedScores()) {
-            setPendingClearAction({ kind: 'switch_config', count: gradedCount, nextClass: classId });
+        if (classId !== state.selectedClass && hasUnsavedWorkAcrossModes()) {
+            setPendingClearAction({ kind: 'switch_config', count: getUnsavedCount(), nextClass: classId });
             return;
         }
         state.setSelectedClass(classId);
@@ -669,6 +680,7 @@ export function useMassInputViewModel() {
     };
 
     const handleApplyKatrolToDatabase = async (finalScores: Record<string, string>) => {
+        if (isApplyingKatrolRef.current) return;
         if (!user) {
             toast.error('Sesi login tidak ditemukan.');
             return;
@@ -677,7 +689,7 @@ export function useMassInputViewModel() {
             toast.warning('Semester ini sudah dikunci. Nilai katrol tidak bisa disimpan.');
             return;
         }
-        if (!state.subjectGradeInfo.subject || !resolvedKatrolAssessment) {
+        if (!state.subjectGradeInfo.subject?.trim() || !resolvedKatrolAssessment) {
             toast.warning('Pilih mata pelajaran dan penilaian terlebih dahulu.');
             return;
         }
@@ -687,37 +699,43 @@ export function useMassInputViewModel() {
             return;
         }
 
-        const existingForTarget = (data.subjectAllGrades || []).filter(
-            r => (r.assessment_name || '') === resolvedKatrolAssessment
-        );
+        isApplyingKatrolRef.current = true;
+        try {
+            const existingForTarget = (data.subjectAllGrades || []).filter(
+                r => (r.assessment_name || '') === resolvedKatrolAssessment
+            );
 
-        const message = await executeSubjectGradeMutation({
-            user,
-            subjectGradeInfo: {
-                subject: state.subjectGradeInfo.subject,
-                assessment_name: resolvedKatrolAssessment,
-                notes: state.subjectGradeInfo.notes || `Hasil Katrol (${resolvedKatrolAssessment})`,
-                semester: state.subjectGradeInfo.semester,
-            },
-            scores: finalScores,
-            validationErrors: {},
-            gradedCount: filledCount,
-            existingGrades: existingForTarget,
-            baselineScores: academicKatrolScores,
-            overwriteConflicts: true,
-        });
+            const message = await executeSubjectGradeMutation({
+                user,
+                subjectGradeInfo: {
+                    subject: state.subjectGradeInfo.subject,
+                    assessment_name: resolvedKatrolAssessment,
+                    notes: state.subjectGradeInfo.notes || `Hasil Katrol (${resolvedKatrolAssessment})`,
+                    semester: state.subjectGradeInfo.semester,
+                },
+                scores: finalScores,
+                validationErrors: {},
+                gradedCount: filledCount,
+                existingGrades: existingForTarget,
+                baselineScores: academicKatrolScores,
+                overwriteConflicts: true,
+            });
 
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ['existingGrades'] }),
-            queryClient.invalidateQueries({ queryKey: ['subjectAllGrades'] }),
-            queryClient.invalidateQueries({ queryKey: ['assessmentNames'] }),
-        ]);
-        toast.success(`${message} (${resolvedKatrolAssessment})`);
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['existingGrades'] }),
+                queryClient.invalidateQueries({ queryKey: ['subjectAllGrades'] }),
+                queryClient.invalidateQueries({ queryKey: ['assessmentNames'] }),
+            ]);
+            toast.success(`${message} (${resolvedKatrolAssessment})`);
+        } finally {
+            isApplyingKatrolRef.current = false;
+        }
     };
 
     const handleApplyMultiKatrolToDatabase = async (
         finalScoresByAssessment: Record<string, Record<string, string>>
     ) => {
+        if (isApplyingKatrolRef.current) return;
         if (!user) {
             toast.error('Sesi login tidak ditemukan.');
             return;
@@ -726,7 +744,7 @@ export function useMassInputViewModel() {
             toast.warning('Semester ini sudah dikunci. Nilai katrol tidak bisa disimpan.');
             return;
         }
-        if (!state.subjectGradeInfo.subject) {
+        if (!state.subjectGradeInfo.subject?.trim()) {
             toast.warning('Pilih mata pelajaran terlebih dahulu.');
             return;
         }
@@ -739,41 +757,46 @@ export function useMassInputViewModel() {
             return;
         }
 
-        const savedNames: string[] = [];
-        for (const [assessName, assessScores] of entries) {
-            const filledCount = Object.values(assessScores).filter(v => v && v.trim() !== '').length;
-            if (filledCount === 0) continue;
+        isApplyingKatrolRef.current = true;
+        try {
+            const savedNames: string[] = [];
+            for (const [assessName, assessScores] of entries) {
+                const filledCount = Object.values(assessScores).filter(v => v && v.trim() !== '').length;
+                if (filledCount === 0) continue;
 
-            const existingForTarget = (data.subjectAllGrades || []).filter(
-                r => (r.assessment_name || '') === assessName
-            );
+                const existingForTarget = (data.subjectAllGrades || []).filter(
+                    r => (r.assessment_name || '') === assessName
+                );
 
-            await executeSubjectGradeMutation({
-                user,
-                subjectGradeInfo: {
-                    subject: state.subjectGradeInfo.subject,
-                    assessment_name: assessName,
-                    notes: state.subjectGradeInfo.notes || `Hasil Katrol (${assessName})`,
-                    semester: state.subjectGradeInfo.semester,
-                },
-                scores: assessScores,
-                validationErrors: {},
-                gradedCount: filledCount,
-                existingGrades: existingForTarget,
-                baselineScores: academicKatrolScoresByAssessment[assessName],
-                overwriteConflicts: true,
-            });
-            savedNames.push(assessName);
-        }
+                await executeSubjectGradeMutation({
+                    user,
+                    subjectGradeInfo: {
+                        subject: state.subjectGradeInfo.subject,
+                        assessment_name: assessName,
+                        notes: state.subjectGradeInfo.notes || `Hasil Katrol (${assessName})`,
+                        semester: state.subjectGradeInfo.semester,
+                    },
+                    scores: assessScores,
+                    validationErrors: {},
+                    gradedCount: filledCount,
+                    existingGrades: existingForTarget,
+                    baselineScores: academicKatrolScoresByAssessment[assessName],
+                    overwriteConflicts: true,
+                });
+                savedNames.push(assessName);
+            }
 
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ['existingGrades'] }),
-            queryClient.invalidateQueries({ queryKey: ['subjectAllGrades'] }),
-            queryClient.invalidateQueries({ queryKey: ['assessmentNames'] }),
-        ]);
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['existingGrades'] }),
+                queryClient.invalidateQueries({ queryKey: ['subjectAllGrades'] }),
+                queryClient.invalidateQueries({ queryKey: ['assessmentNames'] }),
+            ]);
 
-        if (savedNames.length > 0) {
-            toast.success(`Berhasil menyimpan nilai katrol untuk ${savedNames.length} penilaian (${savedNames.join(', ')}).`);
+            if (savedNames.length > 0) {
+                toast.success(`Berhasil menyimpan nilai katrol untuk ${savedNames.length} penilaian (${savedNames.join(', ')}).`);
+            }
+        } finally {
+            isApplyingKatrolRef.current = false;
         }
     };
 
@@ -863,6 +886,7 @@ export function useMassInputViewModel() {
         studentFilter: state.studentFilter,
         setStudentFilter: state.setStudentFilter,
         isLoadingStudents: data.isLoadingStudents,
+        studentsError: data.studentsError,
         students,
         isAllSelected,
         handleSelectAllStudents,
@@ -920,7 +944,7 @@ export function useMassInputViewModel() {
         duplicateList: mutations.duplicateList,
         showDuplicateDialog: mutations.showDuplicateDialog,
         setShowDuplicateDialog: mutations.setShowDuplicateDialog,
-        onHandleSubmit: () => {
+        onHandleSubmit: async () => {
             if (state.mode === 'subject_grade' && !mutations.isOnline) {
                 if (!isSubmitDisabled) queueOfflineSave();
                 return;
@@ -932,21 +956,22 @@ export function useMassInputViewModel() {
 
             const needsDuplicatePreview =
                 mutations.isOnline && (
-                    (state.mode === 'violation' && !!state.selectedViolationCode) ||
-                    (state.mode === 'quiz' && !!state.quizInfo.name && !!state.quizInfo.subject) ||
+                    (state.mode === 'violation' && !!state.selectedViolationCode?.trim()) ||
+                    (state.mode === 'quiz' && !!state.quizInfo.name?.trim() && !!state.quizInfo.subject?.trim()) ||
                     (state.mode === 'attitude' && !!state.attitudeName?.trim())
                 );
 
             isSubmittingOrCheckingRef.current = true;
-            if (needsDuplicatePreview) {
-                mutations.checkDuplicates(() => {
-                    mutations.handleSubmit();
-                    setTimeout(() => { isSubmittingOrCheckingRef.current = false; }, 800);
-                });
-                setTimeout(() => { isSubmittingOrCheckingRef.current = false; }, 1200);
-            } else {
-                mutations.handleSubmit();
-                setTimeout(() => { isSubmittingOrCheckingRef.current = false; }, 800);
+            try {
+                if (needsDuplicatePreview) {
+                    await mutations.checkDuplicates(() => {
+                        mutations.handleSubmit();
+                    });
+                } else {
+                    await Promise.resolve(mutations.handleSubmit());
+                }
+            } finally {
+                isSubmittingOrCheckingRef.current = false;
             }
         },
         isScoresDirty: state.isScoresDirty,

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { isTeachingJournalsBackendMissing } from '../../../utils/journalBackend';
 import { useTeachingJournals, useTeachingJournalsRekap } from '../../../hooks/useTeachingJournals';
-import { exportJournalsToExcel, exportJournalsToPDF } from '../../../services/journalExport';
+import { exportJournalsToExcel, exportJournalsToPDF, parseLocalDate } from '../../../services/journalExport';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../hooks/useToast';
 import type { TeachingJournalFilters } from '../../../types/teachingJournal';
@@ -42,11 +42,13 @@ export const JournalRekapPanel: React.FC<JournalRekapPanelProps> = ({ filters })
 
     const isBackendMissing = isTeachingJournalsBackendMissing(rekapError);
 
-    // Helper to format date string
+    // Helper to format date string locally (avoids UTC shift for YYYY-MM-DD)
     const formatDate = (dateStr: string | null) => {
         if (!dateStr) return '-';
         try {
-            return new Date(dateStr).toLocaleDateString('id-ID', {
+            const d = parseLocalDate(dateStr);
+            if (Number.isNaN(d.getTime())) return dateStr;
+            return d.toLocaleDateString('id-ID', {
                 day: '2-digit',
                 month: '2-digit',
                 year: 'numeric'
@@ -71,7 +73,8 @@ export const JournalRekapPanel: React.FC<JournalRekapPanelProps> = ({ filters })
                 className: filters.classId ? rekap[0]?.className : undefined,
                 subject: filters.subject,
                 startDate: filters.startDate,
-                endDate: filters.endDate
+                endDate: filters.endDate,
+                allTeachers: filters.allTeachers === true,
             });
             toast.success('File Excel berhasil diunduh!');
         } catch (err) {

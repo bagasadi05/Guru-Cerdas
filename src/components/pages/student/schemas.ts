@@ -17,6 +17,7 @@ export const editStudentRules: ValidationRules = {
     name: [ValidationService.validators.required("Nama lengkap harus diisi")],
     gender: [ValidationService.validators.required()],
     class_id: [ValidationService.validators.required("Kelas harus dipilih")],
+    parent_phone: [ValidationService.validators.phoneNumber("Nomor WhatsApp/telepon tidak valid")],
 };
 
 export const reportSchema = z.object({
@@ -46,7 +47,15 @@ export const academicRules: ValidationRules = {
     assessment_name: [ValidationService.validators.required("Nama penilaian harus diisi")],
     score: [
         ValidationService.validators.required("Nilai harus diisi"),
-        ValidationService.validators.number("Nilai harus berupa angka")
+        ValidationService.validators.number("Nilai harus berupa angka"),
+        {
+            validate: (value: unknown) => {
+                if (value === null || value === undefined || value === '') return true;
+                const num = Number(value);
+                return Number.isFinite(num) && num >= 0 && num <= 100;
+            },
+            message: "Nilai harus antara 0 sampai 100",
+        },
     ],
     // notes is optional
 };
@@ -103,6 +112,17 @@ export const achievementRules: ValidationRules = {
     category: [ValidationService.validators.required("Kategori harus dipilih")],
     level: [ValidationService.validators.required("Tingkat kompetisi harus dipilih")],
     date: [ValidationService.validators.required("Tanggal prestasi harus diisi")],
+    points: [
+        ValidationService.validators.number("Poin harus berupa angka"),
+        {
+            validate: (value: unknown) => {
+                if (value === null || value === undefined || value === '') return true;
+                const num = Number(value);
+                return Number.isFinite(num) && num >= 0;
+            },
+            message: "Poin tidak boleh negatif",
+        },
+    ],
 };
 
 export type EditStudentFormValues = z.infer<typeof editStudentSchema>;

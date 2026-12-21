@@ -223,14 +223,12 @@ function getLockoutData(email: string): Promise<LockoutData | null> {
 /**
  * Save lockout data
  */
-function saveLockoutData(data: LockoutData): void {
-    void (async () => {
-        try {
-            await storageSetJSON(`${LOCKOUT_KEY}_${data.email.toLowerCase()}`, data);
-        } catch {
-            // Ignore storage errors
-        }
-    })();
+async function saveLockoutData(data: LockoutData): Promise<void> {
+    try {
+        await storageSetJSON(`${LOCKOUT_KEY}_${data.email.toLowerCase()}`, data);
+    } catch {
+        // Ignore storage errors
+    }
 }
 
 /**
@@ -313,7 +311,7 @@ export async function recordFailedAttempt(email: string): Promise<{
         logger.warn('AuthSecurity', `Account locked due to ${MAX_FAILED_ATTEMPTS} failed attempts`, { email });
     }
 
-    saveLockoutData(data);
+    await saveLockoutData(data);
 
     return {
         locked: data.lockedUntil !== null,
@@ -417,7 +415,20 @@ export async function getSessionTimeRemaining(): Promise<number> {
  */
 export async function clearSession(): Promise<void> {
     await storageRemove(SESSION_CONFIG_KEY);
-    sessionStorage.clear();
+    try {
+        sessionStorage.removeItem('portal_access_code');
+        sessionStorage.removeItem(SESSION_CONFIG_KEY);
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < sessionStorage.length; i += 1) {
+            const key = sessionStorage.key(i);
+            if (key && (key.startsWith('portal_') || key.startsWith('auth_'))) {
+                keysToRemove.push(key);
+            }
+        }
+        keysToRemove.forEach((key) => sessionStorage.removeItem(key));
+    } catch {
+        // Ignore sessionStorage access errors (e.g. restricted browsing contexts)
+    }
     logger.info('AuthSecurity', 'Session cleared');
 }
 

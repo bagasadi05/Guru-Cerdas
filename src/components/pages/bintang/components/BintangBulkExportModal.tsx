@@ -17,8 +17,8 @@ interface BintangBulkExportModalProps {
     selectedStudentIds: Set<string>;
     evaluations: any[];
     getAspectSummary: (studentId: string) => AspectPointsSummary;
-    onExportPdf: (studentIds: string[], customPrintDate?: string) => Promise<void>;
-    onExportExcel: (studentIds: string[]) => Promise<void>;
+    onExportPdf: (studentIds: string[], customPrintDate?: string) => Promise<boolean | void>;
+    onExportExcel: (studentIds: string[]) => Promise<boolean | void>;
     isExporting: boolean;
     progress: { current: number; total: number } | null;
 }

@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { useOfflineStatus } from '../../hooks/useOfflineStatus';
-import { useQuery } from '@tanstack/react-query';
-import { supabase } from '../../services/supabase';
 import { CardContent, CardHeader, CardTitle, CardDescription } from '../ui/Card';
 import { Switch } from '../ui/Switch';
 import { AlertCircleIcon, BellIcon, CheckCircleIcon, ClockIcon, CheckSquareIcon, CalendarIcon, RefreshCwIcon } from '../Icons';
@@ -30,8 +28,6 @@ import {
 } from '../../services/notificationSoundSettings';
 import { SettingsCard } from './SettingsCard';
 
-
-
 const isIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent);
 
 const NotificationsSection: React.FC = () => {
@@ -41,39 +37,67 @@ const NotificationsSection: React.FC = () => {
     const copy = reminderSettings[language];
     const isOnline = useOfflineStatus();
     const [isLoading, setIsLoading] = useState(false);
-    const [taskPrefs, setTaskPrefs] = useState<NotificationPreferences>(getPreferences());
+    const [taskPrefs, setTaskPrefs] = useState<NotificationPreferences>(() => getPreferences(user?.id));
     const [pushStatus, setPushStatus] = useState<PushStatusResult | null>(null);
     const [isTesting, setIsTesting] = useState(false);
     const [isSavingPreferences, setIsSavingPreferences] = useState(false);
     const [preferencesReady, setPreferencesReady] = useState(false);
+    const [preferencesError, setPreferencesError] = useState<string | null>(null);
     const preferenceUserRef = useRef(user?.id);
     preferenceUserRef.current = user?.id;
+    const isMountedRef = useRef(true);
+    const previewTimeoutRef = useRef<number | null>(null);
 
     useEffect(() => {
-        let active = true;
-        setPreferencesReady(false);
-        setIsSavingPreferences(false);
-        if (!user?.id) return;
-        const refresh = async () => {
-            try {
-                const prefs = await syncNotificationPreferences(user.id);
-                if (active) { setTaskPrefs(prefs); setPreferencesReady(true); }
-            } catch (error) {
-                logger.warn('Failed to load account notification preferences', 'NotificationsSection', error);
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+            if (previewTimeoutRef.current !== null) {
+                window.clearTimeout(previewTimeoutRef.current);
+                previewTimeoutRef.current = null;
             }
         };
-        const updateCache = () => { if (active) setTaskPrefs(getPreferences(user.id)); };
-        void refresh();
-        window.addEventListener('focus', refresh);
-        window.addEventListener('online', refresh);
+    }, []);
+
+    const loadAccountPreferences = useCallback(async () => {
+        const currentUserId = preferenceUserRef.current;
+        if (!currentUserId) return;
+        setPreferencesError(null);
+        try {
+            const prefs = await syncNotificationPreferences(currentUserId);
+            if (isMountedRef.current && preferenceUserRef.current === currentUserId) {
+                setTaskPrefs(prefs);
+                setPreferencesReady(true);
+                setPreferencesError(null);
+            }
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Gagal memuat preferensi notifikasi.';
+            logger.warn('Failed to load account notification preferences', 'NotificationsSection', error);
+            if (isMountedRef.current && preferenceUserRef.current === currentUserId) {
+                setPreferencesError(message);
+            }
+        }
+    }, []);
+
+    useEffect(() => {
+        setPreferencesReady(false);
+        setPreferencesError(null);
+        setIsSavingPreferences(false);
+        if (!user?.id) return;
+        const updateCache = () => {
+            if (isMountedRef.current) setTaskPrefs(getPreferences(user.id));
+        };
+        void loadAccountPreferences();
+        const handleWindowSync = () => { void loadAccountPreferences(); };
+        window.addEventListener('focus', handleWindowSync);
+        window.addEventListener('online', handleWindowSync);
         window.addEventListener('portal-guru-preferences-updated', updateCache);
         return () => {
-            active = false;
-            window.removeEventListener('focus', refresh);
-            window.removeEventListener('online', refresh);
+            window.removeEventListener('focus', handleWindowSync);
+            window.removeEventListener('online', handleWindowSync);
             window.removeEventListener('portal-guru-preferences-updated', updateCache);
         };
-    }, [user?.id]);
+    }, [user?.id, loadAccountPreferences]);
 
     // Sound picker state
     const [selectedSound, setSelectedSound] = useState<SoundType>('default');
@@ -84,7 +108,7 @@ const NotificationsSection: React.FC = () => {
     const refreshNotificationStatus = useCallback(async () => {
         try {
             const status = await pushNotificationService.getStatus(user?.id ?? null);
-            setPushStatus(status);
+            if (isMountedRef.current) setPushStatus(status);
         } catch (err) {
             logger.warn('Failed to refresh push status', 'NotificationsSection', err);
         }
@@ -134,37 +158,13 @@ const NotificationsSection: React.FC = () => {
         };
     }, [refreshNotificationStatus]);
 
-    const { data: _scheduleData } = useQuery({
-        queryKey: ['scheduleWithClasses', user?.id],
-        queryFn: async () => {
-            const { data: schedule, error: scheduleError } = await supabase
-                .from('schedules')
-                .select('*')
-                .eq('user_id', user!.id);
-
-            const { data: classes, error: classesError } = await supabase
-                .from('classes')
-                .select('id, name')
-                .eq('user_id', user!.id)
-                .is('deleted_at', null);
-
-            if (scheduleError || classesError) {
-                throw scheduleError || classesError;
-            }
-
-            const classMap = new Map(classes.map(c => [c.id, c.name]));
-
-            return (schedule || []).map(item => ({
-                ...item,
-                className: item.class_id ? (classMap.get(item.class_id) || item.class_id) : undefined
-            }));
-        },
-        enabled: !!user
-    });
-
     const handleToggle = async (checked: boolean) => {
         if (!user) {
             toast.error('Silakan login terlebih dahulu.');
+            return;
+        }
+        if (!isOnline) {
+            toast.error('Tidak ada koneksi internet. Sambungkan jaringan untuk mengubah notifikasi push.');
             return;
         }
         setIsLoading(true);
@@ -242,22 +242,36 @@ const NotificationsSection: React.FC = () => {
         } catch (error) {
             if (preferenceUserRef.current === user.id) toast.error(copy.failed);
             logger.warn('Failed to save account notification preferences', 'NotificationsSection', error);
-        } finally { if (preferenceUserRef.current === user.id) setIsSavingPreferences(false); }
+        } finally {
+            if (preferenceUserRef.current === user.id) setIsSavingPreferences(false);
+        }
     };
 
-    const handleSoundSelect = (soundId: SoundType) => {
+    const handleSoundSelect = async (soundId: SoundType) => {
+        const previousSound = selectedSound;
         setSelectedSound(soundId);
-        void setScheduleSound(soundId);
-        toast.success(`Nada notifikasi diubah ke "${SOUND_OPTIONS.find(s => s.id === soundId)?.name}"`);
+        try {
+            await setScheduleSound(soundId);
+            toast.success(`Nada notifikasi diubah ke "${SOUND_OPTIONS.find(s => s.id === soundId)?.name}"`);
+        } catch (error) {
+            setSelectedSound(previousSound);
+            toast.error(error instanceof Error ? error.message : 'Gagal menyimpan pilihan nada notifikasi.');
+        }
     };
 
     const handlePreviewSound = (soundId: SoundType) => {
         previewSound(soundId);
     };
 
-    const handleVolumeChange = (newVolume: number) => {
+    const handleVolumeChange = async (newVolume: number) => {
+        const previousVolume = volume;
         setVolume(newVolume);
-        void setSoundVolume(newVolume);
+        try {
+            await setSoundVolume(newVolume);
+        } catch (error) {
+            setVolume(previousVolume);
+            toast.error(error instanceof Error ? error.message : 'Gagal menyimpan volume notifikasi.');
+        }
     };
 
     const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -266,12 +280,17 @@ const NotificationsSection: React.FC = () => {
 
         try {
             await setCustomSound(file);
+            await setScheduleSound('custom');
             setHasCustomSound(true);
             setSelectedSound('custom');
-            void setScheduleSound('custom');
             toast.success("Nada custom berhasil diupload!");
-            // Preview the uploaded sound
-            setTimeout(() => previewSound('custom'), 500);
+            if (previewTimeoutRef.current !== null) {
+                window.clearTimeout(previewTimeoutRef.current);
+            }
+            previewTimeoutRef.current = window.setTimeout(() => {
+                previewTimeoutRef.current = null;
+                previewSound('custom');
+            }, 500);
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "Gagal upload file");
         }
@@ -282,14 +301,18 @@ const NotificationsSection: React.FC = () => {
         }
     };
 
-    const handleClearCustomSound = () => {
-        void clearCustomSound();
-        setHasCustomSound(false);
-        if (selectedSound === 'custom') {
-            setSelectedSound('default');
-            void setScheduleSound('default');
+    const handleClearCustomSound = async () => {
+        try {
+            await clearCustomSound();
+            setHasCustomSound(false);
+            if (selectedSound === 'custom') {
+                await setScheduleSound('default');
+                setSelectedSound('default');
+            }
+            toast.info("Nada custom dihapus");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Gagal menghapus nada custom.');
         }
-        toast.info("Nada custom dihapus");
     };
 
     const permission = pushStatus?.permission ?? 'default';
@@ -297,6 +320,7 @@ const NotificationsSection: React.FC = () => {
     const serverRegistered = !!pushStatus?.serverRegistered;
     const enabled = !!pushStatus?.enabled;
     const unsupported = pushStatus !== null && !pushStatus.supported;
+    const unreadCount = getUnreadCount(user?.id);
 
     const statusCards = [
         {
@@ -314,12 +338,14 @@ const NotificationsSection: React.FC = () => {
             label: 'Push Subscription',
             value: unsupported
                 ? 'Tidak didukung'
-                : subscribed
-                    ? serverRegistered
-                        ? 'Aktif & terdaftar'
-                        : 'Aktif (belum disinkronkan)'
-                    : 'Belum subscribe',
-            healthy: subscribed && serverRegistered,
+                : pushStatus?.error
+                    ? 'Gagal memeriksa server'
+                    : subscribed
+                        ? serverRegistered
+                            ? 'Aktif & terdaftar'
+                            : 'Aktif (belum disinkronkan)'
+                        : 'Belum subscribe',
+            healthy: !pushStatus?.error && subscribed && serverRegistered,
         },
         {
             label: 'Status User',
@@ -328,8 +354,8 @@ const NotificationsSection: React.FC = () => {
         },
         {
             label: 'Belum Dibaca',
-            value: `${getUnreadCount()}`,
-            healthy: getUnreadCount() === 0,
+            value: `${unreadCount}`,
+            healthy: unreadCount === 0,
         },
     ];
 
@@ -350,13 +376,19 @@ const NotificationsSection: React.FC = () => {
                             <Button
                                 variant="outline"
                                 size="sm"
+                                className="min-h-[44px]"
                                 onClick={() => void handleTestPush()}
                                 disabled={isTesting || !subscribed}
                             >
                                 <SendIcon className="w-4 h-4 mr-2" />
                                 Tes Push
                             </Button>
-                            <Button variant="outline" size="sm" onClick={() => void refreshNotificationStatus()}>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="min-h-[44px]"
+                                onClick={() => void refreshNotificationStatus()}
+                            >
                                 <RefreshCwIcon className="w-4 h-4 mr-2" />
                                 Periksa
                             </Button>
@@ -381,6 +413,11 @@ const NotificationsSection: React.FC = () => {
                             </div>
                         ))}
                     </div>
+                    {pushStatus?.error && (
+                        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-100">
+                            Gagal memverifikasi status subscription di server: {pushStatus.error}
+                        </div>
+                    )}
                     {unsupported && (
                         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-100">
                             Browser ini tidak mendukung Web Push API. Notifikasi in-app tetap berfungsi.
@@ -393,7 +430,7 @@ const NotificationsSection: React.FC = () => {
                     )}
                     {!isOnline && (
                         <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-800 dark:border-sky-900/40 dark:bg-sky-950/30 dark:text-sky-100">
-                            Anda sedang offline. Perubahan preferensi akan dikirim otomatis saat online kembali.
+                            Anda sedang offline. Perubahan notifikasi push dan pengingat tugas memerlukan koneksi internet dan tidak dikirim otomatis saat kembali online.
                         </div>
                     )}
                 </CardContent>
@@ -406,6 +443,24 @@ const NotificationsSection: React.FC = () => {
                     <CardDescription className="text-base">Kelola bagaimana Anda menerima pemberitahuan penting.</CardDescription>
                 </CardHeader>
                 <CardContent className="pt-6 sm:pt-8 space-y-3 sm:space-y-4">
+                    {preferencesError && (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-100">
+                            <div>
+                                <p className="font-semibold">Gagal menyinkronkan preferensi notifikasi.</p>
+                                <p className="text-xs opacity-90">{preferencesError}</p>
+                            </div>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="min-h-[44px] border-rose-300 text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:text-rose-100 dark:hover:bg-rose-900/40"
+                                onClick={() => void loadAccountPreferences()}
+                            >
+                                <RefreshCwIcon className="w-4 h-4 mr-2" />
+                                Coba Lagi
+                            </Button>
+                        </div>
+                    )}
+
                     {/* Push Master Switch */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:p-6 bg-slate-50 dark:bg-slate-800/50 rounded-xl sm:rounded-2xl border border-slate-100 dark:border-slate-700 hover:border-green-200 dark:hover:border-green-800 transition-colors">
                         <div className="flex items-center gap-3 sm:gap-4">
@@ -413,17 +468,19 @@ const NotificationsSection: React.FC = () => {
                                 <CalendarIcon className="w-5 h-5 sm:w-6 sm:h-6" />
                             </div>
                             <div className="min-w-0">
-                                <p className="font-bold text-sm sm:text-lg text-slate-900 dark:text-white">Notifikasi Push</p>
-                                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                                <label htmlFor="push-master-switch" className="font-bold text-sm sm:text-lg text-slate-900 dark:text-white cursor-pointer">Notifikasi Push</label>
+                                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
                                     Terima pengingat jadwal &amp; tugas langsung di HP, bahkan saat aplikasi ditutup.
                                 </p>
                             </div>
                         </div>
                         <Switch
+                            id="push-master-switch"
+                            aria-label="Notifikasi Push"
                             checked={enabled}
-                            onChange={(e) => handleToggle(e.target.checked)}
+                            onChange={(e) => void handleToggle(e.target.checked)}
                             disabled={isLoading || !isOnline || unsupported}
-                            className="data-[state=checked]:bg-green-600 flex-shrink-0"
+                            className="data-[state=checked]:bg-green-600 flex-shrink-0 min-h-[44px] [&>div]:after:top-1/2 [&>div]:after:-translate-y-1/2"
                         />
                     </div>
 
@@ -434,17 +491,18 @@ const NotificationsSection: React.FC = () => {
                                 <CheckSquareIcon className="w-5 h-5 sm:w-6 sm:h-6" />
                             </div>
                             <div className="min-w-0">
-                                <p className="font-bold text-sm sm:text-lg text-slate-900 dark:text-white">{copy.taskLabel}</p>
-                                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">{copy.description}</p>
-                                {!isOnline && <p className="text-xs text-slate-500 dark:text-slate-400">{copy.unavailable}</p>}
+                                <label htmlFor="task-reminders-switch" className="font-bold text-sm sm:text-lg text-slate-900 dark:text-white cursor-pointer">{copy.taskLabel}</label>
+                                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">{copy.description}</p>
+                                {!isOnline && <p className="text-xs text-slate-600 dark:text-slate-400">{copy.unavailable}</p>}
                             </div>
                         </div>
                         <Switch
+                            id="task-reminders-switch"
                             checked={taskPrefs.taskReminders}
                             aria-label={copy.taskLabel}
-                            onChange={(e) => handleTaskPrefChange('taskReminders', e.target.checked)}
+                            onChange={(e) => void handleTaskPrefChange('taskReminders', e.target.checked)}
                             disabled={!isOnline || isSavingPreferences || !preferencesReady}
-                            className="data-[state=checked]:bg-amber-600 flex-shrink-0 min-h-11 [&>div]:after:top-1/2 [&>div]:after:-translate-y-1/2"
+                            className="data-[state=checked]:bg-amber-600 flex-shrink-0 min-h-[44px] [&>div]:after:top-1/2 [&>div]:after:-translate-y-1/2"
                         />
                     </div>
 
@@ -456,16 +514,17 @@ const NotificationsSection: React.FC = () => {
                                     <ClockIcon className="w-5 h-5 sm:w-6 sm:h-6" />
                                 </div>
                                 <div className="min-w-0">
-                                    <p className="font-medium text-sm sm:text-base text-slate-900 dark:text-white">{copy.leadLabel}</p>
-                                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">{copy.leadDescription}</p>
+                                    <label htmlFor="task-reminder-days-select" className="font-medium text-sm sm:text-base text-slate-900 dark:text-white cursor-pointer">{copy.leadLabel}</label>
+                                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">{copy.leadDescription}</p>
                                 </div>
                             </div>
                             <Select
+                                id="task-reminder-days-select"
                                 value={taskPrefs.taskReminderDays.toString()}
                                 aria-label={copy.leadLabel}
-                                onChange={(e) => handleTaskPrefChange('taskReminderDays', parseInt(e.target.value))}
+                                onChange={(e) => void handleTaskPrefChange('taskReminderDays', parseInt(e.target.value, 10))}
                                 disabled={!isOnline || isSavingPreferences || !preferencesReady}
-                                className="w-full sm:w-32 flex-shrink-0"
+                                className="w-full sm:w-32 flex-shrink-0 min-h-[44px]"
                             >
                                 <option value="0">{copy.today}</option>
                                 <option value="1">{copy.oneDay}</option>
@@ -482,14 +541,16 @@ const NotificationsSection: React.FC = () => {
                                 <BellIcon className="w-5 h-5 sm:w-6 sm:h-6" />
                             </div>
                             <div className="min-w-0">
-                                <p className="font-bold text-sm sm:text-lg text-slate-900 dark:text-white">Pengingat Absensi</p>
-                                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">Ingatkan mengisi absensi harian.</p>
+                                <label htmlFor="attendance-reminders-switch" className="font-bold text-sm sm:text-lg text-slate-900 dark:text-white cursor-pointer">Pengingat Absensi</label>
+                                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">Ingatkan mengisi absensi harian.</p>
                             </div>
                         </div>
                         <Switch
+                            id="attendance-reminders-switch"
+                            aria-label="Pengingat Absensi"
                             checked={taskPrefs.attendanceReminders}
-                            onChange={(e) => handleTaskPrefChange('attendanceReminders', e.target.checked)}
-                            className="data-[state=checked]:bg-green-600 flex-shrink-0"
+                            onChange={(e) => void handleTaskPrefChange('attendanceReminders', e.target.checked)}
+                            className="data-[state=checked]:bg-green-600 flex-shrink-0 min-h-[44px] [&>div]:after:top-1/2 [&>div]:after:-translate-y-1/2"
                         />
                     </div>
                 </CardContent>
@@ -512,15 +573,17 @@ const NotificationsSection: React.FC = () => {
                             {volume > 0.5 ? <Volume2 className="w-5 h-5" /> : <Volume className="w-5 h-5" />}
                         </div>
                         <div className="flex-1">
-                            <p className="font-medium text-sm text-slate-900 dark:text-white mb-2">Volume Notifikasi</p>
+                            <label htmlFor="notification-volume-slider" className="font-medium text-sm text-slate-900 dark:text-white mb-2 block">Volume Notifikasi</label>
                             <input
+                                id="notification-volume-slider"
                                 type="range"
                                 min="0"
                                 max="1"
                                 step="0.1"
                                 value={volume}
-                                onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                                className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-green-600"
+                                aria-label="Volume Notifikasi"
+                                onChange={(e) => void handleVolumeChange(parseFloat(e.target.value))}
+                                className="w-full h-3 min-h-[44px] bg-transparent cursor-pointer accent-green-600"
                             />
                         </div>
                         <span className="text-sm font-bold text-slate-600 dark:text-slate-400 w-12 text-right">
@@ -531,82 +594,80 @@ const NotificationsSection: React.FC = () => {
                     {/* Sound Options Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                         {SOUND_OPTIONS.map((sound) => {
-                                const isSelected = selectedSound === sound.id;
-                                const isCustomDisabled = sound.id === 'custom' && !hasCustomSound;
+                            const isSelected = selectedSound === sound.id;
+                            const isCustomDisabled = sound.id === 'custom' && !hasCustomSound;
 
-                                const handleClick = () => {
-                                    if (isCustomDisabled) return;
-                                    handleSoundSelect(sound.id);
-                                };
-
-                                return (
-                                    <div
-                                        key={sound.id}
-                                        className={`
-                                        relative p-4 rounded-xl border-2 transition-all duration-200 cursor-pointer group
+                            return (
+                                <div
+                                    key={sound.id}
+                                    className={`
+                                        relative rounded-xl border-2 transition-all duration-200
                                         ${isSelected
-                                                ? 'border-green-500 bg-green-50 dark:bg-green-900/20 shadow-lg shadow-green-500/20'
-                                                : 'border-slate-200 dark:border-slate-700 hover:border-green-300 dark:hover:border-green-700 bg-white dark:bg-slate-800'
-                                            }
-                                        ${isCustomDisabled ? 'opacity-50' : ''}
+                                            ? 'border-green-500 bg-green-50 dark:bg-green-900/20 shadow-lg shadow-green-500/20'
+                                            : 'border-slate-200 dark:border-slate-700 hover:border-green-300 dark:hover:border-green-700 bg-white dark:bg-slate-800'
+                                        }
+                                        ${isCustomDisabled ? 'opacity-60' : ''}
                                     `}
-                                        onClick={handleClick}
+                                >
+                                    <button
+                                        type="button"
+                                        aria-pressed={isSelected}
+                                        disabled={isCustomDisabled}
+                                        onClick={() => void handleSoundSelect(sound.id)}
+                                        className="w-full h-full min-h-[120px] p-4 pb-12 text-center rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500/60 disabled:cursor-not-allowed"
                                     >
                                         {/* Selection indicator */}
                                         {isSelected && (
-                                            <div className="absolute top-2 right-2 w-5 h-5 bg-green-500 rounded-full flex items-center justify-center">
+                                            <div className="absolute top-2 right-2 w-5 h-5 bg-green-500 rounded-full flex items-center justify-center" aria-hidden="true">
                                                 <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                                                 </svg>
                                             </div>
                                         )}
 
-                                        <div className="text-center">
-                                            <span className="text-2xl block mb-2">{sound.icon}</span>
-                                            <p className="font-bold text-sm text-slate-900 dark:text-white">{sound.name}</p>
-                                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{sound.description}</p>
-                                        </div>
+                                        <span className="text-2xl block mb-2" aria-hidden="true">{sound.icon}</span>
+                                        <span className="block font-bold text-sm text-slate-900 dark:text-white">{sound.name}</span>
+                                        <span className="block text-xs text-slate-600 dark:text-slate-400 mt-1">{sound.description}</span>
+                                    </button>
 
-                                        {/* Preview button for built-in sounds */}
-                                        {sound.id !== 'none' && sound.id !== 'custom' && (
-                                            <button type="button"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    handlePreviewSound(sound.id);
-                                                }}
-                                                className="absolute bottom-1.5 right-1.5 p-2 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400 hover:bg-green-100 dark:hover:bg-green-900/30 hover:text-green-600 dark:hover:text-green-400 transition-colors"
-                                                title="Preview suara"
-                                            >
-                                                <PlayCircle className="w-4 h-4" />
-                                            </button>
-                                        )}
+                                    {/* Preview button for built-in sounds */}
+                                    {sound.id !== 'none' && sound.id !== 'custom' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handlePreviewSound(sound.id)}
+                                            className="absolute bottom-1.5 right-1.5 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-green-100 dark:hover:bg-green-900/30 hover:text-green-600 dark:hover:text-green-400 transition-colors"
+                                            title="Preview suara"
+                                            aria-label={`Preview suara ${sound.name}`}
+                                        >
+                                            <PlayCircle className="w-4 h-4" />
+                                        </button>
+                                    )}
 
-                                        {/* Custom sound upload button */}
-                                        {sound.id === 'custom' && (
-                                            <button type="button"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    fileInputRef.current?.click();
-                                                }}
-                                                className="absolute bottom-1.5 right-1.5 p-2 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400 hover:bg-green-100 dark:hover:bg-green-900/30 hover:text-green-600 dark:hover:text-green-400 transition-colors"
-                                                title="Upload audio"
-                                            >
-                                                <Upload className="w-4 h-4" />
-                                            </button>
-                                        )}
-                                    </div>
-                                );
-                            })}
+                                    {/* Custom sound upload button */}
+                                    {sound.id === 'custom' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => fileInputRef.current?.click()}
+                                            className="absolute bottom-1.5 right-1.5 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-green-100 dark:hover:bg-green-900/30 hover:text-green-600 dark:hover:text-green-400 transition-colors"
+                                            title="Upload audio"
+                                            aria-label="Upload file audio nada custom"
+                                        >
+                                            <Upload className="w-4 h-4" />
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
 
                     {/* Custom sound management */}
                     {hasCustomSound && (
                         <div className="flex items-center justify-between p-4 bg-green-50 dark:bg-green-900/20 rounded-xl border border-green-200 dark:border-green-800">
                             <div className="flex items-center gap-3">
-                                <span className="text-2xl">🎵</span>
+                                <span className="text-2xl" aria-hidden="true">🎵</span>
                                 <div>
                                     <p className="font-medium text-sm text-slate-900 dark:text-white">Custom Sound Aktif</p>
-                                    <p className="text-xs text-slate-500 dark:text-slate-400">File audio tersimpan di browser</p>
+                                    <p className="text-xs text-slate-600 dark:text-slate-400">File audio tersimpan di browser</p>
                                 </div>
                             </div>
                             <div className="flex gap-2">
@@ -614,7 +675,7 @@ const NotificationsSection: React.FC = () => {
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => handlePreviewSound('custom')}
-                                    className="text-green-600 dark:text-green-400"
+                                    className="text-green-700 dark:text-green-400 min-h-[44px]"
                                 >
                                     <PlayCircle className="w-4 h-4 mr-1" />
                                     Test
@@ -622,8 +683,8 @@ const NotificationsSection: React.FC = () => {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={handleClearCustomSound}
-                                    className="text-red-600 dark:text-red-400"
+                                    onClick={() => void handleClearCustomSound()}
+                                    className="text-red-600 dark:text-red-400 min-h-[44px]"
                                 >
                                     Hapus
                                 </Button>
@@ -636,13 +697,14 @@ const NotificationsSection: React.FC = () => {
                         ref={fileInputRef}
                         type="file"
                         accept="audio/*"
-                        onChange={handleFileUpload}
+                        aria-label="Upload file audio nada notifikasi custom"
+                        onChange={(e) => void handleFileUpload(e)}
                         className="hidden"
                     />
 
                     {/* Info note */}
-                    <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
-                        💡 Tip: Upload file audio MP3, WAV, atau OGG (maks. 1MB) untuk nada custom
+                    <p className="text-xs text-slate-600 dark:text-slate-400 text-center">
+                        Tip: Upload file audio MP3, WAV, atau OGG (maks. 1MB) untuk nada custom
                     </p>
                 </CardContent>
             </SettingsCard>
