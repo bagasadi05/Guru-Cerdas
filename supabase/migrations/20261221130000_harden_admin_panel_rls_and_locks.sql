@@ -166,7 +166,7 @@ CREATE OR REPLACE FUNCTION public.can_access_student_grade_record(
     p_user_id uuid,
     p_student_id uuid,
     p_semester_id uuid,
-    p_subject text
+    p_subject text DEFAULT NULL
 )
 RETURNS boolean
 LANGUAGE sql
