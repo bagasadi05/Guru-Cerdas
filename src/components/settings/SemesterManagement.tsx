@@ -619,13 +619,11 @@ export const SemesterManagement: React.FC = () => {
                 )}
             </div>
 
-            <div className="mt-6 p-4 bg-blue-50 dark:bg-blue-900/20 rounded-xl text-sm text-blue-900 dark:text-blue-200 flex gap-2 items-start">
-                <AlertCircleIcon className="w-5 h-5 shrink-0 mt-0.5" />
-                <p>
-                    <strong>Tips:</strong> Mengaktifkan semester akan otomatis mengubah semester aktif di seluruh aplikasi.
-                    Data yang ditampilkan secara default akan mengikuti semester aktif ini.
-                    Mengunci semester akan mencegah perubahan data pada semester tersebut.
-                </p>
+            <div className="mt-5 px-3.5 py-2.5 bg-blue-50 dark:bg-blue-900/20 rounded-xl text-xs text-blue-900 dark:text-blue-200 flex items-center gap-2">
+                <AlertCircleIcon className="w-4 h-4 shrink-0" />
+                <span>
+                    <strong>Aktif</strong> = berlaku di seluruh aplikasi · <strong>Terkunci</strong> = data hanya bisa dilihat.
+                </span>
             </div>
 
             {/* Delete Academic Year Modal */}

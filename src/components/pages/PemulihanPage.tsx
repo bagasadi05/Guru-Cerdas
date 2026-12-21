@@ -398,11 +398,8 @@ const PemulihanPage: React.FC = () => {
                             </div>
                             <div>
                                 <h1 className="text-2xl md:text-3xl font-bold text-slate-900 dark:text-white">
-                                    Pusat Pemulihan & Audit Log
+                                    Pemulihan &amp; Audit
                                 </h1>
-                                <p className="text-sm text-slate-600 dark:text-slate-400">
-                                    Kelola tempat sampah, riwayat aksi user, serta cadangan & pemulihan data
-                                </p>
                             </div>
                         </div>
                     </div>

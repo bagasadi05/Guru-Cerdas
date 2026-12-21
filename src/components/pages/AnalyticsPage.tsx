@@ -245,12 +245,9 @@ const AnalyticsPage: React.FC = () => {
             <header className="flex flex-col gap-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                        <h1 className="text-2xl md:text-4xl font-bold text-slate-900 dark:text-white">
+                        <h1 className="text-2xl md:text-3xl font-bold text-slate-900 dark:text-white">
                             Perkembangan Siswa
                         </h1>
-                        <p className="text-sm md:text-base text-slate-500 dark:text-slate-400 mt-1">
-                            {isLeadership ? 'Pantau performa seluruh madrasah secara menyeluruh' : 'Asisten pintar untuk memantau perkembangan siswa Anda'}
-                        </p>
                     </div>
                     <div className="flex items-center gap-2">
                         <Button variant="outline" size="sm" onClick={() => setIsExportModalOpen(true)} disabled={!hasData} className="px-4 gap-2 min-h-[44px] sm:min-h-0 rounded-xl cursor-pointer active:scale-95 duration-150">

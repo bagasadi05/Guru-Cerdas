@@ -19,7 +19,7 @@ export const inputCards: ModeCardConfig[] = [
     {
         mode: 'subject_grade',
         title: 'Input Nilai Mapel',
-        description: 'Input nilai harian/sumatif & Import Excel.',
+        description: 'Harian · Sumatif · Import Excel',
         icon: GraduationCapIcon,
         badge: 'Akademik',
         accent: 'emerald',
@@ -28,7 +28,7 @@ export const inputCards: ModeCardConfig[] = [
     {
         mode: 'quiz',
         title: 'Input Poin Keaktifan',
-        description: 'Beri +1 poin instan untuk siswa yang aktif di kelas.',
+        description: '+1 poin partisipasi kelas',
         icon: CheckSquareIcon,
         badge: 'Partisipasi +1',
         accent: 'amber',
@@ -37,7 +37,7 @@ export const inputCards: ModeCardConfig[] = [
     {
         mode: 'attitude',
         title: 'Input Nilai Sikap',
-        description: 'Catat pembiasaan positif penunjang Rapor BINTANG.',
+        description: 'Pembiasaan positif Rapor BINTANG',
         icon: HeartIcon,
         badge: 'Rapor BINTANG',
         accent: 'brand',
@@ -46,7 +46,7 @@ export const inputCards: ModeCardConfig[] = [
     {
         mode: 'violation',
         title: 'Input Pelanggaran',
-        description: 'Catat poin kedisiplinan atau pelanggaran tata tertib.',
+        description: 'Poin kedisiplinan & tata tertib',
         icon: ShieldAlertIcon,
         badge: 'Kedisiplinan',
         accent: 'rose',
@@ -58,7 +58,7 @@ export const exportCards: ModeCardConfig[] = [
     {
         mode: 'violation_export',
         title: 'Cetak Rapor Pelanggaran',
-        description: 'Unduh rekap pelanggaran kelas dalam PDF atau Excel.',
+        description: 'Rekap kelas PDF & Excel',
         icon: DownloadIcon,
         badge: 'PDF & Excel',
         accent: 'rose',
@@ -67,7 +67,7 @@ export const exportCards: ModeCardConfig[] = [
     {
         mode: 'bulk_report',
         title: 'Cetak Rapor Massal',
-        description: 'Cetak rapor lengkap satu kelas sekaligus dalam satu file.',
+        description: '1 kelas sekaligus dalam 1 file',
         icon: PrinterIcon,
         badge: 'Dokumen Kelas',
         accent: 'brand',
@@ -76,7 +76,7 @@ export const exportCards: ModeCardConfig[] = [
     {
         mode: 'academic_print',
         title: 'Cetak Nilai Akademik',
-        description: 'Katrol nilai PH/SAS, export template Excel & cetak rekap nilai.',
+        description: 'Katrol PH/SAS · Template Excel',
         icon: FileTextIcon,
         badge: 'Rekap Mapel',
         accent: 'emerald',

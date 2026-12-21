@@ -124,11 +124,8 @@ export const Step1_ModeSelection: React.FC<{ handleModeSelect: (mode: InputMode)
                     </div>
                     <div>
                         <h1 className="text-lg sm:text-xl md:text-2xl font-extrabold text-white tracking-tight leading-tight">
-                            Input & Manajemen Penilaian
+                            Input &amp; Penilaian
                         </h1>
-                        <p className="text-xs text-emerald-50/90 dark:text-slate-300 mt-0.5">
-                            Pilih modul aksi untuk mencatat nilai, poin BINTANG, atau mencetak rekap kelas.
-                        </p>
                     </div>
                 </div>
 
@@ -148,16 +145,11 @@ export const Step1_ModeSelection: React.FC<{ handleModeSelect: (mode: InputMode)
 
         {/* Input Section: 4 compact square cards */}
         <section className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-sm bg-emerald-500" />
-                    <h2 className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-white uppercase tracking-wider">
-                        Input & Kelola Data
-                    </h2>
-                </div>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20">
-                    {inputCards.length} Modul
-                </span>
+            <div className="flex items-center gap-2 px-1">
+                <span className="w-2 h-2 rounded-sm bg-emerald-500" />
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-white uppercase tracking-wider">
+                    Input Data
+                </h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-stretch">
@@ -174,16 +166,11 @@ export const Step1_ModeSelection: React.FC<{ handleModeSelect: (mode: InputMode)
 
         {/* Export Section: 3 compact square cards */}
         <section className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-sm bg-brand-500" />
-                    <h2 className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-white uppercase tracking-wider">
-                        Laporan & Ekspor
-                    </h2>
-                </div>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-300 border border-brand-200/70 dark:border-brand-500/20">
-                    {exportCards.length} Modul
-                </span>
+            <div className="flex items-center gap-2 px-1">
+                <span className="w-2 h-2 rounded-sm bg-brand-500" />
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-white uppercase tracking-wider">
+                    Laporan &amp; Cetak
+                </h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-stretch">

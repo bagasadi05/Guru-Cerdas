@@ -1183,10 +1183,10 @@ const CbtStudentExamPage: React.FC = () => {
           <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-rose-300 dark:border-rose-800 p-6 text-center space-y-4 shadow-2xl">
             <AlertTriangle className="w-12 h-12 text-rose-600 mx-auto" />
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Mode Layar Penuh (Fullscreen) Wajib Aktif
+              Kembali ke Layar Penuh
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Anda keluar dari mode layar penuh. Soal disembunyikan sementara dan pelanggaran ini telah dicatat. Klik tombol di bawah untuk kembali ke ujian.
+              Keluar layar penuh tercatat. Soal disembunyikan sementara.
             </p>
             <button
               type="button"

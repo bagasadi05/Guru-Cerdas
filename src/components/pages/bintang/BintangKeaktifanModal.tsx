@@ -193,15 +193,12 @@ export const BintangKeaktifanModal: React.FC<BintangKeaktifanModalProps> = ({
             maxWidth="max-w-lg"
         >
             <form onSubmit={handleSubmit} className="space-y-4 pt-2">
-                {/* ─── Info Banner ─────────────────────────────────── */}
-                <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-700/60">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center shrink-0 shadow-sm shadow-emerald-500/20">
-                        <Zap size={18} className="text-white" />
-                    </div>
-                    <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                        <p className="font-semibold text-slate-800 dark:text-white mb-0.5">Bagaimana poin keaktifan bekerja?</p>
-                        <p>Setiap <strong>+1 poin</strong> akan <strong>meng-offset poin pelanggaran</strong> siswa (Adab &rarr; Disiplin &rarr; Kerapian). Semakin banyak poin keaktifan, semakin baik grade BINTANG siswa.</p>
-                    </div>
+                {/* ─── Compact Offset Hint ──────────────────────────── */}
+                <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50 text-xs text-emerald-800 dark:text-emerald-200">
+                    <Zap size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>
+                        <strong>+1 Keaktifan</strong> otomatis mengurangi <strong>−1 poin pelanggaran</strong> (Adab · Disiplin · Rapi).
+                    </span>
                 </div>
 
                 {/* ─── Input Mode Toggle ────────────────────────────── */}

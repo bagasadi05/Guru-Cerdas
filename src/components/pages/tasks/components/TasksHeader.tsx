@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-    CheckSquareIcon,
     SearchIcon,
     TrashIcon,
     PlusIcon,
@@ -23,16 +22,10 @@ export const TasksHeader: React.FC<TasksHeaderProps> = ({
     onAddTaskClick,
 }) => {
     return (
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-            <div>
-                <h1 className="text-3xl font-bold tracking-tight font-serif mb-2 text-slate-900 dark:text-white bg-clip-text text-transparent bg-gradient-to-r from-slate-900 to-slate-800 dark:from-white dark:to-slate-300">
-                    Manajemen Tugas
-                </h1>
-                <p className="text-slate-500 dark:text-slate-400 text-sm font-medium flex items-center gap-2">
-                    <CheckSquareIcon className="w-4 h-4" />
-                    Kelola tugas Anda dengan mudah
-                </p>
-            </div>
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-serif text-slate-900 dark:text-white">
+                Manajemen Tugas
+            </h1>
             <div className="flex items-center gap-3">
                 {/* Search */}
                 <div className="relative flex-1 md:w-72">

@@ -263,9 +263,6 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                         {missingWeekdays.length} Hari Kosong
                                     </span>
                                 </div>
-                                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                                    Terdapat hari kerja yang belum memiliki catatan absensi sama sekali:
-                                </p>
                                 <div className="flex flex-wrap gap-2 pt-1">
                                     {missingWeekdays.map(d => (
                                         <span
@@ -277,8 +274,8 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                                         </span>
                                     ))}
                                 </div>
-                                <p className="text-xxs sm:text-xs text-slate-500 dark:text-slate-400 pt-1">
-                                    💡 <em>Sistem otomatis mengisi kehadiran menjadi Hadir setiap Sabtu pukul 23:59 WIB. Anda disarankan mencatat siswa yang berhalangan (Sakit/Izin/Alpha) sebelum waktu tersebut.</em>
+                                <p className="text-xxs sm:text-xs text-slate-500 dark:text-slate-400 pt-0.5">
+                                    Auto-Hadir: <strong>Sabtu 23:59 WIB</strong> · Catat Sakit/Izin/Alpha sebelumnya.
                                 </p>
                             </div>
                         </div>
@@ -288,7 +285,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             onClick={() => navigate('/absensi')}
                             className="shrink-0 w-full md:w-auto bg-amber-600 hover:bg-amber-700 text-white font-semibold shadow-md gap-2"
                         >
-                            <span>Buka Halaman Absensi</span>
+                            <span>Isi Absensi</span>
                             <ArrowRight className="w-4 h-4" />
                         </Button>
                     </div>

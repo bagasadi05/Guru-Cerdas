@@ -256,10 +256,10 @@ const DataManagementSection: React.FC = () => {
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <div className="bg-amber-50 dark:bg-amber-900/20 p-5 rounded-xl mb-4 border border-amber-100/70 dark:border-amber-800/70">
-                            <div className="flex gap-2 items-start text-sm text-amber-800 dark:text-amber-300">
-                                <AlertTriangleIcon className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                                <p>Tindakan ini akan menggabungkan data dari file backup. Pastikan versi backup sesuai (maks. 25 MB).</p>
+                        <div className="bg-amber-50 dark:bg-amber-900/20 px-4 py-3 rounded-xl mb-4 border border-amber-100/70 dark:border-amber-800/70">
+                            <div className="flex gap-2 items-center text-xs text-amber-800 dark:text-amber-300">
+                                <AlertTriangleIcon className="w-4 h-4 flex-shrink-0" />
+                                <p>Data backup akan digabungkan · Format JSON (maks. 25 MB).</p>
                             </div>
                         </div>
                         <input
@@ -283,8 +283,8 @@ const DataManagementSection: React.FC = () => {
                 </SettingsCard>
             </div>
 
-            <div className="text-center text-xs text-slate-600 dark:text-slate-400 mt-8">
-                <p>Data backup disimpan dalam format JSON. Jangan ubah isi file secara manual untuk menghindari kerusakan data.</p>
+            <div className="text-center text-xs text-slate-500 dark:text-slate-400 mt-6">
+                <p>Format JSON · Jangan ubah isi file backup secara manual.</p>
             </div>
 
             {/* Validation Preview Modal */}

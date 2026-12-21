@@ -648,7 +648,9 @@ export const TeacherAssignmentsTab: React.FC<TeacherAssignmentsTabProps> = ({ cu
                                 <Users className="w-5 h-5 text-brand-500" aria-hidden="true" />
                                 Penugasan Aktif
                             </h3>
-                            <p className="text-sm text-gray-600 dark:text-gray-400">Wali kelas dapat melihat semua nilai kelasnya. Guru mapel hanya menginput mapel yang ditugaskan.</p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                                <strong>Wali Kelas</strong>: semua nilai · <strong>Guru Mapel</strong>: mapel tugas
+                            </p>
                         </div>
                         <div className="flex gap-2 flex-wrap">
                             <div>

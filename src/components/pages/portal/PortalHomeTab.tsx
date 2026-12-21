@@ -76,26 +76,26 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
 
     const quickActions = [
         {
-            label: 'Ujian Online (CBT)',
-            description: 'Masuk ruang ujian CBT siswa menggunakan NIS dan token.',
+            label: 'Ujian CBT',
+            description: 'Nama · Kode Akses · Token',
             icon: ClipboardCheck,
             action: () => navigate('/cbt/ujian'),
         },
         {
             label: 'Komunikasi Guru',
-            description: 'Buka pesan masuk dan kirim tindak lanjut ke guru kelas.',
+            description: 'Pesan & tindak lanjut',
             icon: SendIcon,
             action: () => onOpenTab('komunikasi'),
         },
         {
-            label: 'Lihat Kehadiran',
-            description: 'Periksa presensi siswa pada semester yang sedang dipilih.',
+            label: 'Kehadiran',
+            description: 'Rekap presensi semester',
             icon: CalendarIcon,
             action: () => onOpenTab('kehadiran'),
         },
         {
-            label: 'Unduh Ringkasan',
-            description: 'Simpan laporan perkembangan dalam format PDF.',
+            label: 'Unduh PDF',
+            description: 'Ringkasan perkembangan',
             icon: DownloadIcon,
             action: onDownloadPdf,
         },
@@ -334,8 +334,7 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
 
                     {/* C. Quick actions grid */}
                     <section className="rounded-[32px] border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6 transition-all duration-300 hover:shadow-md">
-                        <h4 className="text-lg font-bold text-slate-900 dark:text-white">Menu Cepat Orang Tua</h4>
-                        <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">Akses cepat ke fitur yang paling sering dibutuhkan oleh ayah & bunda.</p>
+                        <h4 className="text-lg font-bold text-slate-900 dark:text-white">Akses Cepat</h4>
                         
                         <div className="mt-4 grid gap-4 grid-cols-2 sm:grid-cols-4">
                             {quickActions.map((item) => (
@@ -348,8 +347,8 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
                                     <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-600 text-white dark:bg-amber-400 dark:text-slate-950 shadow-sm transition-transform duration-300 group-hover:scale-105">
                                         <item.icon className="h-4.5 w-4.5" />
                                     </div>
-                                    <h5 className="mt-4 text-sm font-bold text-slate-900 dark:text-white">{item.label}</h5>
-                                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{item.description}</p>
+                                    <h5 className="mt-3 text-sm font-bold text-slate-900 dark:text-white">{item.label}</h5>
+                                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{item.description}</p>
                                 </button>
                             ))}
                         </div>
@@ -360,11 +359,8 @@ export const PortalHomeTab: React.FC<PortalHomeTabProps> = ({
                 <div className="space-y-6">
                     {/* A. Attention Items (Perlu Perhatian) */}
                     <div className="rounded-[32px] border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 transition-all duration-300 hover:shadow-md">
-                        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3.5">
-                            <div>
-                                <h4 className="text-lg font-bold text-slate-900 dark:text-white">Perlu Tindak Lanjut</h4>
-                                <p className="text-xs text-slate-600 dark:text-slate-400">Pemberitahuan penting yang butuh perhatian orang tua.</p>
-                            </div>
+                        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                            <h4 className="text-lg font-bold text-slate-900 dark:text-white">Perlu Tindak Lanjut</h4>
                             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                 {attentionItems.length}
                             </span>

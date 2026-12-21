@@ -25,25 +25,19 @@ export const PerangkatAjarHeader: React.FC<PerangkatAjarHeaderProps> = ({
   onSaveAll,
 }) => {
   return (
-    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 rounded-3xl shadow-sm">
+    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 rounded-3xl shadow-sm">
       <div>
-        <div className="flex items-center gap-2">
-          <span className="px-3 py-1 text-[11px] font-bold tracking-wider uppercase bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 rounded-full border border-brand-200 dark:border-brand-800">
-            Perencanaan Pembelajaran
-          </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
+            Prota &amp; Promes
+          </h1>
           {lastSaved && (
-            <span className="text-[11px] text-slate-400 flex items-center gap-1">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800">
               <CheckCircle className="w-3 h-3 text-emerald-500" />
-              Tersimpan {lastSaved.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+              {lastSaved.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
         </div>
-        <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight mt-2">
-          Program Tahunan (Prota) &amp; Program Semester (Promes)
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
-          Atur kalender pendidikan, hitung minggu efektif, dan susun pembagian jam mengajar tatap muka per minggu secara rapi dan seimbang sesuai panduan resmi.
-        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 self-start md:self-center">

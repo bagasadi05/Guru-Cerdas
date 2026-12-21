@@ -57,7 +57,7 @@ export const ModulAjarDialogs: React.FC<ModulAjarDialogsProps> = ({
       <ConfirmationDialog
         isOpen={regenerateConfirmOpen}
         title="Susun ulang dokumen?"
-        message="Dokumen baru dibuat dari isian formulir, jadi perubahan yang Anda ketik langsung di dokumen tidak ikut. Dokumen yang sekarang tetap tersimpan sebagai versi sebelumnya di Riwayat."
+        message="Edit langsung pada pratinjau tidak ikut. Versi sebelumnya tetap tersimpan di Riwayat."
         onConfirm={onConfirmRegenerate}
         onClose={onCloseRegenerateConfirm}
         variant="warning"
@@ -67,19 +67,19 @@ export const ModulAjarDialogs: React.FC<ModulAjarDialogsProps> = ({
       {/* Reset Confirmation Dialog */}
       <ConfirmationDialog
         isOpen={resetConfirmOpen}
-        title="Reset Formulir Modul Ajar?"
-        message="Seluruh isian formulir saat ini akan dikembalikan ke pengaturan awal. Pastikan draf penting sudah tersimpan."
+        title="Reset Formulir?"
+        message="Semua isian formulir saat ini akan dikosongkan."
         onConfirm={onConfirmReset}
         onClose={onCloseResetConfirm}
         variant="warning"
-        confirmText="Ya, Reset Form"
+        confirmText="Reset"
       />
 
       {/* Unsaved preview edits: the server exports the stored document */}
       <ConfirmationDialog
         isOpen={!!pendingExportFormat}
-        title="Simpan perubahan sebelum mengunduh?"
-        message="Berkas dibuat dari dokumen yang tersimpan. Simpan dulu agar perubahan Anda ikut masuk ke berkas."
+        title="Simpan sebelum mengunduh?"
+        message="Perubahan pratinjau perlu disimpan agar masuk ke berkas ekspor."
         onConfirm={onConfirmSaveDraftAndExport}
         onClose={onClosePendingExport}
         variant="info"

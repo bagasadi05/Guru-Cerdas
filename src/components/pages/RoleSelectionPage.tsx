@@ -53,7 +53,7 @@ const RoleSelectionPage: React.FC = () => {
                         Portal MI Al Irsyad
                     </h1>
                     <p className="text-xs sm:text-sm md:text-base text-gray-600 dark:text-emerald-200 mb-6 sm:mb-10 max-w-xl mx-auto animate-fade-in animation-delay-200">
-                        Sistem informasi akademik dan manajemen kelas MI Al Irsyad Kota Madiun.
+                        MI Al Irsyad Kota Madiun
                     </p>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 animate-fade-in-up animation-delay-400 max-w-5xl mx-auto">
@@ -61,16 +61,16 @@ const RoleSelectionPage: React.FC = () => {
                         <div className="group">
                             <div className="login-card !m-0 mx-auto h-full p-5 sm:p-7 transition-all duration-200 group-hover:border-emerald-500 dark:group-hover:border-emerald-400 dark:group-hover:shadow-emerald-500/30 active:scale-[0.99] flex flex-col justify-between">
                                 <div>
-                                    <div className="flex justify-center mb-4 sm:mb-6">
+                                    <div className="flex justify-center mb-4 sm:mb-5">
                                         <div className="w-14 h-14 sm:w-18 sm:h-18 md:w-20 md:h-20 bg-gradient-to-br from-emerald-500 to-emerald-600 dark:from-emerald-500/20 dark:to-emerald-600/20 rounded-2xl flex items-center justify-center border border-gray-200 dark:border-white/10 transition-transform group-hover:scale-110 shadow-md">
                                             <GraduationCapIcon className="w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 text-emerald-600 dark:text-emerald-400" />
                                         </div>
                                     </div>
-                                    <h2 className="form-title text-lg sm:text-xl mb-1.5 sm:mb-2">Saya Seorang Guru</h2>
-                                    <p className="form-subtitle text-xs sm:text-sm !mb-5 sm:!mb-6">Akses dasbor untuk mengelola siswa, absensi, jadwal, dan laporan.</p>
+                                    <h2 className="form-title text-lg sm:text-xl mb-1.5">Guru</h2>
+                                    <p className="form-subtitle text-xs sm:text-sm !mb-5">Absensi · Nilai · Jadwal · Rapor</p>
                                 </div>
                                 <Link to="/guru-login" className="form-btn min-h-[44px] flex items-center justify-center font-semibold rounded-xl active:scale-95 transition-all duration-150 cursor-pointer">
-                                    Masuk Dasbor Guru
+                                    Masuk Guru
                                 </Link>
                             </div>
                         </div>
@@ -79,16 +79,16 @@ const RoleSelectionPage: React.FC = () => {
                         <div className="group">
                             <div className="login-card !m-0 mx-auto h-full p-5 sm:p-7 transition-all duration-200 group-hover:border-brand-500 dark:group-hover:border-brand-400 dark:group-hover:shadow-brand-600/30 active:scale-[0.99] flex flex-col justify-between">
                                 <div>
-                                    <div className="flex justify-center mb-4 sm:mb-6">
+                                    <div className="flex justify-center mb-4 sm:mb-5">
                                         <div className="w-14 h-14 sm:w-18 sm:h-18 md:w-20 md:h-20 bg-gradient-to-br from-brand-600 to-brand-700 dark:from-brand-500/20 dark:to-brand-600/20 rounded-2xl flex items-center justify-center border border-gray-200 dark:border-white/10 transition-transform group-hover:scale-110 shadow-md">
                                             <UsersIcon className="w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 text-brand-600 dark:text-brand-400" />
                                         </div>
                                     </div>
-                                    <h2 className="form-title text-lg sm:text-xl mb-1.5 sm:mb-2">Saya Orang Tua/Siswa</h2>
-                                    <p className="form-subtitle text-xs sm:text-sm !mb-5 sm:!mb-6">Lihat perkembangan akademik, kehadiran, dan catatan siswa.</p>
+                                    <h2 className="form-title text-lg sm:text-xl mb-1.5">Orang Tua / Siswa</h2>
+                                    <p className="form-subtitle text-xs sm:text-sm !mb-5">Nilai · Kehadiran · BINTANG</p>
                                 </div>
                                 <Link to="/portal-login" className="form-btn min-h-[44px] flex items-center justify-center font-semibold rounded-xl active:scale-95 transition-all duration-150 cursor-pointer">
-                                    Masuk Portal Siswa
+                                    Masuk Portal
                                 </Link>
                             </div>
                         </div>
@@ -97,16 +97,16 @@ const RoleSelectionPage: React.FC = () => {
                         <div className="group">
                             <div className="login-card !m-0 mx-auto h-full p-5 sm:p-7 transition-all duration-200 group-hover:border-brand-500 dark:group-hover:border-brand-400 dark:group-hover:shadow-brand-500/30 active:scale-[0.99] flex flex-col justify-between">
                                 <div>
-                                    <div className="flex justify-center mb-4 sm:mb-6">
+                                    <div className="flex justify-center mb-4 sm:mb-5">
                                         <div className="w-14 h-14 sm:w-18 sm:h-18 md:w-20 md:h-20 bg-gradient-to-br from-brand-500 to-teal-600 dark:from-brand-500/20 dark:to-teal-600/20 rounded-2xl flex items-center justify-center border border-gray-200 dark:border-white/10 transition-transform group-hover:scale-110 shadow-md">
                                             <ClipboardCheck className="w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 text-white dark:text-brand-400" />
                                         </div>
                                     </div>
-                                    <h2 className="form-title text-lg sm:text-xl mb-1.5 sm:mb-2">Ujian Online (CBT)</h2>
-                                    <p className="form-subtitle text-xs sm:text-sm !mb-5 sm:!mb-6">Masuk ruang ujian siswa menggunakan nama siswa, kode akses, dan token ujian.</p>
+                                    <h2 className="form-title text-lg sm:text-xl mb-1.5">Ujian CBT</h2>
+                                    <p className="form-subtitle text-xs sm:text-sm !mb-5">Nama · Kode Akses · Token</p>
                                 </div>
                                 <Link to="/cbt/ujian" className="form-btn min-h-[44px] flex items-center justify-center font-semibold rounded-xl active:scale-95 transition-all duration-150 cursor-pointer">
-                                    Masuk Ujian CBT
+                                    Mulai Ujian
                                 </Link>
                             </div>
                         </div>

@@ -195,12 +195,9 @@ const SettingsPage: React.FC = () => {
 
                     <div className="relative z-10 animate-fade-in-up space-y-4 sm:space-y-6">
                         <div>
-                            <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-green-100 to-emerald-200">
-                                Pengaturan Portal
+                            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-green-100 to-emerald-200">
+                                Pengaturan
                             </h1>
-                            <p className="mt-1.5 text-emerald-100/90 text-xs sm:text-sm md:text-base max-w-2xl leading-relaxed">
-                                Konfigurasikan profil guru, autentikasi akun, preferensi notifikasi, dan tema tampilan.
-                            </p>
                         </div>
 
                         {/* Integrated Settings Intelligent Search Bar */}

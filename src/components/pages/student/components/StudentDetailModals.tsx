@@ -391,9 +391,9 @@ export const StudentDetailModals: React.FC<StudentDetailModalsProps> = ({
                                     <div className="absolute inset-0 rounded-full border-4 border-fuchsia-200 animate-ping"></div>
                                     <div className="relative w-16 h-16 rounded-full border-4 border-fuchsia-600 border-t-transparent animate-spin"></div>
                                 </div>
-                                <h4 className="font-semibold text-gray-900 dark:text-white mb-2">Merangkum Laporan Perkembangan...</h4>
-                                <p className="text-xs text-gray-500 dark:text-gray-400 max-w-sm">
-                                    Kecerdasan Buatan sedang menganalisis data nilai akademik, kehadiran, keaktifan, dan perilaku {student.name} secara menyeluruh untuk menyusun pesan WhatsApp yang santun, apresiatif, dan memotivasi.
+                                <h4 className="font-semibold text-gray-900 dark:text-white mb-1">Menyusun laporan {student.name}...</h4>
+                                <p className="text-xs text-gray-500 dark:text-gray-400">
+                                    Nilai · Kehadiran · Keaktifan · Sikap
                                 </p>
                             </div>
                         ) : aiReportError ? (
@@ -411,13 +411,13 @@ export const StudentDetailModals: React.FC<StudentDetailModalsProps> = ({
                             </div>
                         ) : (
                             <div className="space-y-4 animate-fade-in">
-                                <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed bg-fuchsia-50 dark:bg-fuchsia-950/20 p-3 rounded-xl border border-fuchsia-100 dark:border-fuchsia-900/30">
-                                    Laporan perkembangan anak telah berhasil dibuat berdasarkan data riil semester ini. Anda dapat menyunting atau langsung menyalin laporan ini untuk WhatsApp orang tua.
+                                <p className="text-xs text-gray-600 dark:text-gray-400 bg-fuchsia-50 dark:bg-fuchsia-950/20 px-3 py-2 rounded-xl border border-fuchsia-100 dark:border-fuchsia-900/30">
+                                    Siap disunting atau disalin ke WhatsApp orang tua.
                                 </p>
 
                                 <div>
                                     <label htmlFor="ai-report-textarea" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                                        Isi Laporan Perkembangan (WhatsApp)
+                                        Draft Pesan WhatsApp
                                     </label>
                                     <textarea
                                         id="ai-report-textarea"

@@ -48,19 +48,22 @@ export const BrankasModals: React.FC<BrankasModalsProps> = ({
         title="Simpan Kelas di Brankas?"
       >
         <div className="space-y-4">
-          <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="w-6 h-6 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-            <div>
-              <p className="font-semibold text-sm">Tindakan Penting!</p>
-              <p className="text-xs leading-relaxed mt-1 opacity-90">
-                Menyimpan kelas <strong>{confirmArchiveClass?.name}</strong> di Brankas akan menguncinya menjadi data historis. Kelas dan siswanya tidak akan lagi muncul di dashboard aktif, absensi, atau input nilai cepat Anda, memastikan dashboard Anda kembali bersih dan siap digunakan untuk tahun ajaran berikutnya.
-              </p>
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-900 dark:text-amber-200 space-y-2.5">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" aria-hidden="true" />
+              <p className="font-bold text-sm">Arsipkan {confirmArchiveClass?.name}</p>
             </div>
+            <ul className="grid grid-cols-1 gap-1.5 text-xs">
+              <li className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                Disembunyikan dari dasbor, absensi &amp; input nilai aktif
+              </li>
+              <li className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                <strong>Data tidak dihapus</strong> — nilai, absensi &amp; rapor tetap dapat diakses
+              </li>
+            </ul>
           </div>
-
-          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-            Data ini <strong>TIDAK AKAN DIHAPUS</strong>. Anda tetap dapat meninjau rekam jejak nilai akademik, pelanggaran, riwayat absensi, serta mencetak kembali rapot siswa tersebut kapan saja langsung dari Brankas Kelas.
-          </p>
 
           <div className="space-y-2">
             <label

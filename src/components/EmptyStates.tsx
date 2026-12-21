@@ -328,25 +328,24 @@ interface PresetEmptyStateProps {
 export const EmptyStudents: React.FC<PresetEmptyStateProps> = ({
     onAction,
     onSecondaryAction,
-    showHint = true,
+    showHint = false,
     className
 }) => (
     <EmptyState
         type="students"
-        title="Belum Ada Data Siswa"
-        description="Mulai dengan menambahkan siswa pertama ke kelas Anda, atau import data dari file Excel."
+        title="Belum Ada Siswa"
+        description="Tambah siswa atau import dari Excel."
         primaryAction={onAction ? {
             label: 'Tambah Siswa',
             onClick: onAction,
             icon: <Plus className="w-5 h-5" />
         } : undefined}
         secondaryAction={onSecondaryAction ? {
-            label: 'Import dari Excel',
+            label: 'Import Excel',
             onClick: onSecondaryAction,
             icon: <Upload className="w-4 h-4" />
         } : undefined}
         showHint={showHint}
-        hintText="Tambahkan siswa satu per satu, atau import banyak sekaligus dari file Excel."
         className={className}
     />
 );
@@ -359,8 +358,8 @@ export const EmptyAttendance: React.FC<PresetEmptyStateProps> = ({
 }) => (
     <EmptyState
         type="attendance"
-        title="Belum Ada Data Absensi"
-        description="Tidak ada data absensi untuk tanggal yang dipilih. Mulai mencatat kehadiran siswa."
+        title="Belum Ada Absensi"
+        description="Belum ada catatan pada tanggal ini."
         primaryAction={onAction ? {
             label: 'Isi Absensi',
             onClick: onAction,
@@ -374,20 +373,19 @@ export const EmptyAttendance: React.FC<PresetEmptyStateProps> = ({
 // Empty Tasks
 export const EmptyTasks: React.FC<PresetEmptyStateProps> = ({
     onAction,
-    showHint = true,
+    showHint = false,
     className
 }) => (
     <EmptyState
         type="tasks"
-        title="Tidak Ada Tugas"
-        description="Belum ada tugas yang dibuat. Buat tugas pertama untuk mulai melacak pekerjaan Anda."
+        title="Belum Ada Tugas"
+        description="Buat tugas pertama Anda."
         primaryAction={onAction ? {
             label: 'Buat Tugas',
             onClick: onAction,
             icon: <Plus className="w-5 h-5" />
         } : undefined}
         showHint={showHint}
-        hintText="Atur tugas Anda dengan deadline dan prioritas untuk produktivitas maksimal."
         className={className}
     />
 );
@@ -395,20 +393,19 @@ export const EmptyTasks: React.FC<PresetEmptyStateProps> = ({
 // Empty Schedule
 export const EmptySchedule: React.FC<PresetEmptyStateProps> = ({
     onAction,
-    showHint = true,
+    showHint = false,
     className
 }) => (
     <EmptyState
         type="schedule"
-        title="Jadwal Belum Dibuat"
-        description="Belum ada jadwal pelajaran. Buat jadwal untuk mengatur kegiatan belajar mengajar."
+        title="Belum Ada Jadwal"
+        description="Tambahkan jadwal mengajar kelas."
         primaryAction={onAction ? {
             label: 'Tambah Jadwal',
             onClick: onAction,
             icon: <Plus className="w-5 h-5" />
         } : undefined}
         showHint={showHint}
-        hintText="Jadwal akan membantu Anda mengatur waktu mengajar dengan efisien."
         className={className}
     />
 );
@@ -422,12 +419,9 @@ export const EmptySearchResults: React.FC<{
     <EmptyState
         type="search"
         title="Tidak Ditemukan"
-        description={query
-            ? `Tidak ada hasil untuk "${query}". Coba kata kunci yang berbeda.`
-            : 'Tidak ada hasil yang cocok dengan pencarian Anda.'
-        }
+        description={query ? `Tidak ada hasil untuk "${query}".` : 'Tidak ada hasil yang cocok.'}
         secondaryAction={onClear ? {
-            label: 'Hapus Pencarian',
+            label: 'Reset Pencarian',
             onClick: onClear,
             icon: <RefreshCw className="w-4 h-4" />
         } : undefined}
@@ -444,7 +438,7 @@ export const EmptyError: React.FC<{
     <EmptyState
         type="error"
         title="Terjadi Kesalahan"
-        description={message || 'Gagal memuat data. Silakan coba lagi.'}
+        description={message || 'Gagal memuat data.'}
         primaryAction={onRetry ? {
             label: 'Coba Lagi',
             onClick: onRetry,
@@ -461,8 +455,8 @@ export const EmptyOffline: React.FC<{
 }> = ({ onRetry, className }) => (
     <EmptyState
         type="offline"
-        title="Anda Sedang Offline"
-        description="Tidak ada koneksi internet. Data akan disimpan dan disinkronkan saat online kembali."
+        title="Mode Offline"
+        description="Data tersimpan lokal & otomatis sinkron saat online."
         primaryAction={onRetry ? {
             label: 'Coba Lagi',
             onClick: onRetry,

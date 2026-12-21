@@ -124,12 +124,9 @@ export const TrashModals: React.FC<TrashModalsProps> = ({
                 title="Tentang Sampah"
             >
                 <div className="space-y-4 text-slate-600 dark:text-slate-300">
-                    <div className="flex items-start gap-3 p-4 rounded-xl bg-blue-500/10 border border-blue-500/20">
-                        <Info className="w-5 h-5 text-blue-600 dark:text-blue-400 mt-0.5 flex-shrink-0" />
-                        <div>
-                            <p className="font-semibold text-blue-700 dark:text-blue-400 mb-1">Penyimpanan Sementara</p>
-                            <p className="text-sm">Item yang dihapus akan disimpan di sini selama 30 hari sebelum dihapus permanen.</p>
-                        </div>
+                    <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-blue-500/10 border border-blue-500/20">
+                        <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+                        <p className="text-xs sm:text-sm">Disimpan <strong>30 hari</strong> sebelum dihapus permanen.</p>
                     </div>
                     <ul className="space-y-3 text-sm">
                         <li className="flex items-center gap-2">

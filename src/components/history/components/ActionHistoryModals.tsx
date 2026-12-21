@@ -109,12 +109,9 @@ export const ActionHistoryModals: React.FC<ActionHistoryModalsProps> = ({
                 title="Tentang Riwayat Aksi"
             >
                 <div className="space-y-4 text-slate-600 dark:text-slate-400">
-                    <div className="flex items-start gap-3 p-4 rounded-xl bg-brand-500/10 border border-brand-500/20">
-                        <Info className="w-5 h-5 text-brand-600 dark:text-brand-400 mt-0.5 flex-shrink-0" />
-                        <div>
-                            <p className="font-semibold text-brand-700 dark:text-brand-400 mb-1">Apa itu Riwayat Aksi?</p>
-                            <p className="text-sm">Riwayat Aksi mencatat semua perubahan data yang Anda lakukan, termasuk menambah, mengedit, dan menghapus data.</p>
-                        </div>
+                    <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-brand-500/10 border border-brand-500/20">
+                        <Info className="w-4 h-4 text-brand-600 dark:text-brand-400 flex-shrink-0" />
+                        <p className="text-xs sm:text-sm">Mencatat seluruh aksi tambah, ubah, dan hapus data.</p>
                     </div>
 
                     <div className="space-y-3">

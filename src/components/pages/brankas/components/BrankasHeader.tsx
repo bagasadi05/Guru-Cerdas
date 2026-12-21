@@ -28,9 +28,6 @@ export const BrankasHeader: React.FC<BrankasHeaderProps> = ({
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white font-serif leading-tight">
               Brankas Kelas
             </h1>
-            <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-0.5 line-clamp-2 sm:line-clamp-none">
-              Simpan data kelas lama di Brankas untuk mereset dashboard Anda secara aman.
-            </p>
           </div>
         </div>
       </div>

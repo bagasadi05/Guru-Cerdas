@@ -230,12 +230,9 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
         <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 relative z-10">
           <div className="relative">
             <div className="absolute -inset-1 bg-gradient-to-r from-emerald-500/20 to-teal-500/20 blur-xl opacity-50 dark:opacity-20 rounded-full" />
-            <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 bg-gradient-to-r from-emerald-700 to-emerald-800 dark:from-emerald-400 dark:to-emerald-300 bg-clip-text text-transparent font-serif relative">
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 bg-gradient-to-r from-emerald-700 to-emerald-800 dark:from-emerald-400 dark:to-emerald-300 bg-clip-text text-transparent font-serif relative">
               Jurnal Mengajar
             </h1>
-            <p className="mt-2 text-gray-600 dark:text-gray-400 relative">
-              Catat dan tinjau agenda KBM harian per kelas dan mata pelajaran.
-            </p>
           </div>
           {!backendMissing && (
             <Button
@@ -304,12 +301,7 @@ const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({ embedded = true
                   <div className="w-8 h-8 rounded-full bg-emerald-100/50 dark:bg-emerald-500/10 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
                   </div>
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">Filter Jurnal</h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block mt-0.5">
-                      Saring berdasarkan kelas, mapel, & tanggal
-                    </p>
-                  </div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">Filter Jurnal</h2>
                 </div>
                 <div className="flex items-center gap-2">
                   {(filters.classId || subjectInput || startDate || singleDate || monthInput) && (

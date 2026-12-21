@@ -218,20 +218,14 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
         <div className="space-y-6 p-4 sm:p-6">
             <section className="overflow-hidden rounded-[32px] border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
                 <div className="bg-[radial-gradient(circle_at_top_right,rgba(251,191,36,0.18),transparent_30%),linear-gradient(135deg,#fff7ed_0%,#ffffff_48%,#f8fafc_100%)] p-5 dark:bg-[radial-gradient(circle_at_top_right,rgba(251,191,36,0.12),transparent_32%),linear-gradient(135deg,#0f172a_0%,#111827_52%,#020617_100%)] sm:p-6">
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">Layanan Tambahan</p>
-                    <div className="mt-2 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-                        <div>
-                            <h3 className="text-2xl font-bold text-slate-900 dark:text-white">Pusat informasi praktis untuk wali murid</h3>
-                            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-                                Setiap menu dibuat seperti kartu kerja agar orang tua bisa langsung tahu hal yang perlu dibaca, dipantau, atau ditindaklanjuti.
-                            </p>
-                        </div>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">Menu Lainnya</h3>
                         <button type="button"
                             className="inline-flex min-h-[44px] items-center justify-center rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-500/20 transition hover:from-emerald-600 hover:to-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
                             onClick={onDownloadPdf}
                         >
                             <DownloadIcon className="mr-2 h-4 w-4" />
-                            Unduh Ringkasan
+                            Unduh PDF
                         </button>
                     </div>
                     <div className="mt-5 grid gap-3 lg:grid-cols-5">

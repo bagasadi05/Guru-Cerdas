@@ -88,9 +88,6 @@ export const SetupProgressCard: React.FC<SetupProgressCardProps> = ({ data, user
                         <h2 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
                             Lengkapi Persiapan Awal ({completedCount}/{totalCount})
                         </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            Selesaikan langkah berikut agar analitik dan pengingat berjalan optimal.
-                        </p>
                     </div>
                 </div>
                 <button
