@@ -371,22 +371,19 @@ const DashboardPage: React.FC = () => {
           <TodayCbtWidget currentTime={currentTime} />
         </WidgetErrorBoundary>
 
-        {/* Unified 2-Column Command Center: Agenda & Jurnal (Left 5/12) + Prioritas & Tugas (Right 7/12) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4 items-stretch">
-          {/* Kolom Kiri (5/12): Agenda Hari Ini + Jurnal Mengajar */}
+        {/* Unified 2-Column Command Center: Agenda (Left 5/12) + Prioritas & Jurnal (Right 7/12) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4 items-start">
+          {/* Kolom Kiri (5/12): Agenda Hari Ini */}
           <div className="lg:col-span-5 flex flex-col gap-4">
-            <div className="flex-1 flex flex-col">
-              <TodayAgendaCard
-                schedule={todaySchedule}
-                currentTime={currentTime}
-                classes={classes}
-              />
-            </div>
-            <TodayJournalWidget status={journalStatus} />
+            <TodayAgendaCard
+              schedule={todaySchedule}
+              currentTime={currentTime}
+              classes={classes}
+            />
           </div>
 
-          {/* Kolom Kanan (7/12): Prioritas Guru, Pintasan Aksi, & Tenggat Tugas */}
-          <div className="lg:col-span-7 flex flex-col">
+          {/* Kolom Kanan (7/12): Prioritas Guru, Pintasan Aksi, Tenggat Tugas & Jurnal Hari Ini */}
+          <div className="lg:col-span-7 flex flex-col gap-4">
             <TodayActionPanel
               data={data}
               isLoading={isLoading}
@@ -394,6 +391,7 @@ const DashboardPage: React.FC = () => {
               onCompleteTask={handleCompleteTask}
               completingTaskIds={completingTaskIds}
             />
+            <TodayJournalWidget status={journalStatus} />
           </div>
         </div>
 

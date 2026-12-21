@@ -288,7 +288,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
   const isAllClear = actions.length === 1 && actions[0].id === 'all-clear';
 
   return (
-    <div className={isCombined ? '' : 'overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 flex flex-col h-full transition-all duration-200'}>
+    <div className={isCombined ? '' : 'overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 flex flex-col transition-all duration-200'}>
       {/* Unified Header */}
       <div className="p-4 sm:p-5 pb-3 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -304,9 +304,6 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
             <h3 className="mt-2 font-bold text-lg sm:text-xl text-slate-900 dark:text-white leading-tight">
               {t.dashboard.actionsToday}
             </h3>
-            <p className="mt-0.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              {t.dashboard.actionsSubtitle}
-            </p>
           </div>
 
           <div className="shrink-0 self-start sm:self-auto">
@@ -325,7 +322,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
         </div>
       </div>
 
-      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-5">
+      <div className="p-4 sm:p-5 flex flex-col space-y-5">
         {/* ==================================================== */}
         {/* ROW 1: PINTASAN AKSI UTAMA (Quick Action Bar)       */}
         {/* ==================================================== */}
@@ -371,7 +368,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
         {/* ==================================================== */}
         {/* ROW 2: STATUS & PERINGATAN MENDESAK                  */}
         {/* ==================================================== */}
-        <div className="flex-1 flex flex-col">
+        <div className="flex flex-col">
           <div className="flex items-center justify-between mb-2.5">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Status & Peringatan Hari Ini
@@ -379,7 +376,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
           </div>
 
           {isAllClear ? (
-            <div className="flex-1 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border border-emerald-200/80 bg-emerald-50/60 dark:border-emerald-800/40 dark:bg-emerald-950/20 transition-colors">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border border-emerald-200/80 bg-emerald-50/60 dark:border-emerald-800/40 dark:bg-emerald-950/20 transition-colors">
               <div className="flex items-center gap-3.5">
                 <div className="w-11 h-11 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-sm shadow-emerald-500/25">
                   <CheckCircleIcon className="w-6 h-6" />
@@ -425,7 +422,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
               </div>
             </div>
           ) : actions.length === 1 ? (
-            /* Single Action: Render as a cohesive, full-width Hero Action Banner */
+            /* Single Action: Compact, natural-height Hero Action Banner */
             (() => {
               const item = actions[0];
               const accent = getToneAccent(item.tone);
@@ -440,7 +437,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
                       navigate(item.href, item.state ? { state: item.state } : undefined);
                     }
                   }}
-                  className={`flex-1 group cursor-pointer rounded-2xl border ${accent.border} ${accent.bannerBg} ${accent.hoverBorder} p-4 sm:p-5 transition-all duration-150 hover:shadow-xs hover:-translate-y-0.5 active:scale-[0.99] flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
+                  className={`group cursor-pointer rounded-2xl border ${accent.border} ${accent.bannerBg} ${accent.hoverBorder} p-4 sm:p-5 transition-all duration-150 hover:shadow-xs hover:-translate-y-0.5 active:scale-[0.99] flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 w-full">
                     <div className="flex items-start sm:items-center gap-3.5 min-w-0">
@@ -474,7 +471,7 @@ export const TodayActionPanel: React.FC<TodayActionPanelProps> = ({
             })()
           ) : (
             /* Multiple Actions: Render as a balanced 2-column Bento Grid with zero empty gaps */
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
               {actions.map((item, idx) => {
                 const accent = getToneAccent(item.tone);
                 const isHeroSpan = actions.length === 3 && idx === 0;
