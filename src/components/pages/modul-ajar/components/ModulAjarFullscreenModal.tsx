@@ -11,8 +11,6 @@ import {
 import { DownloadMenu } from './DownloadMenu';
 import { ExportFailureBanner, type ExportFailure } from './ExportFailureBanner';
 import { ModulAjarPreview } from './ModulAjarPreview';
-import { extractStudentHtml } from '../utils/template';
-import { useToast } from '../../../../hooks/useToast';
 import type { FormState } from '../types';
 
 interface ModulAjarFullscreenModalProps {
@@ -22,8 +20,7 @@ interface ModulAjarFullscreenModalProps {
   previewMode: 'guru' | 'siswa';
   onPreviewModeChange: (mode: 'guru' | 'siswa') => void;
   generatedDocument: string;
-  documentForm: FormState | null;
-  logoBase64: string;
+  studentDocumentHtml: string;
   fullscreenPreviewRef: React.RefObject<HTMLDivElement | null>;
   previewBusyFormat: 'pdf' | 'docx' | null;
   exportFailure: ExportFailure | null;
@@ -53,8 +50,7 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
   previewMode,
   onPreviewModeChange,
   generatedDocument,
-  documentForm,
-  logoBase64,
+  studentDocumentHtml,
   fullscreenPreviewRef,
   previewBusyFormat,
   exportFailure,
@@ -69,8 +65,6 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
   isSavingDraft = false,
   labels,
 }) => {
-  const toast = useToast();
-
   React.useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -134,21 +128,7 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
               <button
                 type="button"
                 aria-pressed={previewMode === 'siswa'}
-                onClick={() => {
-                  if (
-                    !extractStudentHtml(
-                      generatedDocument,
-                      documentForm ?? formState,
-                      logoBase64
-                    )
-                  ) {
-                    toast.error(
-                      'LKPD dan lembar evaluasi tidak dapat dikenali. Susun ulang dokumen terlebih dahulu.'
-                    );
-                    return;
-                  }
-                  onPreviewModeChange('siswa');
-                }}
+                onClick={() => onPreviewModeChange('siswa')}
                 className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer active:scale-95 duration-150 whitespace-nowrap ${
                   previewMode === 'siswa'
                     ? 'bg-brand-600 text-white shadow-sm'
@@ -222,13 +202,7 @@ export const ModulAjarFullscreenModal: React.FC<ModulAjarFullscreenModalProps> =
             <div className="w-full max-w-4xl">
               <ModulAjarPreview
                 generatedDocument={
-                  previewMode === 'siswa'
-                    ? extractStudentHtml(
-                        generatedDocument,
-                        documentForm ?? formState,
-                        logoBase64
-                      )
-                    : generatedDocument
+                  previewMode === 'siswa' ? studentDocumentHtml : generatedDocument
                 }
                 previewRef={fullscreenPreviewRef as React.RefObject<HTMLDivElement>}
                 documentType={formState.documentType}

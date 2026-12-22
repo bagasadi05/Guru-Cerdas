@@ -1,9 +1,8 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, Suspense, lazy } from 'react';
 import type { ModulAiUsage } from '../../../services/modulAjarAiCache';
 import { useTranslation } from '../../../utils/i18n';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../hooks/useToast';
-import { extractStudentHtml } from './utils/template';
 import { buildAiPromptContext } from './utils/aiPromptContext';
 import type { FormState } from './types';
 import {
@@ -15,18 +14,23 @@ import {
   useModulAjarFieldAi,
   type LessonPlanListItem,
 } from './hooks';
-import {
-  ModulAjarForm,
-  ModulAjarHistory,
-  ModulAjarPreview,
-  ModulAjarToolbar,
-  ExportFailureBanner,
-  AiWaitingCard,
-  ModulAjarControlStrip,
-  ModulAjarDialogs,
-  ModulAjarFullscreenModal,
-  ModulAjarMobileSwitcher,
-} from './components';
+import { ModulAjarForm } from './components/ModulAjarForm';
+import { ModulAjarPreview } from './components/ModulAjarPreview';
+import { ModulAjarToolbar } from './components/ModulAjarToolbar';
+import { ExportFailureBanner } from './components/ExportFailureBanner';
+import { AiWaitingCard } from './components/AiWaitingCard';
+import { ModulAjarControlStrip } from './components/ModulAjarControlStrip';
+import { ModulAjarDialogs } from './components/ModulAjarDialogs';
+import { ModulAjarMobileSwitcher } from './components/ModulAjarMobileSwitcher';
+
+const LazyModulAjarHistory = lazy(() =>
+  import('./components/ModulAjarHistory').then((m) => ({ default: m.ModulAjarHistory }))
+);
+const LazyModulAjarFullscreenModal = lazy(() =>
+  import('./components/ModulAjarFullscreenModal').then((m) => ({
+    default: m.ModulAjarFullscreenModal,
+  }))
+);
 
 const ModulAjarCreatorPage: React.FC = () => {
   const { t } = useTranslation();
@@ -58,6 +62,7 @@ const ModulAjarCreatorPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'preview' | 'history'>('preview');
   const [mobileActiveView, setMobileActiveView] = useState<'form' | 'preview'>('form');
   const [previewMode, setPreviewMode] = useState<'guru' | 'siswa'>('guru');
+  const [studentDocumentHtml, setStudentDocumentHtml] = useState<string>('');
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
@@ -279,7 +284,7 @@ const ModulAjarCreatorPage: React.FC = () => {
     }
   };
 
-  const restoreParameters = async (plan: any) => {
+  const restoreParameters = async (plan: LessonPlanListItem) => {
     const content = await loadPlanContent(plan);
     if (content === null) return;
     const restored = resetFormToDraft(plan);
@@ -287,7 +292,7 @@ const ModulAjarCreatorPage: React.FC = () => {
     exportActions.setGeneratedDocument(content);
     exportActions.setCurrentLessonPlanId(plan.id);
     exportActions.setDocumentHasEdits(
-      Boolean(plan.updated_at) && Date.parse(plan.updated_at) - Date.parse(plan.created_at) > 5000
+      Boolean(plan.updated_at) && Date.parse(plan.updated_at || '') - Date.parse(plan.created_at) > 5000
     );
     exportActions.setHasUnsavedEdits(false);
     exportActions.setEditStatus(null);
@@ -304,7 +309,7 @@ const ModulAjarCreatorPage: React.FC = () => {
     toast.success(`Preset ${presetData.mataPelajaran || 'Modul Ajar'} berhasil dimuat!`);
   };
 
-  const handleDuplicateHistory = (item: any, e: React.MouseEvent) => {
+  const handleDuplicateHistory = (item: LessonPlanListItem, e: React.MouseEvent) => {
     e.stopPropagation();
     resetFormToDraft(item);
     exportActions.clearDocument();
@@ -315,9 +320,59 @@ const ModulAjarCreatorPage: React.FC = () => {
     );
   };
 
+  const handlePreviewModeChange = useCallback(
+    async (mode: 'guru' | 'siswa') => {
+      if (mode === 'guru') {
+        setPreviewMode('guru');
+        return;
+      }
+      if (!exportActions.generatedDocument) return;
+      try {
+        const { extractStudentHtml } = await import('./utils/templates/studentHtmlExtractor');
+        const extracted = extractStudentHtml(
+          exportActions.generatedDocument,
+          exportActions.documentForm ?? formState,
+          logoBase64
+        );
+        if (!extracted) {
+          toast.error(
+            'LKPD dan lembar evaluasi tidak dapat dikenali. Susun ulang dokumen terlebih dahulu.'
+          );
+          return;
+        }
+        setStudentDocumentHtml(extracted);
+        setPreviewMode('siswa');
+      } catch (err) {
+        console.error('Failed to extract student document:', err);
+        toast.error('Gagal menyiapkan lembar siswa. Coba lagi.');
+      }
+    },
+    [exportActions.generatedDocument, exportActions.documentForm, formState, logoBase64, toast]
+  );
+
+  useEffect(() => {
+    if (previewMode !== 'siswa' || !exportActions.generatedDocument) return;
+    let active = true;
+    void import('./utils/templates/studentHtmlExtractor').then(({ extractStudentHtml }) => {
+      if (!active) return;
+      setStudentDocumentHtml(
+        extractStudentHtml(
+          exportActions.generatedDocument,
+          exportActions.documentForm ?? formState,
+          logoBase64
+        )
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [previewMode, exportActions.generatedDocument, exportActions.documentForm, formState, logoBase64]);
+
   const handleConfirmReset = () => {
     resetFormToDraft();
     exportActions.clearDocument();
+    setStudentDocumentHtml('');
+    setPreviewMode('guru');
     setActiveStep(1);
     setResetConfirmOpen(false);
     toast.success('Formulir berhasil direset');
@@ -428,20 +483,7 @@ const ModulAjarCreatorPage: React.FC = () => {
             <ModulAjarControlStrip
               previewMode={previewMode}
               onPreviewModeChange={(mode) => {
-                if (
-                  mode === 'siswa' &&
-                  !extractStudentHtml(
-                    exportActions.generatedDocument,
-                    exportActions.documentForm ?? formState,
-                    logoBase64
-                  )
-                ) {
-                  toast.error(
-                    'LKPD dan lembar evaluasi tidak dapat dikenali. Susun ulang dokumen terlebih dahulu.'
-                  );
-                  return;
-                }
-                setPreviewMode(mode);
+                void handlePreviewModeChange(mode);
               }}
               paperSize={formState.paperSize || 'A4'}
               onPaperSizeChange={(size) => handleInputChange('paperSize', size)}
@@ -479,70 +521,75 @@ const ModulAjarCreatorPage: React.FC = () => {
                 )}
 
                 {/* Main Document Preview */}
-                {(() => {
-                  const documentToShow =
-                    previewMode === 'siswa'
-                      ? extractStudentHtml(
-                          exportActions.generatedDocument,
-                          exportActions.documentForm ?? formState,
-                          logoBase64
-                        )
-                      : exportActions.generatedDocument;
-                  return (
-                    <ModulAjarPreview
-                      generatedDocument={documentToShow}
-                      previewRef={exportActions.previewRef}
-                      documentType={formState.documentType}
-                      zoomLevel={zoomLevel}
-                      paperSize={formState.paperSize}
-                      onDocumentChange={
-                        previewMode === 'guru' ? exportActions.persistPreviewEdits : undefined
-                      }
-                      onEdit={exportActions.markPreviewEdited}
-                      editStatus={previewMode === 'guru' ? exportActions.editStatus : null}
-                    />
-                  );
-                })()}
+                <ModulAjarPreview
+                  generatedDocument={
+                    previewMode === 'siswa' ? studentDocumentHtml : exportActions.generatedDocument
+                  }
+                  previewRef={exportActions.previewRef}
+                  documentType={formState.documentType}
+                  zoomLevel={zoomLevel}
+                  paperSize={formState.paperSize}
+                  onDocumentChange={
+                    previewMode === 'guru' ? exportActions.persistPreviewEdits : undefined
+                  }
+                  onEdit={exportActions.markPreviewEdited}
+                  editStatus={previewMode === 'guru' ? exportActions.editStatus : null}
+                />
               </>
             ) : (
-              <ModulAjarHistory
-                history={history}
-                isLoading={isLoadingHistory}
-                error={historyError}
-                onRestore={restoreParameters}
-                onDelete={deleteHistoryItem}
-                onExportPdf={exportActions.handleExportHistoryPdf}
-                onExportWord={exportActions.handleExportHistoryWord}
-                onDuplicate={handleDuplicateHistory}
-                exportingKey={exportActions.exportingKey}
-              />
+              <Suspense
+                fallback={
+                  <div className="w-full max-w-2xl space-y-3 py-6 animate-pulse">
+                    <div className="h-10 rounded-xl bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-24 rounded-2xl bg-slate-200/80 dark:bg-slate-800/80" />
+                    <div className="h-24 rounded-2xl bg-slate-200/80 dark:bg-slate-800/80" />
+                  </div>
+                }
+              >
+                <LazyModulAjarHistory
+                  history={history}
+                  isLoading={isLoadingHistory}
+                  error={historyError}
+                  onRestore={restoreParameters}
+                  onDelete={deleteHistoryItem}
+                  onExportPdf={exportActions.handleExportHistoryPdf}
+                  onExportWord={exportActions.handleExportHistoryWord}
+                  onDuplicate={handleDuplicateHistory}
+                  exportingKey={exportActions.exportingKey}
+                />
+              </Suspense>
             )}
           </div>
         </div>
 
-        <ModulAjarFullscreenModal
-          isOpen={isFullscreen}
-          onClose={() => setIsFullscreen(false)}
-          formState={formState}
-          previewMode={previewMode}
-          onPreviewModeChange={setPreviewMode}
-          generatedDocument={exportActions.generatedDocument}
-          documentForm={exportActions.documentForm}
-          logoBase64={logoBase64}
-          fullscreenPreviewRef={exportActions.fullscreenPreviewRef}
-          previewBusyFormat={exportActions.previewBusyFormat}
-          exportFailure={exportActions.exportFailure}
-          onDismissExportFailure={() => exportActions.setExportFailure(null)}
-          onExportPdf={exportActions.handleExportPdf}
-          onExportWord={exportActions.handleExportWord}
-          onPrint={exportActions.handlePrint}
-          onCopy={exportActions.handleCopy}
-          onPersistEdits={exportActions.persistPreviewEdits}
-          onMarkEdited={exportActions.markPreviewEdited}
-          editStatus={exportActions.editStatus}
-          isSavingDraft={exportActions.isSavingDraft}
-          labels={fullscreenLabels}
-        />
+        {isFullscreen && (
+          <Suspense fallback={null}>
+            <LazyModulAjarFullscreenModal
+              isOpen={isFullscreen}
+              onClose={() => setIsFullscreen(false)}
+              formState={formState}
+              previewMode={previewMode}
+              onPreviewModeChange={(mode) => {
+                void handlePreviewModeChange(mode);
+              }}
+              generatedDocument={exportActions.generatedDocument}
+              studentDocumentHtml={studentDocumentHtml}
+              fullscreenPreviewRef={exportActions.fullscreenPreviewRef}
+              previewBusyFormat={exportActions.previewBusyFormat}
+              exportFailure={exportActions.exportFailure}
+              onDismissExportFailure={() => exportActions.setExportFailure(null)}
+              onExportPdf={exportActions.handleExportPdf}
+              onExportWord={exportActions.handleExportWord}
+              onPrint={exportActions.handlePrint}
+              onCopy={exportActions.handleCopy}
+              onPersistEdits={exportActions.persistPreviewEdits}
+              onMarkEdited={exportActions.markPreviewEdited}
+              editStatus={exportActions.editStatus}
+              isSavingDraft={exportActions.isSavingDraft}
+              labels={fullscreenLabels}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   );

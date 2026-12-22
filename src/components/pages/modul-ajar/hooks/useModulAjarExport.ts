@@ -7,7 +7,6 @@ import type { ExportFailure } from '../components/ExportFailureBanner';
 import { useToast } from '../../../../hooks/useToast';
 import { supabase } from '../../../../services/supabase';
 import { sanitizeContent } from '../../../../services/securityEnhanced';
-import { extractStudentHtml } from '../utils/template';
 import { printModulAjarHtml } from '../utils/printDocument';
 import {
   DocumentExportError,
@@ -65,13 +64,15 @@ export const useModulAjarExport = ({
           ? 'pdf'
           : null;
 
-  const getDocumentForOutput = (targetRef: React.RefObject<HTMLDivElement | null>) => {
+  const getDocumentForOutput = async (targetRef: React.RefObject<HTMLDivElement | null>) => {
     const livePreview = targetRef.current?.innerHTML;
     if (livePreview) return livePreview;
     if (!generatedDocument) return '';
-    return previewMode === 'siswa'
-      ? extractStudentHtml(generatedDocument, documentForm ?? formState, logoBase64)
-      : generatedDocument;
+    if (previewMode === 'siswa') {
+      const { extractStudentHtml } = await import('../utils/templates/studentHtmlExtractor');
+      return extractStudentHtml(generatedDocument, documentForm ?? formState, logoBase64);
+    }
+    return generatedDocument;
   };
 
   /**
@@ -118,13 +119,22 @@ export const useModulAjarExport = ({
 
   const handlePrint = () => {
     const targetRef = isFullscreen ? fullscreenPreviewRef : previewRef;
-    const rawContent = getDocumentForOutput(targetRef);
-    if (!rawContent) return;
-    const printContent = sanitizeContent(rawContent);
-
-    if (!printModulAjarHtml(printContent, formState.paperSize)) {
-      toast.error('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.');
+    const livePreview = targetRef.current?.innerHTML;
+    if (livePreview) {
+      const printContent = sanitizeContent(livePreview);
+      if (!printModulAjarHtml(printContent, formState.paperSize)) {
+        toast.error('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.');
+      }
+      return;
     }
+    if (!generatedDocument) return;
+    void getDocumentForOutput(targetRef).then((rawContent) => {
+      if (!rawContent) return;
+      const printContent = sanitizeContent(rawContent);
+      if (!printModulAjarHtml(printContent, formState.paperSize)) {
+        toast.error('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.');
+      }
+    });
   };
 
   const runServerExport = async (job: ServerExportJob) => {
@@ -211,7 +221,7 @@ export const useModulAjarExport = ({
     });
   };
 
-  const exportHistoryFromServer = (item: any, format: ExportFormat) => {
+  const exportHistoryFromServer = (item: LessonPlanListItem, format: ExportFormat) => {
     void runServerExport({
       source: item.id,
       lessonPlanId: item.id,
@@ -229,12 +239,12 @@ export const useModulAjarExport = ({
     exportPreviewFromServer('docx');
   };
 
-  const handleExportHistoryPdf = (item: any, e: React.MouseEvent) => {
+  const handleExportHistoryPdf = (item: LessonPlanListItem, e: React.MouseEvent) => {
     e.stopPropagation();
     exportHistoryFromServer(item, 'pdf');
   };
 
-  const handleExportHistoryWord = (item: any, e: React.MouseEvent) => {
+  const handleExportHistoryWord = (item: LessonPlanListItem, e: React.MouseEvent) => {
     e.stopPropagation();
     exportHistoryFromServer(item, 'docx');
   };

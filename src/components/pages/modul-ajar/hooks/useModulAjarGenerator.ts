@@ -12,7 +12,7 @@ import {
 } from '../../../../services/modulAjarAiGenerator';
 import type { RefBoilerplateTopik } from '../../../../services/modulAjarContentService';
 import { resolveLearningSyntax } from '../utils/syntaxResolver';
-import { buildHtmlTemplate } from '../utils/template';
+import { buildHtmlTemplate } from '../utils/templates/teacherHtmlTemplate';
 import { FormState, RubrikRow } from '../types';
 import type { Json } from '../../../../services/database.types';
 import type { ContentField, ContentValues } from './useModulAjarForm';

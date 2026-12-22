@@ -185,8 +185,8 @@ const DashboardPage: React.FC = () => {
     error instanceof Error ? error.message : 'Gagal memuat data dashboard. Silakan coba lagi.';
 
   const students = data?.students ?? [];
-  const schedule = data?.schedule ?? [];
-  const classes = data?.classes ?? [];
+  const schedule = useMemo(() => data?.schedule ?? [], [data?.schedule]);
+  const classes = useMemo(() => data?.classes ?? [], [data?.classes]);
   const weeklyAttendance = data?.weeklyAttendance ?? [];
 
   const activitiesInput = useMemo(() => {
@@ -418,9 +418,9 @@ const DashboardPage: React.FC = () => {
         collapsible
         defaultOpen={!isCompactMobile}
       >
-        <div className={`grid grid-cols-1 ${isLeadershipOnly ? 'lg:grid-cols-1' : 'lg:grid-cols-2'} gap-4 items-stretch`}>
+        <div className={`grid grid-cols-1 ${isLeadershipOnly ? 'lg:grid-cols-1' : 'lg:grid-cols-2'} gap-4 items-start`}>
           {/* AI Insight */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col h-full w-full">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col w-full">
             <div className="p-4 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-brand-600/20">
                 <BrainCircuitIcon className="w-4.5 h-4.5" />
@@ -434,7 +434,7 @@ const DashboardPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            <div className="p-4 flex-1">
+            <div className="p-4">
               <AIInsightWidget dashboardData={data || null} userId={user?.id} />
             </div>
           </div>
@@ -454,7 +454,7 @@ const DashboardPage: React.FC = () => {
         collapsible
         defaultOpen={!isCompactMobile}
       >
-        <div className={`grid grid-cols-1 ${data && data.classes.length > 0 ? 'lg:grid-cols-2' : 'lg:grid-cols-1'} gap-4 items-stretch`}>
+        <div className={`grid grid-cols-1 ${data && data.classes.length > 0 ? 'lg:grid-cols-2' : 'lg:grid-cols-1'} gap-4 items-start`}>
           {/* Attendance Chart */}
           <WidgetErrorBoundary title="Statistik Kehadiran">
             <Suspense fallback={<CardSkeleton />}>
@@ -485,8 +485,8 @@ const DashboardPage: React.FC = () => {
 
         {/* Leaderboard + Summary Cards */}
         {data && data.students.length > 0 && (
-          <div className={`grid grid-cols-1 ${isLeadershipOnly ? 'lg:grid-cols-1' : 'lg:grid-cols-2'} gap-4 mt-4 items-stretch`}>
-            <div className="h-full w-full">
+          <div className={`grid grid-cols-1 ${isLeadershipOnly ? 'lg:grid-cols-1' : 'lg:grid-cols-2'} gap-4 mt-4 items-start`}>
+            <div className="w-full">
               <WidgetErrorBoundary title="Peringkat Siswa">
                 <Suspense fallback={<CardSkeleton />}>
                   <LazyLeaderboardCard
@@ -511,7 +511,7 @@ const DashboardPage: React.FC = () => {
         collapsible
         defaultOpen={false}
       >
-        <div className={`grid grid-cols-1 md:grid-cols-2 ${isLeadershipOnly ? 'lg:grid-cols-2' : 'lg:grid-cols-3'} gap-4 items-stretch`}>
+        <div className={`grid grid-cols-1 md:grid-cols-2 ${isLeadershipOnly ? 'lg:grid-cols-2' : 'lg:grid-cols-3'} gap-4 items-start`}>
           {/* Wall of Fame */}
           <WidgetErrorBoundary title="Wall of Fame">
             <Suspense fallback={<CardSkeleton />}>
