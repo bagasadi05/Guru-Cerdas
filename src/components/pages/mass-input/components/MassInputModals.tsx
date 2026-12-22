@@ -1,12 +1,27 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Button } from '../../../ui/Button';
 import { Modal } from '../../../ui/Modal';
-import { ExcelImporter } from '../../../ui/ExcelImporter';
-import { GradeDistributionChart } from '../../../ui/GradeDistributionChart';
-import { UnifiedGradeAdjustmentModal } from '../../../ui/UnifiedGradeAdjustmentModal';
 import { ConfirmationDialog } from '../../../ui/ConfirmationDialog';
-import { ImportPreviewModal } from './ImportPreviewModal';
 import { InputMode, StudentRow } from '../types';
+
+const LazyExcelImporter = lazy(() =>
+    import('../../../ui/ExcelImporter').then((m) => ({ default: m.ExcelImporter }))
+);
+const LazyGradeDistributionChart = lazy(() =>
+    import('../../../ui/GradeDistributionChart').then((m) => ({ default: m.GradeDistributionChart }))
+);
+const LazyUnifiedGradeAdjustmentModal = lazy(() =>
+    import('../../../ui/UnifiedGradeAdjustmentModal').then((m) => ({ default: m.UnifiedGradeAdjustmentModal }))
+);
+const LazyImportPreviewModal = lazy(() =>
+    import('./ImportPreviewModal').then((m) => ({ default: m.ImportPreviewModal }))
+);
+
+const ModalContentFallback: React.FC = () => (
+    <div className="py-10 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+        Memuat...
+    </div>
+);
 
 interface MassInputModalsProps {
     mode: InputMode | null;
@@ -139,59 +154,69 @@ export const MassInputModals: React.FC<MassInputModalsProps> = ({
             {/* Import Excel Modal / Preview Matcher */}
             {mode === 'subject_grade' && (
                 <>
-                    <Modal isOpen={showImportModal} onClose={onCloseImportModal} title="Import Nilai dari Excel">
-                        <ExcelImporter
-                            columns={[
-                                { key: 'name', label: 'Nama Siswa', required: true, type: 'string' },
-                                { key: 'score', label: 'Nilai', required: true, type: 'number' },
-                            ]}
-                            onImport={onImport}
-                            onCancel={onCloseImportModal}
-                            templateData={studentsData?.map(s => ({ id: s.id, name: s.name }))}
-                        />
-                    </Modal>
+                    {showImportModal && (
+                        <Modal isOpen={showImportModal} onClose={onCloseImportModal} title="Import Nilai dari Excel">
+                            <Suspense fallback={<ModalContentFallback />}>
+                                <LazyExcelImporter
+                                    columns={[
+                                        { key: 'name', label: 'Nama Siswa', required: true, type: 'string' },
+                                        { key: 'score', label: 'Nilai', required: true, type: 'number' },
+                                    ]}
+                                    onImport={onImport}
+                                    onCancel={onCloseImportModal}
+                                    templateData={studentsData?.map(s => ({ id: s.id, name: s.name }))}
+                                />
+                            </Suspense>
+                        </Modal>
+                    )}
 
                     {pendingImportData && pendingImportData.length > 0 && (
-                        <ImportPreviewModal
-                            isOpen={Array.isArray(pendingImportData) && pendingImportData.length > 0}
-                            onClose={onCloseImportPreview}
-                            parsedData={pendingImportData as unknown as { name: string; score: string | number }[]}
-                            students={studentsData?.map(s => ({ id: s.id, name: s.name })) || []}
-                            onConfirm={onImportConfirm}
-                        />
+                        <Suspense fallback={null}>
+                            <LazyImportPreviewModal
+                                isOpen={Array.isArray(pendingImportData) && pendingImportData.length > 0}
+                                onClose={onCloseImportPreview}
+                                parsedData={pendingImportData as unknown as { name: string; score: string | number }[]}
+                                students={studentsData?.map(s => ({ id: s.id, name: s.name })) || []}
+                                onConfirm={onImportConfirm}
+                            />
+                        </Suspense>
                     )}
                 </>
             )}
 
             {/* Chart Modal */}
-            {mode === 'subject_grade' && (
+            {mode === 'subject_grade' && showChartModal && (
                 <Modal isOpen={showChartModal} onClose={onCloseChartModal} title="Distribusi Nilai">
                     <div className="p-4">
-                        <GradeDistributionChart scores={scores} kkm={kkm} />
+                        <Suspense fallback={<ModalContentFallback />}>
+                            <LazyGradeDistributionChart scores={scores} kkm={kkm} />
+                        </Suspense>
                     </div>
                 </Modal>
             )}
 
             {/* Integrated Grade Adjustment & Print Preview Modal (moved to academic_print) */}
-            {mode === 'academic_print' && (
-                <UnifiedGradeAdjustmentModal
-                    isOpen={showAdjustmentModal}
-                    onClose={onCloseAdjustmentModal}
-                    students={studentsData || []}
-                    scores={scores}
-                    onApply={onApplyAdjustment}
-                    kkm={kkm}
-                    subject={subjectGradeInfo.subject}
-                    assessmentName={assessmentName || subjectGradeInfo.assessment_name}
-                    className={className}
-                    semesterLabel={subjectGradeInfo.semester ? semesters.find(s => s.id === subjectGradeInfo.semester)?.name : undefined}
-                    saveLabel={assessmentName === '__ALL__' ? 'Simpan Semua Nilai Katrol ke Database' : 'Simpan Nilai Katrol ke Database'}
-                    availableAssessments={availableAssessments}
-                    onAssessmentChange={onAssessmentChange}
-                    multiAssessmentScores={multiAssessmentScores}
-                    onApplyMulti={onApplyMultiAdjustment}
-                    academicCategory={academicCategory}
-                />
+            {mode === 'academic_print' && showAdjustmentModal && (
+                <Suspense fallback={null}>
+                    <LazyUnifiedGradeAdjustmentModal
+                        isOpen={showAdjustmentModal}
+                        onClose={onCloseAdjustmentModal}
+                        students={studentsData || []}
+                        scores={scores}
+                        onApply={onApplyAdjustment}
+                        kkm={kkm}
+                        subject={subjectGradeInfo.subject}
+                        assessmentName={assessmentName || subjectGradeInfo.assessment_name}
+                        className={className}
+                        semesterLabel={subjectGradeInfo.semester ? semesters.find(s => s.id === subjectGradeInfo.semester)?.name : undefined}
+                        saveLabel={assessmentName === '__ALL__' ? 'Simpan Semua Nilai Katrol ke Database' : 'Simpan Nilai Katrol ke Database'}
+                        availableAssessments={availableAssessments}
+                        onAssessmentChange={onAssessmentChange}
+                        multiAssessmentScores={multiAssessmentScores}
+                        onApplyMulti={onApplyMultiAdjustment}
+                        academicCategory={academicCategory}
+                    />
+                </Suspense>
             )}
 
             {/* Duplicate preview dialog */}

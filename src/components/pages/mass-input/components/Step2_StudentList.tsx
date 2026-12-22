@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, Suspense, lazy } from 'react';
 import { Input } from '../../../ui/Input';
 import { Checkbox } from '../../../ui/Checkbox';
 import { SearchIcon, BarChartIcon } from '../../../Icons';
@@ -10,8 +10,11 @@ import { useMediaQuery } from '../../../../hooks/useMediaQuery';
 import { StudentSortControls, GroupHeader, sortStudents, groupStudents, SortField, SortDirection, GroupBy } from '../../../ui/StudentSortControls';
 import { GradeDistributionMini } from '../../../ui/GradeDistributionChart';
 import { BatchFillInput } from '../../../ui/BatchFillInput';
-import { VoiceGradeModal } from './VoiceGradeModal';
 import { Step2_StudentTableRow, Step2_StudentMobileCard } from './Step2_StudentItems';
+
+const LazyVoiceGradeModal = lazy(() =>
+    import('./VoiceGradeModal').then((m) => ({ default: m.VoiceGradeModal }))
+);
 import { isSasAssessmentName } from '../hooks/mutations/useSubjectGradeMutation';
 import { getTargetAvgRange } from '../../../../services/gradeAdjustmentService';
 import type { StudentViolationStatus } from '../violationInsights';
@@ -691,15 +694,17 @@ export const Step2_StudentList: React.FC<Step2_StudentListProps> = ({
             </div>
 
             {/* Voice Grade Input Modal */}
-            {mode === 'subject_grade' && (
-                <VoiceGradeModal
-                    isOpen={isVoiceModalOpen}
-                    onClose={() => setIsVoiceModalOpen(false)}
-                    students={flatStudentList}
-                    scores={scores}
-                    onScoreChange={handleScoreChange}
-                    kkm={kkm}
-                />
+            {mode === 'subject_grade' && isVoiceModalOpen && (
+                <Suspense fallback={null}>
+                    <LazyVoiceGradeModal
+                        isOpen={isVoiceModalOpen}
+                        onClose={() => setIsVoiceModalOpen(false)}
+                        students={flatStudentList}
+                        scores={scores}
+                        onScoreChange={handleScoreChange}
+                        kkm={kkm}
+                    />
+                </Suspense>
             )}
         </div>
     );

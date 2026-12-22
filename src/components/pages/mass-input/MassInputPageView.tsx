@@ -1,18 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, Suspense, lazy } from 'react';
 import { Lock } from 'lucide-react';
 import { useSemester } from '../../../contexts/SemesterContext';
-import {
-    Step1_ModeSelection,
-    Step2_Configuration,
-    Step2_StudentList,
-    Step2_Footer,
-    ViolationExportPanel,
-    MassInputHeader,
-    MassInputBreadcrumbBar,
-    MassInputDraftBanner,
-    MassInputModals,
-    MassInputFloatingBars,
-} from './components';
+import { Step1_ModeSelection } from './components/Step1_ModeSelection';
+import { Step2_Configuration } from './components/Step2_Configuration';
+import { Step2_StudentList } from './components/Step2_StudentList';
+import { Step2_Footer } from './components/Step2_Footer';
+import { MassInputHeader } from './components/MassInputHeader';
+import { MassInputBreadcrumbBar } from './components/MassInputBreadcrumbBar';
+import { MassInputDraftBanner } from './components/MassInputDraftBanner';
+import { MassInputModals } from './components/MassInputModals';
+import { MassInputFloatingBars } from './components/MassInputFloatingBars';
+import { shouldSkipGradeSaveSummary } from './utils/gradeSaveSummaryPref';
+
+const LazyViolationExportPanel = lazy(() =>
+    import('./components/ViolationExportPanel').then((m) => ({ default: m.ViolationExportPanel }))
+);
+const LazyPreSaveGradeSummaryModal = lazy(() =>
+    import('./components/PreSaveGradeSummaryModal').then((m) => ({ default: m.PreSaveGradeSummaryModal }))
+);
 import {
     InputMode,
     Step,
@@ -244,10 +249,20 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
         ? Boolean((isScoresDirty as React.MutableRefObject<boolean>).current)
         : Boolean(isScoresDirty ?? true);
 
+    const [showSaveSummaryModal, setShowSaveSummaryModal] = useState(false);
+
     const activeModeConfig = useMemo(
         () => actionCards.find(c => c.mode === mode),
         [mode],
     );
+
+    const handleFloatingSubmit = () => {
+        if (mode === 'subject_grade' && !shouldSkipGradeSaveSummary()) {
+            setShowSaveSummaryModal(true);
+            return;
+        }
+        onHandleSubmit();
+    };
 
     if (step === 1) {
         return <Step1_ModeSelection handleModeSelect={handleModeSelect} />;
@@ -328,15 +343,24 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                 {/* Main 2/3 column layout */}
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-grow">
                     {mode === 'violation_export' ? (
-                        <ViolationExportPanel
-                            classes={classes}
-                            selectedClass={selectedClass}
-                            setSelectedClass={setSelectedClass}
-                            isLoadingClasses={isLoadingClasses}
-                            existingViolations={existingViolations}
-                            studentsData={studentsData}
-                            isLoadingViolations={isLoadingViolations}
-                        />
+                        <Suspense
+                            fallback={
+                                <div className="lg:col-span-3 space-y-4 py-6 animate-pulse">
+                                    <div className="h-24 rounded-2xl bg-slate-200/80 dark:bg-slate-800" />
+                                    <div className="h-64 rounded-2xl bg-slate-200/60 dark:bg-slate-800/70" />
+                                </div>
+                            }
+                        >
+                            <LazyViolationExportPanel
+                                classes={classes}
+                                selectedClass={selectedClass}
+                                setSelectedClass={setSelectedClass}
+                                isLoadingClasses={isLoadingClasses}
+                                existingViolations={existingViolations}
+                                studentsData={studentsData}
+                                isLoadingViolations={isLoadingViolations}
+                            />
+                        </Suspense>
                     ) : (
                         <>
                             <div className={`${isConfigOpen ? 'lg:col-span-1 block' : 'hidden'} transition-all duration-300`}>
@@ -532,6 +556,28 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                     onOverwriteGradeConflicts={overwriteGradeConflicts}
                 />
 
+                {/* Pre-Save Grade Completeness Summary Modal (PRD §5.9) */}
+                {mode === 'subject_grade' && showSaveSummaryModal && (
+                    <Suspense fallback={null}>
+                        <LazyPreSaveGradeSummaryModal
+                            isOpen={showSaveSummaryModal}
+                            onClose={() => setShowSaveSummaryModal(false)}
+                            onConfirmSave={() => {
+                                setShowSaveSummaryModal(false);
+                                onHandleSubmit();
+                            }}
+                            students={studentsData || students}
+                            scores={scores}
+                            kkm={kkm}
+                            subject={subjectGradeInfo.subject}
+                            assessmentName={subjectGradeInfo.assessment_name}
+                            className={classes?.find(c => c.id === selectedClass)?.name}
+                            isSubmitting={isSubmitting}
+                            isOnline={isOnline}
+                        />
+                    </Suspense>
+                )}
+
                 {/* Floating Save & Undo Action Bars via Portals */}
                 <MassInputFloatingBars
                     step={step}
@@ -545,7 +591,7 @@ export const MassInputPageView: React.FC<MassInputPageViewProps> = (props) => {
                     attitudePoints={attitudePoints}
                     isSubmitDisabled={isSubmitDisabled}
                     submitButtonTooltip={submitButtonTooltip}
-                    onSubmit={onHandleSubmit}
+                    onSubmit={handleFloatingSubmit}
                     isSubmitting={isSubmitting}
                     isCheckingDuplicates={isCheckingDuplicates}
                     offlineSaveState={offlineSaveState}
