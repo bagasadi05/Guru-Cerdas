@@ -129,23 +129,26 @@ export const useAnalyticsData = ({ dateRange, selectedClassId }: { dateRange: st
 
     const classStats = useMemo((): ClassStats[] => {
         const studentsByClass = groupBy(students, (s) => s.class_id ?? '');
-        return allowedClasses.map(cls => {
-            const classStudents = studentsByClass.get(cls.id) ?? [];
-            let total = 0;
-            let hadir = 0;
-            for (const s of classStudents) {
-                const records = (attendanceByStudent.get(s.id) ?? []).filter((a) => a.status !== 'Libur');
-                total += records.length;
-                hadir += records.filter((a) => a.status === 'Hadir').length;
-            }
-            return {
-                id: cls.id,
-                name: cls.name,
-                studentCount: classStudents.length,
-                attendanceRate: total > 0 ? Math.round((hadir / total) * 100) : 0,
-            };
-        }).sort((a, b) => b.attendanceRate - a.attendanceRate);
-    }, [allowedClasses, students, attendanceByStudent]);
+        const scopedSet = new Set(scopedClassIds);
+        return allowedClasses
+            .filter((cls) => scopedSet.has(cls.id))
+            .map(cls => {
+                const classStudents = studentsByClass.get(cls.id) ?? [];
+                let total = 0;
+                let hadir = 0;
+                for (const s of classStudents) {
+                    const records = (attendanceByStudent.get(s.id) ?? []).filter((a) => a.status !== 'Libur');
+                    total += records.length;
+                    hadir += records.filter((a) => a.status === 'Hadir').length;
+                }
+                return {
+                    id: cls.id,
+                    name: cls.name,
+                    studentCount: classStudents.length,
+                    attendanceRate: total > 0 ? Math.round((hadir / total) * 100) : 0,
+                };
+            }).sort((a, b) => b.attendanceRate - a.attendanceRate);
+    }, [allowedClasses, scopedClassIds, students, attendanceByStudent]);
 
     const atRiskStudents = useMemo(() => {
         const risks: (AtRiskItem & { severity: number })[] = [];

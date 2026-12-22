@@ -11,6 +11,7 @@
  */
 
 import { supabase } from '../supabase';
+import { getMonthBounds } from './fetchAnalyticsData';
 
 export interface ClassComparisonDataset {
     classes: Array<{ id: string; name: string; user_id: string | null }>;
@@ -32,6 +33,18 @@ export interface SmartInsightsDataset {
 /** Applies the active-semester filter when one is selected. */
 const applySemester = <T extends { eq: (column: string, value: string) => T }>(query: T, semesterId: string | null): T =>
     semesterId ? query.eq('semester_id', semesterId) : query;
+
+/** Applies YYYY-MM date bounds when a specific month is selected. */
+const applyDateBounds = <T extends { gte?: (column: string, value: string) => T; lte?: (column: string, value: string) => T }>(
+    query: T,
+    bounds: { start: string; end: string } | null,
+): T => {
+    if (!bounds || typeof query.gte !== 'function') {
+        return query;
+    }
+    const afterGte = query.gte('date', bounds.start);
+    return typeof afterGte.lte === 'function' ? afterGte.lte('date', bounds.end) : afterGte;
+};
 
 export async function fetchClassComparisonData(semesterId: string | null): Promise<ClassComparisonDataset> {
     const [clsRes, stuRes, rolesRes, vioRes, attRes, acaRes] = await Promise.all([
@@ -65,17 +78,27 @@ export async function fetchClassComparisonData(semesterId: string | null): Promi
     };
 }
 
-export async function fetchSmartInsightsData(semesterId: string | null): Promise<SmartInsightsDataset> {
+export async function fetchSmartInsightsData(
+    semesterId: string | null,
+    dateRange: string = 'all',
+): Promise<SmartInsightsDataset> {
+    const bounds = getMonthBounds(dateRange);
     const [clsRes, stuRes, vioRes, attRes, acaRes] = await Promise.all([
         supabase.from('classes').select('id, name').is('deleted_at', null).eq('is_archived', false),
         supabase.from('students').select('id, name, class_id, parent_phone, parent_name').is('deleted_at', null),
-        applySemester(
-            supabase.from('violations').select('student_id').is('deleted_at', null),
-            semesterId,
+        applyDateBounds(
+            applySemester(
+                supabase.from('violations').select('student_id').is('deleted_at', null),
+                semesterId,
+            ),
+            bounds,
         ),
-        applySemester(
-            supabase.from('attendance').select('student_id, status').is('deleted_at', null),
-            semesterId,
+        applyDateBounds(
+            applySemester(
+                supabase.from('attendance').select('student_id, status').is('deleted_at', null),
+                semesterId,
+            ),
+            bounds,
         ),
         applySemester(
             supabase.from('academic_records').select('student_id, score').is('deleted_at', null),

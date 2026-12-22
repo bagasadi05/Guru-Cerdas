@@ -187,6 +187,9 @@ const AnalyticsPage: React.FC = () => {
                         students={students} classes={classes} attendanceStats={attendanceStats}
                         taskStats={taskStats} genderStats={genderStats}
                         atRiskStudents={atRiskStudents} topPerformingStudents={topPerformingStudents}
+                        selectedClassId={selectedClassId}
+                        selectedClassLabel={selectedClassLabel}
+                        dateRange={dateRange}
                     />
                 );
             case 'academic':

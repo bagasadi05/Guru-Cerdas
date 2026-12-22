@@ -192,4 +192,70 @@ describe('SmartInsightsPanel Redesign', () => {
         expect(waButton).toHaveAttribute('href');
         expect(waButton.getAttribute('href')).toContain('https://wa.me/628123456789');
     });
+
+    it('filters at-risk students, violation spike, and score anomalies strictly to selectedClassId', async () => {
+        mockQueryData = {
+            classes: [
+                { id: 'c-3a', name: 'Kelas 3A' },
+                { id: 'c-6c', name: 'Kelas 6C' },
+                { id: 'c-4b', name: 'Kelas 4B' },
+            ],
+            students: [
+                { id: 's-3a', name: 'AHMAD FAUZI', class_id: 'c-3a' },
+                { id: 's-6c', name: 'BELAID MUHAMMAD ABD EL RAOUF', class_id: 'c-6c' },
+                { id: 's-4b', name: 'ACINTYA HAFIDZAH PARAMUSITA', class_id: 'c-4b' },
+            ],
+            violations: [
+                ...Array(4).fill({ student_id: 's-3a' }),
+                ...Array(19).fill({ student_id: 's-6c' }),
+                ...Array(15).fill({ student_id: 's-4b' }),
+            ],
+            attendance: [
+                ...Array(10).fill({ student_id: 's-3a', status: 'Hadir' }),
+                ...Array(10).fill({ student_id: 's-6c', status: 'Alpha' }),
+            ],
+            academic_records: [
+                ...Array(5).fill({ student_id: 's-3a', score: 90 }),
+                ...Array(5).fill({ student_id: 's-6c', score: 65 }),
+                ...Array(5).fill({ student_id: 's-4b', score: 85 }),
+            ],
+        };
+
+        renderWithProviders(<SmartInsightsPanel selectedClassId="c-3a" dateRange="2026-12" />);
+
+        // Only Kelas 3A student appears
+        expect(await screen.findByText('Ahmad Fauzi')).toBeInTheDocument();
+        expect(screen.queryByText('Belaid Muhammad Abd El Raouf')).not.toBeInTheDocument();
+        expect(screen.queryByText('Acintya Hafidzah Paramusita')).not.toBeInTheDocument();
+
+        // Other classes should not appear anywhere in distribution, attendance, or score anomaly cards
+        expect(screen.queryByText('Kelas 6C')).not.toBeInTheDocument();
+        expect(screen.queryByText('Kelas 4B')).not.toBeInTheDocument();
+        expect(screen.queryByText(/Distribusi Kelas Tertinggi/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Kehadiran Rendah/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Rata Nilai di Bawah Sekolah/i)).not.toBeInTheDocument();
+    });
+
+    it('shows normal state for selectedClassId when only other classes have anomalies', async () => {
+        mockQueryData = {
+            classes: [
+                { id: 'c-3a', name: 'Kelas 3A' },
+                { id: 'c-6c', name: 'Kelas 6C' },
+            ],
+            students: [
+                { id: 's-3a', name: 'AHMAD FAUZI', class_id: 'c-3a' },
+                { id: 's-6c', name: 'BELAID MUHAMMAD ABD EL RAOUF', class_id: 'c-6c' },
+            ],
+            violations: [
+                ...Array(10).fill({ student_id: 's-6c' }),
+            ],
+            attendance: [],
+            academic_records: [],
+        };
+
+        renderWithProviders(<SmartInsightsPanel selectedClassId="c-3a" />);
+
+        expect(await screen.findByText('Kondisi Kelas 3A Stabil & Normal')).toBeInTheDocument();
+        expect(screen.queryByText('Belaid Muhammad Abd El Raouf')).not.toBeInTheDocument();
+    });
 });

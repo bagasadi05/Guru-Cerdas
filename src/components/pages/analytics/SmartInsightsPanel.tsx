@@ -163,17 +163,37 @@ interface RawAcademicItem {
     score: number;
 }
 
-export const SmartInsightsPanel: React.FC = () => {
+export interface SmartInsightsPanelProps {
+    selectedClassId?: string;
+    dateRange?: string;
+}
+
+const formatPeriodLabel = (dateRange?: string): string => {
+    if (!dateRange || dateRange === 'all') return 'semester ini';
+    const match = /^(\d{4})-(\d{2})$/.exec(dateRange);
+    if (!match) return 'semester ini';
+    return new Date(Number(match[1]), Number(match[2]) - 1, 1).toLocaleDateString('id-ID', {
+        month: 'long',
+        year: 'numeric',
+    });
+};
+
+export const SmartInsightsPanel: React.FC<SmartInsightsPanelProps> = ({
+    selectedClassId = 'all',
+    dateRange = 'all',
+}) => {
     const { user } = useAuth();
     const navigate = useNavigate();
     const { activeSemester } = useSemester();
     const semesterId = activeSemester?.id ?? null;
+    const isClassScoped = Boolean(selectedClassId && selectedClassId !== 'all');
+    const periodLabel = formatPeriodLabel(dateRange);
 
     const { data, isLoading, isFetching, refetch } = useQuery({
-        queryKey: ['smart_insights', user?.id, semesterId],
+        queryKey: ['smart_insights', user?.id, semesterId, dateRange],
         enabled: !!user,
         queryFn: async () => {
-            const result = await fetchSmartInsightsData(semesterId);
+            const result = await fetchSmartInsightsData(semesterId, dateRange);
             return {
                 classes: result.classes as RawClassItem[],
                 students: result.students as RawStudentItem[],
@@ -184,6 +204,11 @@ export const SmartInsightsPanel: React.FC = () => {
         },
     });
 
+    const scopedClassName = useMemo(() => {
+        if (!isClassScoped || !data) return null;
+        return data.classes.find((c) => c.id === selectedClassId)?.name ?? null;
+    }, [data, isClassScoped, selectedClassId]);
+
     const insights = useMemo<InsightCardData[]>(() => {
         if (!data) return [];
         const { classes, students, violations, attendance, academics } = data;
@@ -192,6 +217,7 @@ export const SmartInsightsPanel: React.FC = () => {
         const studentParentPhone = new Map<string, string | null>(students.map((s: RawStudentItem) => [s.id, s.parent_phone ?? null]));
         const studentParentName = new Map<string, string | null>(students.map((s: RawStudentItem) => [s.id, s.parent_name ?? null]));
         const className = new Map<string, string>(classes.map((c: RawClassItem) => [c.id, c.name]));
+        const activeClassName = isClassScoped ? (className.get(selectedClassId) || 'Kelas Dipilih') : null;
         const result: InsightCardData[] = [];
 
         // 1. Lonjakan pelanggaran per kelas
@@ -204,7 +230,38 @@ export const SmartInsightsPanel: React.FC = () => {
         const totalVio = violations.length;
         const avgVio = totalVio / classCount;
         const sortedVioClasses = Object.entries(vioByClass).sort((a, b) => b[1] - a[1]);
-        if (sortedVioClasses.length > 0 && sortedVioClasses[0][1] > 0) {
+
+        if (isClassScoped) {
+            const targetCount = vioByClass[selectedClassId] || 0;
+            if (targetCount > 0) {
+                const spike = avgVio > 0 && targetCount >= 2 * avgVio;
+                const aboveAvg = targetCount > avgVio;
+                const clsLabel = activeClassName || 'Kelas';
+                const pctAbove = avgVio > 0 ? Math.round(((targetCount - avgVio) / avgVio) * 100) : 0;
+
+                result.push({
+                    id: 'vio-spike',
+                    severity: spike ? 'high' : aboveAvg ? 'warning' : 'info',
+                    icon: AlertTriangle,
+                    title: spike ? `Lonjakan Pelanggaran di ${clsLabel}` : `Catatan Pelanggaran: ${clsLabel}`,
+                    subtitle: spike
+                        ? 'Jauh di atas rata-rata sekolah'
+                        : aboveAvg
+                            ? 'Di atas rata-rata sekolah'
+                            : `Terpantau pada ${periodLabel}`,
+                    detail: `${targetCount} pelanggaran tercatat di ${clsLabel} pada ${periodLabel} (rata-rata madrasah ${avgVio.toFixed(1)} per kelas).`,
+                    badgeLabel: spike ? 'Perlu Tindak Lanjut' : aboveAvg ? 'Perhatian' : 'Terpantau',
+                    spikeData: {
+                        className: clsLabel,
+                        count: targetCount,
+                        schoolAvg: Number(avgVio.toFixed(1)),
+                        pctAboveAvg: pctAbove,
+                        spike,
+                    },
+                    cta: { label: 'Lihat Karakter Kelas', onClick: () => navigate(`/analytics?kelas=${selectedClassId}&tab=character`) },
+                });
+            }
+        } else if (sortedVioClasses.length > 0 && sortedVioClasses[0][1] > 0) {
             const [topCid, topCount] = sortedVioClasses[0];
             const spike = avgVio > 0 && topCount >= 2 * avgVio;
             const topClsName = className.get(topCid) || 'Kelas';
@@ -238,6 +295,7 @@ export const SmartInsightsPanel: React.FC = () => {
         attendance.forEach((a: RawAttendanceItem) => {
             const cid = studentClass.get(a.student_id);
             if (!cid || a.status === 'Libur') return;
+            if (isClassScoped && cid !== selectedClassId) return;
             if (!attAgg[cid]) attAgg[cid] = { present: 0, counted: 0 };
             attAgg[cid].counted += 1;
             if (a.status === 'Hadir') attAgg[cid].present += 1;
@@ -252,10 +310,14 @@ export const SmartInsightsPanel: React.FC = () => {
                 id: 'low-att',
                 severity: lowAtt[0].rate < 75 ? 'high' : 'warning',
                 icon: CalendarX,
-                title: `Kehadiran Rendah di ${lowAtt.length} Kelas`,
+                title: isClassScoped
+                    ? `Kehadiran Rendah: ${activeClassName}`
+                    : `Kehadiran Rendah di ${lowAtt.length} Kelas`,
                 subtitle: `Ambang batas kehadiran sehat ≥ 85.0%`,
-                detail: `Terdapat ${lowAtt.length} kelas dengan tingkat kehadiran di bawah standar yang ditetapkan.`,
-                badgeLabel: `${lowAtt.length} Kelas`,
+                detail: isClassScoped
+                    ? `Tingkat kehadiran ${activeClassName} pada ${periodLabel} berada di bawah standar (${lowAtt[0].rate.toFixed(1)}%).`
+                    : `Terdapat ${lowAtt.length} kelas dengan tingkat kehadiran di bawah standar yang ditetapkan.`,
+                badgeLabel: isClassScoped ? `${lowAtt[0].rate.toFixed(1)}%` : `${lowAtt.length} Kelas`,
                 attendanceAnomalies: {
                     threshold: 85,
                     classes: lowAtt.slice(0, 4).map(v => ({
@@ -272,7 +334,10 @@ export const SmartInsightsPanel: React.FC = () => {
 
         // 3. Siswa perlu perhatian (pelanggaran terbanyak)
         const vioByStudent: Record<string, number> = {};
-        violations.forEach((v: RawViolationItem) => { vioByStudent[v.student_id] = (vioByStudent[v.student_id] || 0) + 1; });
+        violations.forEach((v: RawViolationItem) => {
+            if (isClassScoped && studentClass.get(v.student_id) !== selectedClassId) return;
+            vioByStudent[v.student_id] = (vioByStudent[v.student_id] || 0) + 1;
+        });
         const atRisk = Object.entries(vioByStudent)
             .map(([sid, count]) => ({ sid, count }))
             .filter(s => s.count >= 3)
@@ -284,8 +349,12 @@ export const SmartInsightsPanel: React.FC = () => {
                 severity: 'high',
                 icon: UserX,
                 title: `${atRisk.length} Siswa Perlu Perhatian Khusus`,
-                subtitle: 'Siswa dengan catatan pelanggaran tertinggi',
-                detail: 'Akumulasi ≥ 3 catatan kedisiplinan pada semester ini.',
+                subtitle: isClassScoped
+                    ? `Siswa ${activeClassName} dengan pelanggaran tertinggi`
+                    : 'Siswa dengan catatan pelanggaran tertinggi',
+                detail: isClassScoped
+                    ? `Akumulasi ≥ 3 catatan kedisiplinan di ${activeClassName} pada ${periodLabel}.`
+                    : `Akumulasi ≥ 3 catatan kedisiplinan pada ${periodLabel}.`,
                 badgeLabel: '≥ 3 Pelanggaran',
                 riskStudents: atRisk.map(s => {
                     const rawName = studentName.get(s.sid) || 'Siswa';
@@ -316,16 +385,23 @@ export const SmartInsightsPanel: React.FC = () => {
         const classAvgs = Object.entries(acaAgg).filter(([, v]) => v.n >= 5).map(([cid, v]) => ({ cid, avg: v.sum / v.n }));
         if (classAvgs.length > 1) {
             const schoolAvg = classAvgs.reduce((s, c) => s + c.avg, 0) / classAvgs.length;
-            const below = classAvgs.filter(c => c.avg < schoolAvg - 5).sort((a, b) => a.avg - b.avg);
+            const below = classAvgs
+                .filter(c => c.avg < schoolAvg - 5)
+                .filter(c => !isClassScoped || c.cid === selectedClassId)
+                .sort((a, b) => a.avg - b.avg);
             if (below.length > 0) {
                 result.push({
                     id: 'low-score',
                     severity: 'warning',
                     icon: TrendingDown,
-                    title: `Rata Nilai di Bawah Sekolah: ${below.length} Kelas`,
+                    title: isClassScoped
+                        ? `Rata Nilai di Bawah Sekolah: ${activeClassName}`
+                        : `Rata Nilai di Bawah Sekolah: ${below.length} Kelas`,
                     subtitle: `Rata-rata sekolah saat ini: ${schoolAvg.toFixed(1)} poin`,
-                    detail: `Terdapat ${below.length} kelas dengan deviasi nilai > 5 poin di bawah rata-rata sekolah (${schoolAvg.toFixed(1)}).`,
-                    badgeLabel: `${below.length} Kelas`,
+                    detail: isClassScoped
+                        ? `Rata-rata nilai ${activeClassName} (${below[0].avg.toFixed(1)}) terpaut > 5 poin di bawah rata-rata sekolah (${schoolAvg.toFixed(1)}).`
+                        : `Terdapat ${below.length} kelas dengan deviasi nilai > 5 poin di bawah rata-rata sekolah (${schoolAvg.toFixed(1)}).`,
+                    badgeLabel: isClassScoped ? `${below[0].avg.toFixed(1)}` : `${below.length} Kelas`,
                     scoreAnomalies: {
                         schoolAvg: Number(schoolAvg.toFixed(1)),
                         classes: below.slice(0, 4).map(c => ({
@@ -346,14 +422,18 @@ export const SmartInsightsPanel: React.FC = () => {
                 id: 'all-good',
                 severity: 'good',
                 icon: CheckCircle2,
-                title: 'Kondisi Sekolah Stabil & Normal',
+                title: isClassScoped
+                    ? `Kondisi ${activeClassName} Stabil & Normal`
+                    : 'Kondisi Sekolah Stabil & Normal',
                 subtitle: 'Tidak ada anomali kedisiplinan atau akademik',
-                detail: 'Seluruh kelas dan siswa berada dalam batas aman untuk kehadiran, nilai, dan ketertiban semester ini. Kerja luar biasa!',
+                detail: isClassScoped
+                    ? `Seluruh siswa ${activeClassName} berada dalam batas aman untuk kehadiran, nilai, dan ketertiban pada ${periodLabel}.`
+                    : 'Seluruh kelas dan siswa berada dalam batas aman untuk kehadiran, nilai, dan ketertiban semester ini. Kerja luar biasa!',
                 badgeLabel: 'Semua Aman',
             });
         }
         return result;
-    }, [data, navigate]);
+    }, [data, isClassScoped, navigate, periodLabel, selectedClassId]);
 
     if (isLoading) {
         return (
@@ -375,11 +455,20 @@ export const SmartInsightsPanel: React.FC = () => {
                         <Sparkles className="w-5 h-5" />
                     </div>
                     <div>
-                        <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-tight">
-                            Insight & Peringatan Cerdas
-                        </h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-tight">
+                                Insight & Peringatan Cerdas
+                            </h3>
+                            {scopedClassName && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/25">
+                                    {scopedClassName}
+                                </span>
+                            )}
+                        </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
-                            Deteksi otomatis anomali kedisiplinan, capaian akademik, dan kehadiran
+                            {scopedClassName
+                                ? `Deteksi otomatis anomali kedisiplinan, akademik, dan kehadiran khusus ${scopedClassName}`
+                                : 'Deteksi otomatis anomali kedisiplinan, capaian akademik, dan kehadiran'}
                         </p>
                     </div>
                 </div>
@@ -477,8 +566,10 @@ export const SmartInsightsPanel: React.FC = () => {
                                                 <span className="text-slate-500 dark:text-slate-400 font-medium">
                                                     Deviasi terhadap rata-rata sekolah
                                                 </span>
-                                                <span className="font-bold text-rose-600 dark:text-rose-400">
-                                                    +{ins.spikeData.pctAboveAvg}% lebih tinggi
+                                                <span className={`font-bold ${ins.spikeData.pctAboveAvg >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                                    {ins.spikeData.pctAboveAvg >= 0
+                                                        ? `+${ins.spikeData.pctAboveAvg}% lebih tinggi`
+                                                        : `${Math.abs(ins.spikeData.pctAboveAvg)}% di bawah rata-rata`}
                                                 </span>
                                             </div>
                                             <div className="w-full h-2 bg-slate-200/70 dark:bg-slate-800 rounded-full overflow-hidden">

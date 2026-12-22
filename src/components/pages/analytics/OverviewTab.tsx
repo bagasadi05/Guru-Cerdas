@@ -11,16 +11,28 @@ import { AttendanceStats, AtRiskItem, Student } from './types';
 
 interface OverviewTabProps {
     students: Student[];
-    classes: any[];
+    classes: Array<{ id: string; name: string }>;
     attendanceStats: AttendanceStats;
-    taskStats: any;
-    genderStats: any;
+    taskStats: { total: number; done: number; overdue: number };
+    genderStats: { male: number; female: number };
     atRiskStudents: AtRiskItem[];
-    topPerformingStudents: {student: Student, avg: number}[];
+    topPerformingStudents: { student: Student; avg: number }[];
+    selectedClassId?: string;
+    selectedClassLabel?: string;
+    dateRange?: string;
 }
 
-const StatCard = ({ title, value, subtitle, icon: Icon, color, trend }: any) => {
-    const colors: any = {
+interface StatCardProps {
+    title: string;
+    value: string | number;
+    subtitle?: string;
+    icon: React.ComponentType<{ className?: string }>;
+    color: 'indigo' | 'green' | 'amber' | 'blue';
+    trend?: 'up' | 'down';
+}
+
+const StatCard: React.FC<StatCardProps> = ({ title, value, subtitle, icon: Icon, color, trend }) => {
+    const colors: Record<StatCardProps['color'], string> = {
         indigo: 'from-indigo-500 to-purple-600',
         green: 'from-green-500 to-emerald-600',
         amber: 'from-amber-500 to-orange-600',
@@ -48,18 +60,40 @@ const StatCard = ({ title, value, subtitle, icon: Icon, color, trend }: any) => 
     );
 };
 
-export const OverviewTab: React.FC<OverviewTabProps> = ({ 
-    students, classes, attendanceStats, taskStats, genderStats, atRiskStudents, topPerformingStudents 
+export const OverviewTab: React.FC<OverviewTabProps> = ({
+    students,
+    classes,
+    attendanceStats,
+    taskStats,
+    genderStats,
+    atRiskStudents,
+    topPerformingStudents,
+    selectedClassId = 'all',
+    selectedClassLabel = 'Semua Kelas',
+    dateRange = 'all',
 }) => {
     const navigate = useNavigate();
     const { userRole } = useAuth();
     const isLeadership = userRole === 'kepala_madrasah' || userRole === 'waka_kesiswaan' || userRole === 'waka_kurikulum' || userRole === 'admin';
+    const isClassFiltered = selectedClassId !== 'all';
+
     // Generate AI Summary string
     const generateSummary = () => {
-        if (students.length === 0) return { text: isLeadership ? "Belum ada data siswa di madrasah." : "Belum ada siswa di kelas Anda. Silakan tambahkan siswa terlebih dahulu.", mood: 'neutral' };
-        
+        if (students.length === 0) {
+            return {
+                text: isClassFiltered
+                    ? `Belum ada data siswa di ${selectedClassLabel}.`
+                    : isLeadership
+                        ? "Belum ada data siswa di madrasah."
+                        : "Belum ada siswa di kelas Anda. Silakan tambahkan siswa terlebih dahulu.",
+                mood: 'neutral',
+            };
+        }
+
         let mood = 'neutral';
-        let summaryText = `Saat ini terdapat ${students.length} siswa dalam ${classes.length} kelas aktif. `;
+        let summaryText = isClassFiltered
+            ? `Saat ini terdapat ${students.length} siswa di ${selectedClassLabel}. `
+            : `Saat ini terdapat ${students.length} siswa dalam ${classes.length} kelas aktif. `;
 
         if (attendanceStats.hadirRate >= 90) {
             mood = 'good';
@@ -87,11 +121,16 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
     return (
         <div className="space-y-6 animate-fade-in">
-            {isLeadership && <SmartInsightsPanel />}
+            {isLeadership && (
+                <SmartInsightsPanel
+                    selectedClassId={selectedClassId}
+                    dateRange={dateRange}
+                />
+            )}
             {/* AI Summary Banner */}
             <div className={`p-5 rounded-2xl border-l-4 shadow-sm flex gap-4 items-start
-                ${summary.mood === 'good' ? 'bg-green-50 dark:bg-green-900/20 border-green-500' : 
-                  summary.mood === 'warning' ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-500' : 
+                ${summary.mood === 'good' ? 'bg-green-50 dark:bg-green-900/20 border-green-500' :
+                  summary.mood === 'warning' ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-500' :
                   'bg-indigo-50 dark:bg-indigo-900/20 border-indigo-500'}`}>
                 <div className={`p-2.5 rounded-full ${summary.mood === 'good' ? 'bg-green-100 text-green-700' : summary.mood === 'warning' ? 'bg-amber-100 text-amber-700' : 'bg-indigo-100 text-indigo-600'}`}>
                     <Sparkles className="w-6 h-6" />
@@ -109,24 +148,24 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
             {/* Top 4 Metrics */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <StatCard 
-                    title="Total Siswa" 
-                    value={students.length} 
+                <StatCard
+                    title="Total Siswa"
+                    value={students.length}
                     subtitle={`${genderStats.male} L, ${genderStats.female} P`}
-                    icon={UsersIcon} color="indigo" 
+                    icon={UsersIcon} color="indigo"
                 />
-                <StatCard 
-                    title="Tingkat Kehadiran" 
-                    value={`${attendanceStats.hadirRate}%`} 
+                <StatCard
+                    title="Tingkat Kehadiran"
+                    value={`${attendanceStats.hadirRate}%`}
                     subtitle={`${attendanceStats.hadir} hadir dari ${attendanceStats.total}`}
-                    icon={CalendarIcon} color="green" 
+                    icon={CalendarIcon} color="green"
                     trend={attendanceStats.hadirRate >= 90 ? 'up' : 'down'}
                 />
-                <StatCard 
-                    title="Kelas Aktif" 
-                    value={classes.length} 
-                    subtitle={isLeadership ? "Seluruh madrasah" : "Dikelola oleh Anda"}
-                    icon={BarChart3Icon} color="blue" 
+                <StatCard
+                    title={isClassFiltered ? "Kelas Dipilih" : "Kelas Aktif"}
+                    value={isClassFiltered ? 1 : classes.length}
+                    subtitle={isClassFiltered ? selectedClassLabel : (isLeadership ? "Seluruh madrasah" : "Dikelola oleh Anda")}
+                    icon={BarChart3Icon} color="blue"
                 />
                 <StatCard 
                     title="Tugas Diselesaikan" 
