@@ -34,6 +34,7 @@ interface TutorialStep {
     title: string;
     subtitle: string;
     description: string;
+    highlights?: Array<{ label: string; tone: string }>;
     tips: string[];
     icon: React.ElementType;
     accentClass: string;
@@ -43,35 +44,43 @@ interface TutorialStep {
 
 const STEPS: TutorialStep[] = [
     {
-        title: 'Selamat Datang di Portal Wali Murid',
-        subtitle: 'Langkah 1 dari 5 • Kenalan Singkat',
-        description:
-            'Semua informasi belajar putra/putri Anda kini tersusun rapi di satu tempat—mulai dari nilai, kehadiran harian, tugas, hingga pengumuman resmi MI Al Irsyad Kota Madiun.',
+        title: 'Selamat Datang di Portal Wali',
+        subtitle: '1 / 5 • Ringkasan Portal',
+        description: 'Pantau perkembangan belajar anak dalam satu layar.',
+        highlights: [
+            { label: 'Nilai & Grafik', tone: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60' },
+            { label: 'Absensi Harian', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60' },
+            { label: 'Jadwal & ASH', tone: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60' },
+            { label: 'Pesan Guru', tone: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800/60' },
+        ],
         tips: [
-            'Di laptop/komputer, semua menu ada di bilah samping kiri.',
-            'Di HP, gunakan 4 menu utama di bagian bawah dan ketuk "Lainnya" untuk fitur tambahan.',
+            'Desktop: navigasi di bilah kiri.',
+            'HP: 4 menu bawah + tombol "Lainnya".',
         ],
         icon: Sparkles,
         accentClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
     },
     {
-        title: 'Pantau Nilai, Absen, & Rapor BINTANG',
-        subtitle: 'Langkah 2 dari 5 • Perkembangan Belajar',
-        description:
-            'Buka menu Perkembangan untuk melihat grafik nilai & prestasi, Kehadiran untuk rekap masuk/izin/sakit, serta Rapor BINTANG untuk catatan karakter & kedisiplinan bulanan.',
+        title: 'Nilai, Absen & Rapor BINTANG',
+        subtitle: '2 / 5 • Perkembangan',
+        description: 'Semua capaian akademik dan karakter terpisah rapi per tab.',
+        highlights: [
+            { label: 'Perkembangan', tone: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60' },
+            { label: 'Kehadiran', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60' },
+            { label: 'Rapor BINTANG', tone: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60' },
+        ],
         tips: [
-            'Gunakan pilihan "Semua Smt / Smt Ganjil / Smt Genap" di pojok kanan atas untuk menyaring data sesuai semester.',
+            'Filter "Semua Smt / Ganjil / Genap" tersedia di kanan atas.',
         ],
         icon: BarChart3,
         accentClass: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
     },
     {
         title: 'Ujian Online (CBT) & Jadwal ASH',
-        subtitle: 'Langkah 3 dari 5 • Ujian & Jadwal',
-        description:
-            'Saat sekolah mengadakan ujian berbasis komputer, siswa cukup menekan tombol "Ujian Online (CBT)" lalu memasukkan NIS/Nama dan Token Ujian dari guru.',
+        subtitle: '3 / 5 • Ujian & Jadwal',
+        description: 'Buka "Ujian Online (CBT)" lalu masuk dengan Nama/NISN dan Token Ujian dari guru.',
         tips: [
-            'Jadwal pelajaran mingguan dan jadwal Asesmen Sumatif Harian (ASH) tersedia di menu Jadwal & ASH.',
+            'Jadwal pelajaran & Asesmen Sumatif Harian (ASH) ada di menu Jadwal & ASH.',
         ],
         icon: ClipboardCheck,
         accentClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
@@ -79,24 +88,22 @@ const STEPS: TutorialStep[] = [
         actionType: 'cbt',
     },
     {
-        title: 'Komunikasi Wali Kelas & Unduh PDF',
-        subtitle: 'Langkah 4 dari 5 • Hubungi Guru',
-        description:
-            'Ingin menanyakan perkembangan anak atau mengirim catatan izin? Gunakan menu Komunikasi untuk berkirim pesan langsung dengan wali kelas.',
+        title: 'Komunikasi Guru & Unduh PDF',
+        subtitle: '4 / 5 • Komunikasi',
+        description: 'Kirim pesan langsung ke wali kelas lewat menu Komunikasi.',
         tips: [
-            'Anda juga dapat mengunduh ringkasan perkembangan siswa dalam format PDF lewat tombol "Unduh Ringkasan" di Beranda atau Dokumen & Rapor.',
+            'Unduh ringkasan perkembangan (PDF) dari Beranda atau menu Dokumen.',
         ],
         icon: MessageSquare,
         accentClass: 'bg-violet-500/15 text-violet-600 dark:text-violet-400',
     },
     {
-        title: 'Simpan Nomor WA & Aktifkan Notifikasi',
-        subtitle: 'Langkah 5 dari 5 • Pengaturan Penting',
-        description:
-            'Agar informasi kehadiran, nilai baru, dan pengumuman penting langsung masuk ke HP Anda, pastikan nama & nomor WhatsApp aktif sudah tersimpan di menu Pengaturan.',
+        title: 'Simpan WA & Notifikasi',
+        subtitle: '5 / 5 • Pengaturan',
+        description: 'Simpan nomor WhatsApp aktif & nyalakan notifikasi agar info sekolah langsung masuk.',
         tips: [
-            'Ketuk ikon Pengaturan (roda gigi) di pojok kanan atas untuk memperbarui nomor WA dan menyalakan Notifikasi Push.',
-            'Anda bisa membuka panduan ini kapan saja lewat tombol tanda tanya (?) di bagian atas.',
+            'Atur lewat ikon roda gigi di kanan atas.',
+            'Panduan ini bisa dibuka ulang lewat tombol (?).',
         ],
         icon: Bell,
         accentClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
@@ -253,14 +260,27 @@ export const PortalOnboardingModal: React.FC<PortalOnboardingModalProps> = ({
                 {/* Body */}
                 <div className="px-6 py-4 space-y-4">
                     {isFirst && (
-                        <div className="rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50 px-4 py-3 text-xs sm:text-sm text-emerald-900 dark:text-emerald-200">
-                            Assalamu&apos;alaikum! Ini adalah panduan singkat penggunaan portal untuk memantau perkembangan <strong>{studentName}</strong>.
+                        <div className="rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50 px-4 py-2.5 text-xs sm:text-sm text-emerald-900 dark:text-emerald-200">
+                            Assalamu&apos;alaikum! Panduan singkat portal <strong>{studentName}</strong>.
                         </div>
                     )}
 
                     <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                         {current.description}
                     </p>
+
+                    {current.highlights && current.highlights.length > 0 && (
+                        <div className={`grid gap-2 ${current.highlights.length === 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                            {current.highlights.map((chip) => (
+                                <div
+                                    key={chip.label}
+                                    className={`rounded-xl border px-3 py-2 text-center text-xs font-semibold ${chip.tone}`}
+                                >
+                                    {chip.label}
+                                </div>
+                            ))}
+                        </div>
+                    )}
 
                     <ul className="space-y-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 p-4">
                         {current.tips.map((tip, i) => (

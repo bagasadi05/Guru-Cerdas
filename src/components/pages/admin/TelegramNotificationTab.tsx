@@ -235,8 +235,8 @@ export const TelegramNotificationTab: React.FC = () => {
                         >
                             Telegram Chat ID
                         </label>
-                        <p className="text-sm text-gray-600 dark:text-gray-300">
-                            ID penerima laporan harian (angka positif untuk user, negatif untuk grup)
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                            Angka positif untuk akun pribadi, negatif untuk grup
                         </p>
                     </div>
                 </div>
@@ -264,10 +264,26 @@ export const TelegramNotificationTab: React.FC = () => {
                         {chatIdError}
                     </p>
                 ) : (
-                    <p id="telegram-chat-id-help" className="mt-2 text-xs text-gray-600 dark:text-gray-300">
-                        Cara mendapat Chat ID: kirim pesan apa pun ke bot <span className="font-mono font-semibold">@userinfobot</span> di Telegram,
-                        lalu salin angka &ldquo;Id&rdquo; yang ditampilkan bot.
-                    </p>
+                    <div id="telegram-chat-id-help" className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {[
+                            { step: '1', label: 'Cari @userinfobot', sub: 'di Telegram' },
+                            { step: '2', label: 'Kirim pesan apa pun', sub: 'ketik /start' },
+                            { step: '3', label: 'Salin angka "Id"', sub: 'tempel di kolom atas' },
+                        ].map((item) => (
+                            <div
+                                key={item.step}
+                                className="flex items-center gap-2.5 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200/80 dark:border-gray-700 px-3 py-2"
+                            >
+                                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-100 dark:bg-sky-900/50 text-xs font-bold text-sky-700 dark:text-sky-300">
+                                    {item.step}
+                                </span>
+                                <div className="min-w-0">
+                                    <p className="text-xs font-semibold text-gray-800 dark:text-gray-100 truncate">{item.label}</p>
+                                    <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{item.sub}</p>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
                 )}
             </div>
 
@@ -277,7 +293,7 @@ export const TelegramNotificationTab: React.FC = () => {
                     <Clock size={20} className="text-gray-600 dark:text-gray-300 shrink-0" aria-hidden="true" />
                     <div>
                         <p className="font-medium text-gray-900 dark:text-white">Jam Pengiriman Laporan</p>
-                        <p className="text-sm text-gray-600 dark:text-gray-300">Laporan dikirim setiap hari pada jam ini (WIB)</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">Otomatis harian (WIB) • aktif setelah disimpan</p>
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Pilihan jam pengiriman laporan">
@@ -300,17 +316,14 @@ export const TelegramNotificationTab: React.FC = () => {
                         </button>
                     ))}
                 </div>
-                <p className="mt-3 text-xs text-gray-600 dark:text-gray-300">
-                    Perubahan jam kirim diterapkan setelah klik &ldquo;Simpan Konfigurasi&rdquo; (jadwal pg_cron diperbarui otomatis, WIB).
-                </p>
             </div>
 
             {/* Save Configuration Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-5">
                 <p className="text-sm text-gray-600 dark:text-gray-300">
                     {isDirty
-                        ? 'Anda memiliki perubahan yang belum disimpan ke server.'
-                        : 'Semua perubahan konfigurasi telah tersimpan.'}
+                        ? 'Ada perubahan yang belum disimpan.'
+                        : 'Konfigurasi tersimpan.'}
                 </p>
                 <button
                     type="button"
@@ -329,13 +342,10 @@ export const TelegramNotificationTab: React.FC = () => {
 
             {/* Test Button */}
             <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-6">
-                <p className="font-medium text-gray-900 dark:text-white mb-2">Uji Kirim Pesan</p>
-                <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
-                    Kirim pesan uji coba ke Chat ID yang sudah disimpan untuk memastikan koneksi berfungsi.
-                </p>
+                <p className="font-medium text-gray-900 dark:text-white mb-3">Uji Koneksi & Kirim Manual</p>
                 {isDirty && (
                     <p className="mb-3 text-xs font-medium text-amber-800 dark:text-amber-300">
-                        Simpan konfigurasi terlebih dahulu sebelum mengirim pesan uji coba atau laporan manual.
+                        Simpan konfigurasi terlebih dahulu untuk mengaktifkan tombol uji.
                     </p>
                 )}
                 <div className="flex flex-wrap gap-3">

@@ -189,23 +189,28 @@ export const Step4SummaryExecute: React.FC<Step4SummaryExecuteProps> = ({
 
             {/* Summary Table by Class */}
             <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
-                <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                             Ringkasan Perpindahan Kelas
                         </h2>
-                        <p className="text-sm text-slate-500 dark:text-slate-400">
-                            Periode: <strong>{fromPeriodLabel}</strong> → <strong>{toPeriodLabel}</strong> • Tahun Lulus Kelas 6: <strong>{graduationYear}</strong>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            <strong>{fromPeriodLabel}</strong> &rarr; <strong>{toPeriodLabel}</strong> • Lulusan {graduationYear}
                         </p>
                     </div>
-                    <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums flex flex-wrap items-center gap-3">
-                        <span>Lulus: <strong>{moveSummary.graduated}</strong></span>
-                        <span>•</span>
-                        <span>Naik Reguler: <strong>{moveSummary.promoted}</strong></span>
-                        <span>•</span>
-                        <span>Masuk Kelas 4: <strong>{moveSummary.rolled}</strong></span>
-                        <span>•</span>
-                        <span>Tinggal Kelas: <strong>{moveSummary.retained}</strong></span>
+                    <div className="text-xs tabular-nums flex flex-wrap items-center gap-1.5">
+                        <span className="px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold">
+                            Lulus {moveSummary.graduated}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold">
+                            Naik {moveSummary.promoted}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold">
+                            Kls 4 {moveSummary.rolled}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 font-semibold">
+                            Tinggal {moveSummary.retained}
+                        </span>
                     </div>
                 </div>
 
@@ -213,10 +218,9 @@ export const Step4SummaryExecute: React.FC<Step4SummaryExecuteProps> = ({
                     <table className="w-full text-sm text-left">
                         <thead className="text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700">
                             <tr>
-                                <th className="py-3 px-4 font-medium">Kelas Asal</th>
-                                <th className="py-3 px-4 font-medium">Tujuan</th>
+                                <th className="py-3 px-4 font-medium">Pemetaan Rombel</th>
                                 <th className="py-3 px-4 font-medium text-right">Naik / Lulus</th>
-                                <th className="py-3 px-4 font-medium text-right">Tinggal Kelas</th>
+                                <th className="py-3 px-4 font-medium text-right">Tinggal</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 dark:divide-slate-700 tabular-nums">
@@ -229,25 +233,30 @@ export const Step4SummaryExecute: React.FC<Step4SummaryExecuteProps> = ({
                                             : 'hover:bg-slate-50 dark:hover:bg-slate-700/40'
                                     }
                                 >
-                                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
-                                        {row.fromClassName}
+                                    <td className="py-3 px-4">
+                                        <div className="inline-flex flex-wrap items-center gap-1.5">
+                                            <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-700 font-semibold text-slate-900 dark:text-white text-xs">
+                                                {row.fromClassName}
+                                            </span>
+                                            <span className="text-emerald-600 dark:text-emerald-400 font-bold text-xs" aria-hidden="true">&rarr;</span>
+                                            <span
+                                                className={`px-2.5 py-0.5 rounded-lg text-xs font-semibold ${
+                                                    row.isUnmapped
+                                                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                                                        : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                                }`}
+                                            >
+                                                {row.targetLabel}
+                                            </span>
+                                        </div>
                                     </td>
-                                    <td
-                                        className={`py-3 px-4 ${
-                                            row.isUnmapped
-                                                ? 'text-amber-700 dark:text-amber-400 font-medium'
-                                                : 'text-slate-600 dark:text-slate-300'
-                                        }`}
-                                    >
-                                        {row.targetLabel}
-                                    </td>
-                                    <td className="py-3 px-4 text-right font-medium text-slate-900 dark:text-white">
-                                        {row.movingCount} siswa
+                                    <td className="py-3 px-4 text-right font-semibold text-slate-900 dark:text-white">
+                                        {row.movingCount}
                                     </td>
                                     <td className="py-3 px-4 text-right text-slate-600 dark:text-slate-400">
                                         {row.retainedCount > 0 ? (
-                                            <span className="text-rose-600 dark:text-rose-400 font-medium">
-                                                {row.retainedCount} siswa
+                                            <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                                                {row.retainedCount}
                                             </span>
                                         ) : (
                                             '-'
@@ -266,25 +275,25 @@ export const Step4SummaryExecute: React.FC<Step4SummaryExecuteProps> = ({
                     type="checkbox"
                     checked={copyTeacherAssignments}
                     onChange={e => onToggleCopyTeacherAssignments(e.target.checked)}
-                    className="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-600 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-600 cursor-pointer"
                 />
                 <div className="text-sm">
                     <p className="font-medium text-slate-900 dark:text-white">
-                        Salin penugasan Wali Kelas dan Guru Mata Pelajaran ke semester tujuan
+                        Salin penugasan Wali Kelas & Guru Mapel ke semester tujuan
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Penugasan yang sudah ada di semester tujuan akan dipertahankan (tidak ditimpa). Perubahan wali kelas tetap dapat diatur kapan saja melalui menu Penugasan Guru.
+                        Penugasan yang sudah ada tidak ditimpa dan bisa diubah kapan saja.
                     </p>
                 </div>
             </label>
 
             {confirmExecute && (
-                <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 space-y-1.5">
+                <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 space-y-1">
                     <p className="font-semibold text-sm text-rose-900 dark:text-rose-200">
-                        Konfirmasi Simpan Kenaikan Kelas ({effectiveYearName})
+                        Konfirmasi Kenaikan Kelas ({effectiveYearName})
                     </p>
                     <p className="text-xs text-rose-800 dark:text-rose-300">
-                        Sebanyak {moveSummary.total} data siswa akan diperbarui dari {fromPeriodLabel} ke {toPeriodLabel} (riwayat kelas lama disimpan di tahun ajaran sumber). Anda tetap dapat membatalkan perubahan ini melalui tombol Batalkan Kenaikan Kelas jika diperlukan.
+                        <strong>{moveSummary.total} siswa</strong> dipindahkan ({fromPeriodLabel} &rarr; {toPeriodLabel}). Riwayat tersimpan dan tetap bisa dibatalkan.
                     </p>
                 </div>
             )}

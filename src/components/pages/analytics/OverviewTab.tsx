@@ -77,47 +77,23 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     const isLeadership = userRole === 'kepala_madrasah' || userRole === 'waka_kesiswaan' || userRole === 'waka_kurikulum' || userRole === 'admin';
     const isClassFiltered = selectedClassId !== 'all';
 
-    // Generate AI Summary string
-    const generateSummary = () => {
-        if (students.length === 0) {
-            return {
-                text: isClassFiltered
-                    ? `Belum ada data siswa di ${selectedClassLabel}.`
-                    : isLeadership
-                        ? "Belum ada data siswa di madrasah."
-                        : "Belum ada siswa di kelas Anda. Silakan tambahkan siswa terlebih dahulu.",
-                mood: 'neutral',
-            };
-        }
+    const mood: 'good' | 'warning' | 'neutral' = students.length === 0
+        ? 'neutral'
+        : attendanceStats.hadirRate < 75 || atRiskStudents.length > 0
+            ? 'warning'
+            : attendanceStats.hadirRate >= 90
+                ? 'good'
+                : 'neutral';
 
-        let mood = 'neutral';
-        let summaryText = isClassFiltered
-            ? `Saat ini terdapat ${students.length} siswa di ${selectedClassLabel}. `
-            : `Saat ini terdapat ${students.length} siswa dalam ${classes.length} kelas aktif. `;
+    const moodHeadline = students.length === 0
+        ? (isClassFiltered ? `Belum ada data siswa di ${selectedClassLabel}.` : 'Belum ada data siswa.')
+        : mood === 'good'
+            ? 'Kondisi kelas sangat baik'
+            : mood === 'warning'
+                ? 'Perlu pendampingan ringan'
+                : 'Perkembangan berjalan stabil';
 
-        if (attendanceStats.hadirRate >= 90) {
-            mood = 'good';
-            summaryText += "Tingkat kehadiran sangat luar biasa! ";
-        } else if (attendanceStats.hadirRate < 75) {
-            mood = 'warning';
-            summaryText += "Tingkat kehadiran perlu diperhatikan. ";
-        } else {
-            summaryText += "Kehadiran berada dalam batas normal. ";
-        }
-
-        if (atRiskStudents.length > 0) {
-            summaryText += `Namun, ada ${atRiskStudents.length} siswa yang mungkin butuh perhatian lebih. `;
-            mood = mood === 'good' ? 'warning' : mood; // downgrade mood if there are at-risk students
-        }
-
-        if (topPerformingStudents.length > 0 && mood !== 'warning') {
-            summaryText += "Banyak siswa yang menunjukkan prestasi membanggakan minggu ini! Pertahankan kinerja kelas yang baik ini.";
-        }
-
-        return { text: summaryText, mood };
-    };
-
-    const summary = generateSummary();
+    const topScore = topPerformingStudents[0]?.avg;
 
     return (
         <div className="space-y-6 animate-fade-in">
@@ -127,23 +103,64 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     dateRange={dateRange}
                 />
             )}
-            {/* AI Summary Banner */}
-            <div className={`p-5 rounded-2xl border-l-4 shadow-sm flex gap-4 items-start
-                ${summary.mood === 'good' ? 'bg-green-50 dark:bg-green-900/20 border-green-500' :
-                  summary.mood === 'warning' ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-500' :
+            {/* Visual Health Summary Strip */}
+            <div className={`p-4 sm:p-5 rounded-2xl border-l-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4
+                ${mood === 'good' ? 'bg-green-50 dark:bg-green-900/20 border-green-500' :
+                  mood === 'warning' ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-500' :
                   'bg-indigo-50 dark:bg-indigo-900/20 border-indigo-500'}`}>
-                <div className={`p-2.5 rounded-full ${summary.mood === 'good' ? 'bg-green-100 text-green-700' : summary.mood === 'warning' ? 'bg-amber-100 text-amber-700' : 'bg-indigo-100 text-indigo-600'}`}>
-                    <Sparkles className="w-6 h-6" />
+                <div className="flex items-center gap-3.5 min-w-0">
+                    <div className={`p-2.5 rounded-xl shrink-0 ${mood === 'good' ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300' : mood === 'warning' ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300' : 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300'}`}>
+                        <Sparkles className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm sm:text-base">
+                                {moodHeadline}
+                            </h3>
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wide border border-slate-200/70 dark:border-slate-700">
+                                {isClassFiltered ? selectedClassLabel : `${classes.length} Kelas`}
+                            </span>
+                        </div>
+                        {students.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 mt-2">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white/90 dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700/70 tabular-nums">
+                                    <UsersIcon className="w-3.5 h-3.5 text-indigo-500" />
+                                    {students.length} Siswa
+                                </span>
+                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border tabular-nums ${attendanceStats.hadirRate >= 90 ? 'bg-emerald-100/80 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60' : attendanceStats.hadirRate < 75 ? 'bg-rose-100/80 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/60' : 'bg-white/90 dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200/70 dark:border-slate-700/70'}`}>
+                                    <CalendarIcon className="w-3.5 h-3.5" />
+                                    Hadir {attendanceStats.hadirRate}%
+                                </span>
+                                {atRiskStudents.length > 0 && (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-100/80 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60 tabular-nums">
+                                        <AlertCircleIcon className="w-3.5 h-3.5" />
+                                        {atRiskStudents.length} Perlu Perhatian
+                                    </span>
+                                )}
+                                {topScore !== undefined && (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-100/70 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/50 tabular-nums">
+                                        <TrendingUpIcon className="w-3.5 h-3.5" />
+                                        Top {topScore.toFixed(1)}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                    </div>
                 </div>
-                <div>
-                    <h3 className="font-bold text-slate-800 dark:text-slate-200 mb-1 flex items-center gap-2">
-                        Kesimpulan Cerdas
-                        <span className="text-xxs px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold uppercase">Ringkasan Otomatis</span>
-                    </h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                        {summary.text}
-                    </p>
-                </div>
+                {students.length > 0 && (
+                    <div className="sm:w-44 shrink-0">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                            <span>Kehadiran</span>
+                            <span className="tabular-nums">{attendanceStats.hadirRate}%</span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-slate-200/90 dark:bg-slate-800 overflow-hidden">
+                            <div
+                                className={`h-full rounded-full transition-all duration-500 ${attendanceStats.hadirRate >= 90 ? 'bg-emerald-500' : attendanceStats.hadirRate >= 75 ? 'bg-indigo-500' : 'bg-rose-500'}`}
+                                style={{ width: `${Math.min(100, Math.max(0, attendanceStats.hadirRate))}%` }}
+                            />
+                        </div>
+                    </div>
+                )}
             </div>
 
             {/* Top 4 Metrics */}
@@ -177,36 +194,43 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
 
             {/* Spotlight Row */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
                 {/* Needs Attention */}
                 <Card className="bg-white dark:bg-slate-900 border-0 shadow-lg border-t-4 border-t-rose-500 overflow-hidden">
                     <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
-                        <CardTitle className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
-                            <AlertCircleIcon className="w-5 h-5" />
-                            Perlu Perhatian Cepat
+                        <CardTitle className="flex items-center justify-between gap-2 text-rose-600 dark:text-rose-400">
+                            <span className="flex items-center gap-2">
+                                <AlertCircleIcon className="w-5 h-5" />
+                                Perlu Perhatian Cepat
+                            </span>
+                            {atRiskStudents.length > 0 && (
+                                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 tabular-nums">
+                                    {atRiskStudents.length}
+                                </span>
+                            )}
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="p-0">
                         {atRiskStudents.length > 0 ? (
                             <div className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {atRiskStudents.map((item, index) => (
-                                    <div key={index} className="p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center font-bold text-sm">
+                                    <div key={index} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <div className="w-10 h-10 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 flex items-center justify-center font-bold text-sm shrink-0">
                                                 {item.student.name.substring(0, 2).toUpperCase()}
                                             </div>
-                                            <div>
-                                                <h4 className="font-bold text-slate-800 dark:text-slate-200 text-sm">{item.student.name}</h4>
-                                                <p className="text-xs text-slate-500">{item.details}</p>
+                                            <div className="min-w-0">
+                                                <h4 className="font-bold text-slate-800 dark:text-slate-200 text-sm truncate">{item.student.name}</h4>
+                                                <p className="text-xs text-slate-500 dark:text-slate-400">{item.details}</p>
                                             </div>
                                         </div>
-                                        <Button size="sm" variant="outline" className="text-xs min-h-[44px] sm:min-h-0 rounded-xl cursor-pointer active:scale-95 duration-150" onClick={() => navigate(`/siswa/${item.student.id}`)}>Lihat Detail</Button>
+                                        <Button size="sm" variant="outline" className="text-xs min-h-[44px] sm:min-h-0 rounded-xl cursor-pointer active:scale-95 duration-150 shrink-0" onClick={() => navigate(`/siswa/${item.student.id}`)}>Detail</Button>
                                     </div>
                                 ))}
                             </div>
                         ) : (
-                            <div className="p-8 text-center text-slate-500">
-                                Semua siswa dalam kondisi baik!
+                            <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                                Semua siswa dalam kondisi baik.
                             </div>
                         )}
                     </CardContent>
@@ -215,31 +239,43 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 {/* Top Performers */}
                 <Card className="bg-white dark:bg-slate-900 border-0 shadow-lg border-t-4 border-t-green-500 overflow-hidden">
                     <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
-                        <CardTitle className="flex items-center gap-2 text-green-600 dark:text-green-400">
-                            <TrendingUpIcon className="w-5 h-5" />
-                            Bintang Kelas (Top 3)
+                        <CardTitle className="flex items-center justify-between gap-2 text-green-600 dark:text-green-400">
+                            <span className="flex items-center gap-2">
+                                <TrendingUpIcon className="w-5 h-5" />
+                                Bintang Kelas (Top 3)
+                            </span>
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="p-0">
                         {topPerformingStudents.length > 0 ? (
                             <div className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {topPerformingStudents.map((item, index) => (
-                                    <div key={index} className="p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-full bg-green-100 text-green-700 flex items-center justify-center font-bold text-sm">
+                                    <div key={index} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                                            <div className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-950/60 text-green-700 dark:text-green-300 flex items-center justify-center font-bold text-sm shrink-0">
                                                 #{index + 1}
                                             </div>
-                                            <div>
-                                                <h4 className="font-bold text-slate-800 dark:text-slate-200 text-sm">{item.student.name}</h4>
-                                                <p className="text-xs text-slate-500">Rata-rata Nilai: {item.avg.toFixed(1)}</p>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <h4 className="font-bold text-slate-800 dark:text-slate-200 text-sm truncate">{item.student.name}</h4>
+                                                    <span className="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">
+                                                        {item.avg.toFixed(1)}
+                                                    </span>
+                                                </div>
+                                                <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                                    <div
+                                                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-green-400"
+                                                        style={{ width: `${Math.min(100, Math.max(10, item.avg))}%` }}
+                                                    />
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
                                 ))}
                             </div>
                         ) : (
-                            <div className="p-8 text-center text-slate-500">
-                                Belum ada data nilai untuk menentukan bintang kelas.
+                            <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                                Belum ada nilai akademik.
                             </div>
                         )}
                     </CardContent>

@@ -142,12 +142,8 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
     };
 
     return (
-        <Modal isOpen={isOpen} onClose={onClose} title="Konfirmasi & Pratinjau Kecocokan Impor" maxWidth="max-w-4xl">
+        <Modal isOpen={isOpen} onClose={onClose} title="Pratinjau Impor Nilai Excel" maxWidth="max-w-4xl">
             <div className="space-y-4">
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                    Berikut adalah pratinjau hasil pembacaan berkas Excel Anda. Silakan verifikasi kecocokan nama dan nilai sebelum menerapkannya ke tabel utama.
-                </p>
-
                 {/* Duplicate Student Mapping Warning Banner */}
                 {hasDuplicates && (
                     <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 animate-fade-in">
@@ -155,12 +151,12 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                             <AlertTriangleIcon className="w-5 h-5 text-amber-500 mt-0.5 flex-shrink-0" />
                             <div>
                                 <p className="text-sm font-bold text-amber-800 dark:text-amber-300">
-                                    Peringatan: Duplikasi Pemetaan Siswa Terdeteksi
+                                    Duplikasi Siswa Terdeteksi
                                 </p>
                                 <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                                    Ada beberapa baris dari Excel yang dipetakan ke siswa yang sama: {
+                                    Dipetakan ganda: {
                                         duplicateStudentIds.map(id => students.find(s => s.id === id)?.name).filter(Boolean).join(', ')
-                                    }. Jika tidak diubah, nilai pada baris terakhir untuk siswa tersebut yang akan diterapkan.
+                                    } (nilai baris terakhir yang akan dipakai).
                                 </p>
                             </div>
                         </div>
@@ -174,10 +170,10 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                             <AlertTriangleIcon className="w-5 h-5 text-red-500 mt-0.5 flex-shrink-0" />
                             <div>
                                 <p className="text-sm font-bold text-red-800 dark:text-red-300">
-                                    Format Nilai Tidak Valid Terdeteksi
+                                    Format Nilai Tidak Valid
                                 </p>
                                 <p className="text-xs text-red-700 dark:text-red-400 mt-0.5">
-                                    Ada nilai yang tidak sesuai (berisi teks bukan angka, kurang dari 0, lebih dari 100, atau memiliki lebih dari 2 angka desimal). Silakan perbaiki nilai tersebut pada kolom skor di bawah sebelum melanjutkan impor.
+                                    Pastikan seluruh skor berupa angka 0–100 (maks. 2 desimal) sebelum menerapkan.
                                 </p>
                             </div>
                         </div>
@@ -185,7 +181,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                 )}
 
                 {/* Summary Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800/60 p-3 rounded-xl text-center">
                         <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Total Baris</span>
                         <span className="text-xl font-bold text-slate-700 dark:text-slate-200">{totalRows}</span>
@@ -203,6 +199,45 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                         <span className="text-xl font-bold text-rose-700 dark:text-rose-400">{stats.unmatched}</span>
                     </div>
                 </div>
+
+                {/* Color-coded match distribution bar */}
+                {totalRows > 0 && (
+                    <div className="space-y-1.5">
+                        <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" aria-label="Ringkasan kecocokan impor">
+                            {stats.exact > 0 && (
+                                <div
+                                    className="h-full bg-emerald-500 transition-all duration-300"
+                                    style={{ width: `${(stats.exact / totalRows) * 100}%` }}
+                                    title={`Cocok Sempurna: ${stats.exact}`}
+                                />
+                            )}
+                            {stats.fuzzy > 0 && (
+                                <div
+                                    className="h-full bg-amber-400 transition-all duration-300"
+                                    style={{ width: `${(stats.fuzzy / totalRows) * 100}%` }}
+                                    title={`Fuzzy: ${stats.fuzzy}`}
+                                />
+                            )}
+                            {stats.unmatched > 0 && (
+                                <div
+                                    className="h-full bg-rose-500 transition-all duration-300"
+                                    style={{ width: `${(stats.unmatched / totalRows) * 100}%` }}
+                                    title={`Tidak Ditemukan: ${stats.unmatched}`}
+                                />
+                            )}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span>
+                                Siap impor: <strong className="text-emerald-600 dark:text-emerald-400">{stats.exact + stats.fuzzy}/{totalRows}</strong> baris
+                            </span>
+                            {hasDuplicates && (
+                                <span className="font-semibold text-amber-600 dark:text-amber-400">
+                                    {duplicateStudentIds.length} siswa duplikat
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                )}
 
                 {/* Table Container */}
                 <div className="overflow-x-auto overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-xl max-h-[350px]">

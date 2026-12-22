@@ -59,14 +59,19 @@ export const WizardStepMateriSelection: React.FC<WizardStepMateriSelectionProps>
                 : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 hover:border-slate-300'
             }`}
           >
-            <div className="font-bold text-xs flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-brand-600" />
-              Daftar Bab Bawaan
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-xs flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-brand-600" />
+                Daftar Bab Bawaan
+              </div>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                {presetAvailable ? 'Siap Pakai' : 'Belum Ada'}
+              </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
               {presetAvailable
-                ? `Bab, elemen, dan TP contoh dari buku Kurikulum Merdeka ${effectiveSubject} ${gradeLevel}. Periksa dan sesuaikan dengan TP sekolah.`
-                : `Belum tersedia untuk ${effectiveSubject} ${gradeLevel}${curriculum === 'K13' ? ' (K-13)' : ''}. Pakai AI atau pembagian per bab.`}
+                ? `Preset buku Kurikulum Merdeka ${effectiveSubject} ${gradeLevel}.`
+                : `Belum tersedia untuk ${effectiveSubject} ${gradeLevel}${curriculum === 'K13' ? ' (K-13)' : ''}.`}
             </p>
           </button>
 
@@ -79,12 +84,17 @@ export const WizardStepMateriSelection: React.FC<WizardStepMateriSelectionProps>
                 : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 hover:border-slate-300'
             }`}
           >
-            <div className="font-bold text-xs flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-brand-600" />
-              Bagi Rata Berdasarkan Jumlah Bab
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-xs flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-brand-600" />
+                Bagi Rata Berdasarkan Jumlah Bab
+              </div>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                Custom
+              </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-              Cukup tentukan berapa bab per semester. Sistem membagi rata seluruh jam tanpa perlu hitung rumus.
+              Tentukan jumlah bab — JP dibagi rata otomatis.
             </p>
           </button>
 
@@ -97,13 +107,17 @@ export const WizardStepMateriSelection: React.FC<WizardStepMateriSelectionProps>
                 : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 hover:border-slate-300'
             }`}
           >
-            <div className="font-bold text-xs flex items-center gap-1.5">
-              <Bot className="w-3.5 h-3.5 text-brand-600" />
-              Susun dengan AI
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-xs flex items-center gap-1.5">
+                <Bot className="w-3.5 h-3.5 text-brand-600" />
+                Susun dengan AI
+              </div>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-100 dark:bg-brand-900/50 text-brand-700 dark:text-brand-300">
+                Elemen + TP + Bab
+              </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-              AI membuat draf elemen, TP, dan bab untuk {effectiveSubject} {gradeLevel}. Jamnya tetap dihitung dari Kaldik.
-              Periksa kesesuaiannya dengan CP terbaru sebelum dipakai.
+              Draf otomatis {effectiveSubject} {gradeLevel} sesuai alokasi JP Kaldik.
             </p>
           </button>
         </div>

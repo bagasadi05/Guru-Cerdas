@@ -53,11 +53,11 @@ const sectionLabels: Record<PortalMoreSection, string> = {
 };
 
 const sectionDescriptions: Record<PortalMoreSection, string> = {
-    tugas: 'Pantau tugas yang perlu dikerjakan dan deadline terdekat.',
-    jadwal: 'Lihat susunan pelajaran harian dan jadwal Asesmen Sumatif Harian (ASH).',
-    perilaku: 'Baca catatan pembinaan dan area yang perlu didampingi.',
-    dokumen: 'Temukan laporan dan dokumen sekolah dalam satu tempat.',
-    pengaturan: 'Lengkapi data wali dan akses ringkasan portal.',
+    tugas: 'Status & tenggat',
+    jadwal: 'Mapel & jadwal ASH',
+    perilaku: 'Catatan pembinaan',
+    dokumen: 'Arsip & rapor PDF',
+    pengaturan: 'Data wali & WA',
 };
 
 const sectionTone: Record<PortalMoreSection, string> = {
@@ -71,14 +71,6 @@ const sectionTone: Record<PortalMoreSection, string> = {
 const SHORT_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
     day: 'numeric',
     month: 'short',
-    year: 'numeric',
-    timeZone: 'Asia/Jakarta',
-};
-
-const LONG_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
     year: 'numeric',
     timeZone: 'Asia/Jakarta',
 };
@@ -285,22 +277,33 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                 <p className="mt-2 text-3xl font-bold text-emerald-700 dark:text-emerald-200">{doneTasks.length}</p>
                             </div>
                         </div>
+                        {tasks.length > 0 && (
+                            <div className="mt-4 space-y-1.5">
+                                <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+                                    <span>Ketuntasan Tugas</span>
+                                    <span>{Math.round((doneTasks.length / tasks.length) * 100)}% ({doneTasks.length}/{tasks.length})</span>
+                                </div>
+                                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                                    <div
+                                        className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                                        style={{ width: `${Math.round((doneTasks.length / tasks.length) * 100)}%` }}
+                                    />
+                                </div>
+                            </div>
+                        )}
                         <div className="mt-5 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/70">
-                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Prioritas Wali</p>
-                            <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
+                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Tenggat Terdekat</p>
+                            <p className="mt-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
                                 {upcomingTask
-                                    ? `Tugas terdekat: ${upcomingTask.title}${upcomingTask.due_date ? `, batas ${formatPortalDate(upcomingTask.due_date, LONG_DATE_OPTIONS)}.` : '.'}`
-                                    : 'Belum ada tugas aktif dengan tenggat yang perlu diprioritaskan.'}
+                                    ? `${upcomingTask.title}${upcomingTask.due_date ? ` • ${formatPortalDate(upcomingTask.due_date, SHORT_DATE_OPTIONS)}` : ''}`
+                                    : 'Tidak ada tenggat aktif.'}
                             </p>
                         </div>
                     </div>
 
                     <div className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Daftar Tugas Siswa</h3>
-                                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Gunakan filter untuk melihat tugas yang butuh perhatian.</p>
-                            </div>
+                            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Daftar Tugas</h3>
                             <div className="flex flex-wrap gap-2">
                                 {taskFilters.map((filter) => (
                                     <button
@@ -333,7 +336,9 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                                     <p className="font-semibold text-slate-900 dark:text-white">{task.title}</p>
                                                     <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${getTaskTone(task)}`}>{getTaskStatusLabel(task)}</span>
                                                 </div>
-                                                <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">{task.description || 'Tidak ada deskripsi detail dari guru.'}</p>
+                                                {task.description && (
+                                                    <p className="mt-1.5 text-sm leading-6 text-slate-600 dark:text-slate-400">{task.description}</p>
+                                                )}
                                             </div>
                                             {task.due_date && (
                                                 <div className="shrink-0 rounded-2xl bg-white px-3 py-2 text-sm shadow-sm dark:bg-slate-900">
@@ -360,25 +365,20 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                     {/* Agenda Asesmen Sumatif Harian (ASH) Mendatang */}
                     <section className="rounded-[28px] border border-teal-200/80 bg-white p-5 shadow-sm dark:border-teal-900/40 dark:bg-slate-900 sm:p-6">
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <ClipboardPenIcon className="h-5 w-5 text-teal-600 dark:text-teal-400" />
-                                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-                                        Agenda Asesmen Sumatif Harian (ASH) Mendatang
-                                    </h3>
-                                </div>
-                                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                                    Jadwal penilaian harian di kelas untuk bahan pendampingan belajar siswa di rumah.
-                                </p>
+                            <div className="flex items-center gap-2">
+                                <ClipboardPenIcon className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+                                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                                    Agenda ASH Mendatang
+                                </h3>
                             </div>
                             <span className="inline-flex w-fit items-center rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-                                {upcomingPhSchedules.length} Agenda Mendatang
+                                {upcomingPhSchedules.length} Agenda
                             </span>
                         </div>
 
                         {upcomingPhSchedules.length === 0 ? (
                             <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-400">
-                                Belum ada jadwal Asesmen Sumatif Harian (ASH) mendatang untuk kelas ini.
+                                Belum ada jadwal ASH mendatang.
                             </div>
                         ) : (
                             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -414,12 +414,12 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                                                     {baseSubject}
                                                 </h4>
                                                 <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                                                    {topic ? `Materi: ${topic}` : 'Materi sesuai pokok bahasan berjalan'}
+                                                    {topic || 'Materi berjalan'}
                                                 </p>
                                             </div>
                                             <div className="flex items-center gap-1.5 border-t border-slate-200/70 pt-2 text-xs font-medium text-slate-500 dark:border-slate-700/70 dark:text-slate-400">
                                                 <ClockIcon className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                                                <span>Pelaksanaan: Jam pelajaran ke-{ash.period_label}</span>
+                                                <span>Jam ke-{ash.period_label}</span>
                                             </div>
                                         </div>
                                     );
@@ -429,13 +429,10 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                     </section>
 
                     <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-                        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <CalendarIcon className="h-5 w-5 text-emerald-500" />
-                                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Jadwal Pelajaran Rutin</h3>
-                                </div>
-                                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Pilih hari untuk melihat urutan pelajaran yang perlu disiapkan.</p>
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                            <div className="flex items-center gap-2">
+                                <CalendarIcon className="h-5 w-5 text-emerald-500" />
+                                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Jadwal Pelajaran Rutin</h3>
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 {schedulesByDay.map(({ day, items }) => (
@@ -460,10 +457,10 @@ export const PortalMoreTab: React.FC<PortalMoreTabProps> = ({
                             <div className="rounded-[28px] border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900/30 dark:bg-emerald-950/30">
                                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-300">Hari Dipilih</p>
                                 <p className="mt-2 text-3xl font-bold text-emerald-800 dark:text-emerald-100">{selectedDay}</p>
-                                <p className="mt-3 text-sm leading-6 text-emerald-700 dark:text-emerald-200">
+                                <p className="mt-2 text-sm font-medium text-emerald-700 dark:text-emerald-200">
                                     {selectedDaySchedules.length > 0
-                                        ? `${selectedDaySchedules.length} pelajaran tercatat. Siapkan buku sesuai urutan jam pelajaran.`
-                                        : 'Belum ada jadwal pelajaran pada hari ini.'}
+                                        ? `${selectedDaySchedules.length} mata pelajaran`
+                                        : 'Belum ada jadwal'}
                                 </p>
                             </div>
 

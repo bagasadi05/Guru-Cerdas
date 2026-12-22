@@ -39,7 +39,8 @@ describe('AcademicTab', () => {
 
     it('judges students against the teacher KKTP, not a fixed 75', async () => {
         renderTab(80);
-        expect(await screen.findByText(/seluruh semester Ganjil dengan KKTP 80/)).toBeInTheDocument();
+        expect(await screen.findByText('Semester Ganjil')).toBeInTheDocument();
+        expect(screen.getByText('KKTP 80')).toBeInTheDocument();
         const list = screen.getByText('Siswa di Bawah KKTP').closest('div')!.parentElement!;
         expect(list).toHaveTextContent('Ani');
         expect(list).not.toHaveTextContent('Budi');

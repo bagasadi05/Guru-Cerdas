@@ -6,12 +6,20 @@ import { AiButton } from '../AiButton';
 
 interface Step4KomponenIntiProps {
   formState: FormState;
-  onChange: (field: keyof FormState, value: any) => void;
+  onChange: (field: keyof FormState, value: FormState[keyof FormState]) => void;
   onProfilToggle?: (profil: string) => void;
   PROFIL_OPTIONS?: string[];
   isGeneratingCP: boolean;
   onGenerateCP: () => void;
-  t: any;
+  t: {
+    lessonPlan: {
+      cp: string;
+      cpSearching: string;
+      cpLookup: string;
+      tujuanPembelajaran: string;
+      pertanyaanPemantik: string;
+    };
+  };
   aiProps: {
     onAiFillField?: (field: string, refresh?: boolean) => void;
     fieldValues?: Record<string, string>;
@@ -65,14 +73,27 @@ export const Step4KomponenInti: React.FC<Step4KomponenIntiProps> = ({
         </div>
 
         {formState.generationMethod !== 'Manual' && (
-          <div className="p-3.5 rounded-xl bg-brand-50/70 dark:bg-brand-950/30 border border-brand-200/80 dark:border-brand-800/50 text-xs text-slate-700 dark:text-slate-300 space-y-1">
-            <div className="font-bold text-brand-900 dark:text-brand-200 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" aria-hidden="true" />
-              <span>Komponen Inti Disusun Otomatis oleh AI</span>
+          <div className="p-3.5 rounded-xl bg-brand-50/70 dark:bg-brand-950/30 border border-brand-200/80 dark:border-brand-800/50 text-xs space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-brand-900 dark:text-brand-200 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" aria-hidden="true" />
+                <span>6 Komponen Disusun Otomatis oleh AI</span>
+              </div>
+              <span className="text-[11px] font-semibold text-brand-700 dark:text-brand-300">
+                Lanjut Langkah 5 &rarr;
+              </span>
             </div>
-            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              Tujuan Pembelajaran, Pemahaman Bermakna, Pertanyaan Pemantik, Materi Ajar, LKPD, serta Soal Evaluasi akan dibuat secara otomatis oleh AI mengikuti Capaian Pembelajaran di atas. Lanjutkan ke <strong>Langkah 5 (Model & Waktu)</strong> untuk memilih Model Pembelajaran dan menyusun dokumen.
-            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {['Tujuan Pembelajaran', 'Pemahaman Bermakna', 'Pertanyaan Pemantik', 'Materi Ajar', 'LKPD', 'Soal Evaluasi'].map((item) => (
+                <span
+                  key={item}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-slate-900/70 border border-brand-200/80 dark:border-brand-800/60 text-[11px] font-semibold text-brand-800 dark:text-brand-200"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  {item}
+                </span>
+              ))}
+            </div>
           </div>
         )}
 

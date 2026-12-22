@@ -239,16 +239,20 @@ export const AcademicTab: React.FC<AcademicTabProps> = ({
 
     return (
         <div className="space-y-5 animate-fade-in">
-            {/* Compact Context Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60">
-                <p className="flex items-start sm:items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                    <InfoIcon className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0 mt-0.5 sm:mt-0" aria-hidden />
-                    <span>
-                        {semesterName
-                            ? `Nilai dihitung dari seluruh semester ${semesterName} dengan KKTP ${kktp}. Ketuk salah satu kartu di bawah untuk beralih tampilan.`
-                            : `Belum ada semester aktif, jadi nilai dari semua semester ikut dihitung dengan KKTP ${kktp}. Ketuk kartu untuk beralih tampilan.`}
+            {/* Compact Visual Context Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+                        <InfoIcon className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" aria-hidden />
+                        {semesterName ? `Semester ${semesterName}` : 'Semua Semester'}
                     </span>
-                </p>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-brand-50 dark:bg-brand-950/40 text-brand-700 dark:text-brand-300 border border-brand-200/70 dark:border-brand-800/60 font-semibold tabular-nums">
+                        KKTP {kktp}
+                    </span>
+                    <span className="hidden sm:inline text-slate-500 dark:text-slate-400">
+                        Klik kartu KPI untuk beralih tampilan
+                    </span>
+                </div>
                 <button
                     type="button"
                     onClick={() => handleNavigateInput(inputClassId)}
@@ -343,13 +347,15 @@ export const AcademicTab: React.FC<AcademicTabProps> = ({
                     {gradeStats.totalStudentsWithGrades > 0 && (
                         <Card>
                             <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <GraduationCapIcon className="w-5 h-5 text-brand-600" aria-hidden />
-                                    Sebaran Predikat Kelas
-                                </CardTitle>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                                    Distribusi nilai predikat A, B, C, dan D dari total {gradeStats.totalStudentsWithGrades} siswa yang sudah memiliki nilai.
-                                </p>
+                                <div className="flex items-center justify-between gap-2">
+                                    <CardTitle className="flex items-center gap-2">
+                                        <GraduationCapIcon className="w-5 h-5 text-brand-600" aria-hidden />
+                                        Sebaran Predikat Kelas
+                                    </CardTitle>
+                                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+                                        {gradeStats.totalStudentsWithGrades} siswa
+                                    </span>
+                                </div>
                             </CardHeader>
                             <CardContent>
                                 <GradeDistributionBar data={gradeStats.distribution} />

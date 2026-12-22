@@ -281,8 +281,8 @@ const GradeCompletionAnalysis: React.FC<GradeCompletionAnalysisProps> = ({
                             <CardTitle className="flex items-center gap-2">
                                 Audit Kelengkapan Nilai
                             </CardTitle>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                                Lihat siswa yang nilainya belum terisi pada mapel dan ASH / PH yang sudah dinilai oleh guru
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                Slot nilai kosong per mapel &amp; PH.
                             </p>
                         </div>
                     </div>

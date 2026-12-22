@@ -203,11 +203,18 @@ export const PredictiveAnalyticsTab: React.FC<PredictiveAnalyticsTabProps> = ({
                             AI Predictive Intelligence • Deteksi Dini
                         </div>
                         <h2 className="text-2xl font-bold text-white tracking-tight">
-                            Prediksi & Sistem Peringatan Dini Siswa
+                            Prediksi &amp; Peringatan Dini
                         </h2>
-                        <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
-                            Menganalisis multi-faktor (kehadiran, tren nilai, kedisiplinan, & tugas) untuk mendeteksi risiko sedini mungkin serta menyusun rekomendasi intervensi terarah.
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {['Kehadiran', 'Tren Nilai', 'Kedisiplinan', 'Tugas'].map((factor) => (
+                                <span
+                                    key={factor}
+                                    className="px-2.5 py-0.5 rounded-lg bg-white/10 text-slate-200 text-xs font-medium border border-white/15"
+                                >
+                                    {factor}
+                                </span>
+                            ))}
+                        </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                         <Button

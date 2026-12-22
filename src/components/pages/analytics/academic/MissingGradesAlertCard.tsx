@@ -37,7 +37,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
     const [showAll, setShowAll] = useState(false);
     const [subjectFilter, setSubjectFilter] = useState<string>('all');
 
-    const { missingStudents, expectedSlotCount } = summary;
+    const { missingStudents, expectedSlotCount, filledSlotCount, completionPercentage } = summary;
 
     // Count how many students are missing assessments per subject (only subjects that already have grades entered)
     const subjectCounts = useMemo(() => {
@@ -94,14 +94,26 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
         <Card>
             <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-                    <div>
-                        <CardTitle className="flex items-center gap-2">
-                            <UserMinus className="w-5 h-5 text-amber-500 shrink-0" />
-                            <span>Siswa Belum PH / Nilai Belum Masuk</span>
-                        </CardTitle>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                            Daftar siswa yang nilainya masih kosong pada Penilaian Harian (ASH/PH) yang sudah diisi nilainya oleh guru untuk siswa lain di kelas tersebut.
-                        </p>
+                    <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <CardTitle className="flex items-center gap-2">
+                                <UserMinus className="w-5 h-5 text-amber-500 shrink-0" />
+                                <span>Siswa Belum PH / Nilai Belum Masuk</span>
+                            </CardTitle>
+                            {expectedSlotCount > 0 && (
+                                <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full tabular-nums ${hasMissing ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'}`}>
+                                    {filledSlotCount}/{expectedSlotCount} ({completionPercentage}%)
+                                </span>
+                            )}
+                        </div>
+                        {expectedSlotCount > 0 && (
+                            <div className="mt-2 max-w-xs h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                    className={`h-full rounded-full transition-all duration-500 ${hasMissing ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                    style={{ width: `${Math.min(100, Math.max(0, completionPercentage))}%` }}
+                                />
+                            </div>
+                        )}
                     </div>
                     {onOpenFullAudit && (
                         <button
@@ -120,7 +132,7 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                 {expectedSlotCount === 0 && !hasMissing ? (
                     <div className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60">
                         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                            Belum ada Penilaian Harian (ASH/PH) yang diinput pada semester ini.
+                            Belum ada nilai PH semester ini.
                         </p>
                         <button
                             type="button"
@@ -134,8 +146,8 @@ export const MissingGradesAlertCard: React.FC<MissingGradesAlertCardProps> = ({
                 ) : !hasMissing ? (
                     <div className="flex items-center gap-3 p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800">
                         <CheckCircle className="w-5 h-5 text-emerald-500 shrink-0" />
-                        <p className="text-sm text-emerald-700 dark:text-emerald-300">
-                            Semua siswa sudah memiliki nilai lengkap pada seluruh Penilaian Harian (ASH/PH) yang sudah berjalan.
+                        <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
+                            Semua nilai PH sudah lengkap.
                         </p>
                     </div>
                 ) : (

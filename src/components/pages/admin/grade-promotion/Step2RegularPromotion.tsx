@@ -46,13 +46,15 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
 
     return (
         <div className="space-y-5">
-            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                    Kenaikan Rombel Kelas 1, 2, 4, dan 5
-                </h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                    Setiap rombel otomatis dipetakan naik satu tingkat. Klik nama kelas jika ada siswa yang tinggal kelas.
-                </p>
+            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                        Kenaikan Rombel Kelas 1, 2, 4 & 5
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Otomatis naik 1 tingkat • klik kelas untuk tandai siswa tinggal kelas.
+                    </p>
+                </div>
             </div>
 
             {planCoverage.unmappedRegularStudentCount > 0 && (
@@ -60,14 +62,12 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                     <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
                     <div>
                         <p className="font-semibold">
-                            Ada {planCoverage.unmappedRegularStudentCount} siswa yang belum memiliki kelas tujuan
+                            {planCoverage.unmappedRegularStudentCount} siswa belum punya kelas tujuan
                         </p>
                         <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
-                            Pilih kelas tujuan atau tandai siswa tinggal kelas pada:{' '}
                             {planCoverage.unmappedRegularClasses
-                                .map(c => `${c.className} (${c.studentCount} siswa)`)
-                                .join(', ')}
-                            .
+                                .map(c => `${c.className} (${c.studentCount})`)
+                                .join(' • ')}
                         </p>
                     </div>
                 </div>
@@ -78,17 +78,15 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                     <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
                     <div>
                         <p className="font-semibold">
-                            Peringatan tingkat kelas tujuan tidak sesuai
+                            Tingkat tujuan tidak sesuai (+1 tingkat)
                         </p>
                         <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
-                            Untuk kenaikan reguler, kelas tujuan sebaiknya tepat satu tingkat di atas kelas asal:{' '}
                             {planCoverage.invalidGradeTargets
                                 .map(
                                     item =>
-                                        `${item.className} → ${item.targetClassName} (seharusnya Kelas ${item.expectedGrade})`
+                                        `${item.className} → ${item.targetClassName} (harusnya Kls ${item.expectedGrade})`
                                 )
-                                .join(', ')}
-                            .
+                                .join(' • ')}
                         </p>
                     </div>
                 </div>
@@ -102,11 +100,10 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                             Tingkat kelas belum dikenali ({planCoverage.unrecognizedStudentCount} siswa)
                         </p>
                         <p className="text-xs text-rose-800 dark:text-rose-300 mt-0.5">
-                            Atur tingkat kelas (grade_level) di Data Kelas untuk:{' '}
+                            Atur tingkat di Data Kelas:{' '}
                             {planCoverage.unrecognizedClasses
-                                .map(c => `${c.className} (${c.studentCount} siswa)`)
-                                .join(', ')}
-                            .
+                                .map(c => `${c.className} (${c.studentCount})`)
+                                .join(' • ')}
                         </p>
                     </div>
                 </div>
@@ -116,8 +113,8 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                 <div className="p-3.5 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/60 flex items-start gap-2.5 text-xs text-sky-900 dark:text-sky-200">
                     <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" aria-hidden="true" />
                     <p>
-                        <strong>Info rombel tanpa kiriman otomatis:</strong>{' '}
-                        {planCoverage.emptyTargetClasses.map(c => c.name).join(', ')} belum menerima siswa otomatis karena jumlah rombel tingkat di bawahnya lebih sedikit. Anda tetap bisa mengarahkan tujuan kelas secara manual jika diperlukan.
+                        <strong>Rombel tanpa kiriman otomatis:</strong>{' '}
+                        {planCoverage.emptyTargetClasses.map(c => c.name).join(', ')} (bisa diarahkan manual).
                     </p>
                 </div>
             )}
@@ -167,43 +164,43 @@ export const Step2RegularPromotion: React.FC<Step2RegularPromotionProps> = ({
                                                         <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                                                             {cls.name}
                                                         </span>
-                                                        <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                                                            ({classStudents.length} siswa)
+                                                        <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                                                            {classStudents.length}
                                                         </span>
                                                     </div>
                                                     {isUnmapped && (
                                                         <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 font-medium">
-                                                            Belum ada kelas tujuan
+                                                            Belum ada tujuan
                                                         </p>
                                                     )}
                                                     {invalidGradeIssue && (
                                                         <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 font-medium">
-                                                            Tingkat tujuan tidak sesuai ({invalidGradeIssue.targetClassName} — seharusnya Kelas {invalidGradeIssue.expectedGrade})
+                                                            Harusnya Kls {invalidGradeIssue.expectedGrade}
                                                         </p>
                                                     )}
                                                     {retainedInThisClass > 0 && (
                                                         <p className="text-xs text-rose-600 dark:text-rose-400 mt-0.5">
-                                                            {retainedInThisClass} siswa tinggal kelas
+                                                            {retainedInThisClass} tinggal kelas
                                                         </p>
                                                     )}
                                                 </div>
                                             </button>
 
                                             <div className="flex items-center gap-2 shrink-0">
-                                                <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">
-                                                    Tujuan:
+                                                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-xs font-bold text-emerald-600 dark:text-emerald-400" aria-hidden="true">
+                                                    &rarr;
                                                 </span>
                                                 <select
                                                     aria-label={`Pilih kelas tujuan untuk ${cls.name}`}
                                                     value={selectedTargetId}
                                                     onChange={e => onSetClassTargetOverride(cls.id, e.target.value)}
-                                                    className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg border bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                                                    className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg border bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
                                                         isUnmapped || invalidGradeIssue
                                                             ? 'border-amber-400 dark:border-amber-600'
                                                             : 'border-slate-200 dark:border-slate-700'
                                                     }`}
                                                 >
-                                                    <option value="">Pilih kelas tujuan</option>
+                                                    <option value="">Pilih tujuan</option>
                                                     {workspace?.classes
                                                         .filter(c => c.id !== cls.id)
                                                         .map(c => (

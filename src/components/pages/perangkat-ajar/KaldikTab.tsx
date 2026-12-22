@@ -5,7 +5,6 @@ import {
   Clock,
   RotateCcw,
   Sparkles,
-  Info,
   School,
 } from 'lucide-react';
 import type {
@@ -91,11 +90,16 @@ export const KaldikTab: React.FC<KaldikTabProps> = ({
             <Calendar className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-slate-800 dark:text-slate-100">
-              Kalender Pendidikan & Rincian Minggu Efektif (RME)
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Tentukan jenis kegiatan pada setiap pekan untuk menghitung jumlah minggu efektif dan total jam tatap muka secara otomatis.
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-800 dark:text-slate-100">
+                Kalender Pendidikan & RME
+              </h3>
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                {rmeSem1.effectiveWeeks + rmeSem2.effectiveWeeks} pekan efektif / tahun
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Klik pekan untuk atur KBM, ujian, atau libur — JP terhitung otomatis.
             </p>
           </div>
         </div>
@@ -212,13 +216,34 @@ export const KaldikTab: React.FC<KaldikTabProps> = ({
             </div>
           </div>
 
+          {rmeSem1.totalWeeks > 0 && (
+            <div className="mt-3 space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                <span>Efektif vs Non-KBM</span>
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  {Math.round((rmeSem1.effectiveWeeks / rmeSem1.totalWeeks) * 100)}% KBM
+                </span>
+              </div>
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-rose-100 dark:bg-rose-950/50">
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${Math.round((rmeSem1.effectiveWeeks / rmeSem1.totalWeeks) * 100)}%` }}
+                />
+                <div
+                  className="h-full bg-rose-400/80 transition-all duration-300"
+                  style={{ width: `${Math.round((rmeSem1.nonEffectiveWeeks / rmeSem1.totalWeeks) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Jam Cadangan Input */}
           <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
               <div>
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Jam Pelajaran Cadangan (Remedial & Pengayaan)</span>
-                <p className="text-[10px] text-slate-500">Disiapkan untuk kegiatan remedial, pengayaan materi, atau jeda waktu ujian.</p>
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">JP Cadangan</span>
+                <p className="text-[10px] text-slate-500">Remedial, pengayaan, atau jeda ujian.</p>
               </div>
             </div>
             <div className="flex items-center gap-2 self-end sm:self-auto">
@@ -269,13 +294,34 @@ export const KaldikTab: React.FC<KaldikTabProps> = ({
             </div>
           </div>
 
+          {rmeSem2.totalWeeks > 0 && (
+            <div className="mt-3 space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                <span>Efektif vs Non-KBM</span>
+                <span className="text-blue-600 dark:text-blue-400">
+                  {Math.round((rmeSem2.effectiveWeeks / rmeSem2.totalWeeks) * 100)}% KBM
+                </span>
+              </div>
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-rose-100 dark:bg-rose-950/50">
+                <div
+                  className="h-full bg-blue-500 transition-all duration-300"
+                  style={{ width: `${Math.round((rmeSem2.effectiveWeeks / rmeSem2.totalWeeks) * 100)}%` }}
+                />
+                <div
+                  className="h-full bg-rose-400/80 transition-all duration-300"
+                  style={{ width: `${Math.round((rmeSem2.nonEffectiveWeeks / rmeSem2.totalWeeks) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Jam Cadangan Input */}
           <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
               <div>
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Jam Pelajaran Cadangan (Remedial & Pengayaan)</span>
-                <p className="text-[10px] text-slate-500">Disiapkan untuk ujian sekolah, remedial, atau pengayaan.</p>
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">JP Cadangan</span>
+                <p className="text-[10px] text-slate-500">Ujian sekolah, remedial, atau pengayaan.</p>
               </div>
             </div>
             <div className="flex items-center gap-2 self-end sm:self-auto">
@@ -296,14 +342,26 @@ export const KaldikTab: React.FC<KaldikTabProps> = ({
 
       {/* 12-Month Interactive Kaldik Grid */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-              Jadwal Pekan Kalender Pendidikan (12 Bulan)
-            </h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Klik pada salah satu pekan untuk mengubah statusnya (KBM, Ujian, MPLS, atau Libur).
-            </p>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+            Jadwal Pekan (12 Bulan)
+          </h4>
+          <div className="flex flex-wrap items-center gap-2">
+            {WEEK_TYPES.map((type) => {
+              const style = WEEK_TYPE_STYLES[type];
+              return (
+                <span
+                  key={type}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: style.hex }}
+                  />
+                  <span>{WEEK_TYPE_LABELS[type]}</span>
+                </span>
+              );
+            })}
           </div>
         </div>
 
@@ -413,28 +471,6 @@ export const KaldikTab: React.FC<KaldikTabProps> = ({
             </div>
           </div>
         )}
-      </div>
-
-      {/* Legend */}
-      <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
-          <Info className="w-4 h-4 text-slate-500" />
-          <span>Keterangan Klasifikasi Kalender Pendidikan</span>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-1">
-          {WEEK_TYPES.map((type) => {
-            const style = WEEK_TYPE_STYLES[type];
-            return (
-              <div key={type} className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400">
-                <span
-                  className="w-3 h-3 rounded-full shrink-0"
-                  style={{ backgroundColor: style.hex }}
-                />
-                <span className="truncate">{WEEK_TYPE_LABELS[type]}</span>
-              </div>
-            );
-          })}
-        </div>
       </div>
     </div>
   );
