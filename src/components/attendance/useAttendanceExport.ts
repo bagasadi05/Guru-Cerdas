@@ -6,6 +6,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import type { CellHookData, RowInput } from 'jspdf-autotable';
 import { supabase } from '../../services/supabase';
 import { useToast } from '../../hooks/useToast';
 import { AttendanceStatus, StudentRow, ClassRow, AttendanceRow } from '../../types';
@@ -34,6 +35,16 @@ interface ExportData {
   teacherNameMap: Map<string, string>;
 }
 
+interface ExportSemester {
+  id: string;
+  start_date: string;
+  end_date: string;
+  semester_number?: number;
+  academic_years?: { name?: string | null } | null;
+}
+
+type JsPdfWithAutoTable = { lastAutoTable?: { finalY?: number } };
+
 /** Format tanggal export: 15-08-2026 (DD-MM-YYYY) */
 function formatExportDate(d: Date = new Date()): string {
   const day = String(d.getDate()).padStart(2, '0');
@@ -58,8 +69,8 @@ function buildExportFileName(classes: { name: string }[], _period: 'monthly' | '
 export const useAttendanceExport = (
   user: { id: string; name?: string } | null,
   attendanceClasses: ClassRow[],
-  semesters: any[],
-  activeSemester: any | null,
+  semesters: ExportSemester[],
+  activeSemester: ExportSemester | null,
   signatureCity?: string,
 ) => {
   const toast = useToast();
@@ -351,7 +362,7 @@ export const useAttendanceExport = (
           });
 
           autoTable(doc, {
-            head: tableHead as any,
+            head: tableHead as RowInput[],
             body: rows,
             startY: headerY + 8.5,
             showHead: 'everyPage',
@@ -362,7 +373,7 @@ export const useAttendanceExport = (
               1: { halign: 'left', fontStyle: 'bold', cellWidth: 46 }
             },
             alternateRowStyles: { fillColor: [248, 250, 252] },
-            didParseCell: (data: any) => {
+            didParseCell: (data: CellHookData) => {
               if (data.section === 'body') {
                 const colIdx = data.column.index;
                 const val = String(data.cell.raw || '');
@@ -396,7 +407,7 @@ export const useAttendanceExport = (
                 }
               }
             },
-            didDrawPage: (_data: any) => {
+            didDrawPage: () => {
               doc.setFontSize(8);
               doc.setTextColor(100);
               doc.text(`Dicetak dari ${schoolName} pada ${new Date().toLocaleDateString('id-ID')}`, 14, pageHeight - 6);
@@ -405,7 +416,7 @@ export const useAttendanceExport = (
           });
 
           // Tanda Tangan Wali Kelas — langsung di bawah tabel pada halaman akhir tabel (tidak akan yatim)
-          const finalY = (doc as any).lastAutoTable?.finalY || (headerY + 20);
+          const finalY = (doc as unknown as JsPdfWithAutoTable).lastAutoTable?.finalY || (headerY + 20);
           const rightColX = pageWidth - 60;
           const printDateStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -545,7 +556,7 @@ export const useAttendanceExport = (
           });
 
           autoTable(doc, {
-            head: tableHead as any,
+            head: tableHead as RowInput[],
             body: rows,
             startY: headerY + 8.5,
             showHead: 'everyPage',
@@ -556,7 +567,7 @@ export const useAttendanceExport = (
               1: { halign: 'left', fontStyle: 'bold', cellWidth: 44 }
             },
             alternateRowStyles: { fillColor: [248, 250, 252] },
-            didParseCell: (data: any) => {
+            didParseCell: (data: CellHookData) => {
               if (data.section === 'body') {
                 const colIdx = data.column.index;
                 const val = String(data.cell.raw || '');
@@ -588,7 +599,7 @@ export const useAttendanceExport = (
                 }
               }
             },
-            didDrawPage: (_data: any) => {
+            didDrawPage: () => {
               doc.setFontSize(8);
               doc.setTextColor(100);
               doc.text(`Dicetak dari ${schoolName} pada ${new Date().toLocaleDateString('id-ID')}`, 10, pageHeight - 6);
@@ -597,7 +608,7 @@ export const useAttendanceExport = (
           });
 
           // Tanda Tangan Wali Kelas — langsung di bawah tabel pada halaman akhir tabel
-          const finalY = (doc as any).lastAutoTable?.finalY || (headerY + 20);
+          const finalY = (doc as unknown as JsPdfWithAutoTable).lastAutoTable?.finalY || (headerY + 20);
           const rightColX = pageWidth - 60;
           const printDateStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 

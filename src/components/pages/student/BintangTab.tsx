@@ -3,7 +3,7 @@ import { CardTitle, CardDescription } from '../../ui/Card';
 import { Button } from '../../ui/Button';
 import { PrinterIcon, StarIcon } from '../../Icons';
 import { Heart, Clock, Sparkles, Calendar, RotateCcw } from 'lucide-react';
-import { bintangService, calculateAspectPoints, type BintangGrade } from '../../../services/bintangService';
+import { bintangService, calculateAspectPoints, type BintangEvaluation, type BintangGrade } from '../../../services/bintangService';
 import { ViolationRow } from './types';
 import { useToast } from '../../../hooks/useToast';
 import { useAuth } from '../../../hooks/useAuth';
@@ -73,7 +73,7 @@ export const BintangTab: React.FC<BintangTabProps> = ({ studentId, studentName: 
         const monthEnd = getMonthEndDate(selectedMonth);
         handleSetPrintDate(monthEnd);
     };
-    const [evaluations, setEvaluations] = useState<any[]>([]);
+    const [evaluations, setEvaluations] = useState<BintangEvaluation[]>([]);
     const [quizPoints, setQuizPoints] = useState<number>(0);
     const [isLoading, setIsLoading] = useState(true);
     const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
@@ -109,8 +109,8 @@ export const BintangTab: React.FC<BintangTabProps> = ({ studentId, studentName: 
                     .gte('quiz_date', `${selectedMonth}-01`)
                     .lte('quiz_date', `${selectedMonth}-${lastDay}`);
                 if (active && !error) {
-                    const deduped = dedupeQuizPoints((data || []) as any);
-                    const total = deduped.reduce((sum: number, q: any) => sum + (q.points || 0), 0);
+                    const deduped = dedupeQuizPoints(data || []);
+                    const total = deduped.reduce((sum, q) => sum + (q.points || 0), 0);
                     setQuizPoints(total);
                 }
             } catch {
@@ -128,9 +128,9 @@ export const BintangTab: React.FC<BintangTabProps> = ({ studentId, studentName: 
     const currentEval = evaluations.find(e => e.month === selectedMonth);
 
     // Use saved evaluation scores if available, otherwise use calculated aspects
-    const adabScore = currentEval?.adab_score || aspects.ADAB.grade;
-    const kedisiplinanScore = currentEval?.kedisiplinan_score || aspects.KEDISIPLINAN.grade;
-    const kerapianScore = currentEval?.kerapian_score || aspects.KERAPIAN.grade;
+    const adabScore: BintangGrade = (currentEval?.adab_score as BintangGrade | null) || aspects.ADAB.grade;
+    const kedisiplinanScore: BintangGrade = (currentEval?.kedisiplinan_score as BintangGrade | null) || aspects.KEDISIPLINAN.grade;
+    const kerapianScore: BintangGrade = (currentEval?.kerapian_score as BintangGrade | null) || aspects.KERAPIAN.grade;
 
     // Build last 6 months options
     const monthOptions = [];
@@ -145,21 +145,29 @@ export const BintangTab: React.FC<BintangTabProps> = ({ studentId, studentName: 
     const handleDownloadPdf = async () => {
         setIsDownloadingPdf(true);
         try {
+            const authUser = user as ({
+                id: string;
+                name?: string;
+                avatarUrl?: string;
+                email?: string;
+                user_metadata?: { full_name?: string; name?: string; avatar_url?: string };
+            } | null);
             await downloadBintangReportAction({
                 studentId,
                 month: selectedMonth,
                 customPrintDate: printDate,
-                user: (user as any) ? {
-                    id: (user as any).id,
-                    name: (user as any).name || (user as any).user_metadata?.full_name || (user as any).user_metadata?.name || '',
-                    avatarUrl: (user as any).avatarUrl || (user as any).user_metadata?.avatar_url || '',
-                    email: (user as any).email
+                user: authUser ? {
+                    id: authUser.id,
+                    name: authUser.name || authUser.user_metadata?.full_name || authUser.user_metadata?.name || '',
+                    avatarUrl: authUser.avatarUrl || authUser.user_metadata?.avatar_url || '',
+                    email: authUser.email
                 } : null
             });
             toast.success('Rapor Bintang berhasil diunduh');
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Error downloading PDF:', error);
-            toast.error(error.message || 'Gagal mengunduh PDF');
+            const message = error instanceof Error ? error.message : 'Gagal mengunduh PDF';
+            toast.error(message || 'Gagal mengunduh PDF');
         } finally {
             setIsDownloadingPdf(false);
         }
@@ -235,9 +243,9 @@ export const BintangTab: React.FC<BintangTabProps> = ({ studentId, studentName: 
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
-                <AspectCard title="Adab" score={adabScore} points={aspects.ADAB.points} notes={currentEval?.adab_notes} />
-                <AspectCard title="Kedisiplinan" score={kedisiplinanScore} points={aspects.KEDISIPLINAN.points} notes={currentEval?.kedisiplinan_notes} />
-                <AspectCard title="Kerapian" score={kerapianScore} points={aspects.KERAPIAN.points} notes={currentEval?.kerapian_notes} />
+                <AspectCard title="Adab" score={adabScore} points={aspects.ADAB.points} notes={currentEval?.adab_notes ?? undefined} />
+                <AspectCard title="Kedisiplinan" score={kedisiplinanScore} points={aspects.KEDISIPLINAN.points} notes={currentEval?.kedisiplinan_notes ?? undefined} />
+                <AspectCard title="Kerapian" score={kerapianScore} points={aspects.KERAPIAN.points} notes={currentEval?.kerapian_notes ?? undefined} />
             </div>
 
             {currentEval?.catatan_wali && currentEval.catatan_wali.trim() !== '' && (

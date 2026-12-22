@@ -84,18 +84,37 @@ export function formatIndonesianWeekdayDate(dateStr: string): { dayName: string;
     };
 }
 
+interface QueryResult<T> {
+    data: T[] | null;
+    error: Error | null;
+}
+
+interface ChainableSemesterQuery {
+    select?: (columns: string) => ChainableSemesterQuery;
+    lte?: (col: string, val: string) => ChainableSemesterQuery;
+    gte?: (col: string, val: string) => ChainableSemesterQuery;
+    is?: (col: string, val: null) => ChainableSemesterQuery;
+    limit?: (count: number) => PromiseLike<QueryResult<{ id: string; is_locked?: boolean | null }>>;
+    then?: PromiseLike<QueryResult<{ id: string; is_locked?: boolean | null }>>['then'];
+}
+
+interface ChainableAttendanceQuery extends PromiseLike<QueryResult<{ date: string }>> {
+    order?: (col: string, opts: { ascending: boolean }) => ChainableAttendanceQuery;
+    range?: (from: number, to: number) => PromiseLike<QueryResult<{ date: string }>>;
+}
+
 async function isSemesterLockedForDate(dateStr: string): Promise<boolean> {
     if (typeof supabase?.from !== 'function') return false;
-    const table: any = supabase.from('semesters');
+    const table = supabase.from('semesters') as unknown as ChainableSemesterQuery;
     if (typeof table?.select !== 'function') return false;
-    const q1: any = table.select('id, is_locked');
+    const q1 = table.select('id, is_locked');
     if (typeof q1?.lte !== 'function') return false;
-    const q2: any = q1.lte('start_date', dateStr);
+    const q2 = q1.lte('start_date', dateStr);
     if (typeof q2?.gte !== 'function') return false;
-    const q3: any = q2.gte('end_date', dateStr);
+    const q3 = q2.gte('end_date', dateStr);
     if (typeof q3?.is !== 'function') return false;
-    const q4: any = q3.is('deleted_at', null);
-    const finalQuery = typeof q4?.limit === 'function' ? q4.limit(1) : q4;
+    const q4 = q3.is('deleted_at', null);
+    const finalQuery = typeof q4?.limit === 'function' ? q4.limit(1) : (q4 as unknown as PromiseLike<QueryResult<{ id: string; is_locked?: boolean | null }>>);
     const { data, error } = await finalQuery;
     if (error) {
         throw error;
@@ -172,20 +191,20 @@ export const attendanceAutoFillService = {
                 .in('student_id', chunk)
                 .gte('date', startDate)
                 .lte('date', endDate)
-                .is('deleted_at', null);
+                .is('deleted_at', null) as unknown as ChainableAttendanceQuery;
 
-            const probe: any = buildQuery();
-            const ordered: any = typeof probe?.order === 'function'
+            const probe = buildQuery();
+            const ordered = typeof probe?.order === 'function'
                 ? probe.order('id', { ascending: true })
                 : probe;
 
             if (typeof ordered?.range === 'function') {
                 const paged = await fetchAllPages<{ date: string }>((from, to) => {
-                    const q: any = buildQuery();
-                    const o: any = typeof q?.order === 'function'
+                    const q = buildQuery();
+                    const o = typeof q?.order === 'function'
                         ? q.order('id', { ascending: true })
                         : q;
-                    return o.range(from, to);
+                    return o.range!(from, to);
                 });
                 allRows.push(...paged);
             } else {

@@ -4,14 +4,30 @@ import { Modal } from '../../../ui/Modal';
 import { Button } from '../../../ui/Button';
 import { AspectSectionEditor } from '../AspectSectionEditor';
 import { AspectPointsSummary } from '../../../../services/bintangService';
+import type { UseBintangEvaluationReturn } from '../hooks/useBintangEvaluation';
+
+interface BintangModalViolationItem {
+  id?: string;
+  description: string;
+  points?: number;
+  date: string;
+  severity?: string | null;
+  bintangAspect?: string | null;
+  category?: string | null;
+  recorder_name?: string | null;
+  recorded_by_name?: string | null;
+  context_notes?: string | null;
+  follow_up_notes?: string | null;
+  follow_up_status?: string | null;
+}
 
 interface BintangEvaluationModalProps {
   isOpen: boolean;
   onClose: () => void;
-  evalHook: any;
+  evalHook: UseBintangEvaluationReturn;
   getAspectSummary: (studentId: string) => AspectPointsSummary;
-  studentViolationsMap: Map<string, any[]>;
-  studentQuizMap: Map<string, any>;
+  studentViolationsMap: Map<string, BintangModalViolationItem[]>;
+  studentQuizMap: Map<string, { totalPoints: number }>;
   studentAttitudeMap: Record<string, { spiritual?: string; social?: string }>;
   isSemesterLocked?: boolean;
 }
@@ -68,7 +84,7 @@ export const BintangEvaluationModal: React.FC<BintangEvaluationModalProps> = ({
           formValue={evalHook.formData.adab_score}
           notesValue={evalHook.formData.adab_notes}
           onScoreChange={(val) => evalHook.handleAspectScoreChange('ADAB', val)}
-          onNotesChange={(val) => evalHook.setFormData((prev: any) => ({
+          onNotesChange={(val) => evalHook.setFormData((prev) => ({
             ...prev,
             adab_notes: val,
             manual_aspects: Array.from(new Set([...(prev.manual_aspects || []), 'CUSTOM_ADAB_NOTES'])),
@@ -84,7 +100,7 @@ export const BintangEvaluationModal: React.FC<BintangEvaluationModalProps> = ({
           formValue={evalHook.formData.kedisiplinan_score}
           notesValue={evalHook.formData.kedisiplinan_notes}
           onScoreChange={(val) => evalHook.handleAspectScoreChange('KEDISIPLINAN', val)}
-          onNotesChange={(val) => evalHook.setFormData((prev: any) => ({
+          onNotesChange={(val) => evalHook.setFormData((prev) => ({
             ...prev,
             kedisiplinan_notes: val,
             manual_aspects: Array.from(new Set([...(prev.manual_aspects || []), 'CUSTOM_KEDIS_NOTES'])),
@@ -100,7 +116,7 @@ export const BintangEvaluationModal: React.FC<BintangEvaluationModalProps> = ({
           formValue={evalHook.formData.kerapian_score}
           notesValue={evalHook.formData.kerapian_notes}
           onScoreChange={(val) => evalHook.handleAspectScoreChange('KERAPIAN', val)}
-          onNotesChange={(val) => evalHook.setFormData((prev: any) => ({
+          onNotesChange={(val) => evalHook.setFormData((prev) => ({
             ...prev,
             kerapian_notes: val,
             manual_aspects: Array.from(new Set([...(prev.manual_aspects || []), 'CUSTOM_KERAPIAN_NOTES'])),
@@ -172,7 +188,7 @@ export const BintangEvaluationModal: React.FC<BintangEvaluationModalProps> = ({
               className="w-full bg-white dark:bg-slate-900/50 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-slate-800 dark:text-slate-200 text-sm focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 leading-relaxed"
               rows={4}
               value={evalHook.formData.catatan_wali}
-              onChange={(e) => evalHook.setFormData((prev: any) => ({
+              onChange={(e) => evalHook.setFormData((prev) => ({
                 ...prev,
                 catatan_wali: e.target.value,
                 manual_aspects: Array.from(new Set([...(prev.manual_aspects || []), 'CUSTOM_CATATAN_WALI'])),

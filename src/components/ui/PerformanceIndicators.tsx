@@ -49,11 +49,21 @@ export const useNetworkStatus = (): NetworkStatus => {
         quality: 'good',
     });
 
+    interface NetworkInformationLike extends EventTarget {
+        effectiveType?: NetworkStatus['effectiveType'];
+        downlink?: number;
+        rtt?: number;
+    }
+    type NavigatorWithConnection = Navigator & {
+        connection?: NetworkInformationLike;
+        mozConnection?: NetworkInformationLike;
+        webkitConnection?: NetworkInformationLike;
+    };
+
     useEffect(() => {
+        const nav = navigator as NavigatorWithConnection;
         const updateNetworkStatus = () => {
-            const connection = (navigator as any).connection ||
-                (navigator as any).mozConnection ||
-                (navigator as any).webkitConnection;
+            const connection = nav.connection || nav.mozConnection || nav.webkitConnection;
 
             let effectiveType: NetworkStatus['effectiveType'] = 'unknown';
             let downlink = 10;
@@ -91,7 +101,7 @@ export const useNetworkStatus = (): NetworkStatus => {
         window.addEventListener('online', updateNetworkStatus);
         window.addEventListener('offline', updateNetworkStatus);
 
-        const connection = (navigator as any).connection;
+        const connection = nav.connection;
         if (connection) {
             connection.addEventListener('change', updateNetworkStatus);
         }
@@ -214,7 +224,7 @@ interface SyncItem {
     id: string;
     type: 'create' | 'update' | 'delete';
     entity: string;
-    data: any;
+    data: unknown;
     createdAt: Date;
     retryCount: number;
     status: 'pending' | 'syncing' | 'failed';

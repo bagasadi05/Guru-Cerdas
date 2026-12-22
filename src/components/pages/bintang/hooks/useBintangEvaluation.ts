@@ -36,6 +36,50 @@ export interface EvaluationFormData {
 
 type ToastFn = { success: (msg: string) => void; error: (msg: string) => void };
 
+export interface BintangUserLike {
+    id: string;
+    name?: string | null;
+    avatarUrl?: string | null;
+    email?: string;
+    user_metadata?: {
+        full_name?: string | null;
+        name?: string | null;
+        avatar_url?: string | null;
+    } | null;
+}
+
+export interface BintangStudentLike {
+    id: string;
+    name: string;
+    gender?: string | null;
+    classes?: { name?: string | null } | null;
+    class_id?: string | null;
+}
+
+export interface BintangEvaluationRecord {
+    id: string;
+    student_id: string;
+    month: string;
+    adab_score: string | null;
+    kedisiplinan_score: string | null;
+    kerapian_score: string | null;
+    adab_notes: string | null;
+    kedisiplinan_notes: string | null;
+    kerapian_notes: string | null;
+    catatan_wali: string | null;
+    is_published: boolean;
+    evaluator_id: string;
+    manual_aspects?: string[] | null;
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+    if (error instanceof Error && error.message) return error.message;
+    if (error && typeof error === 'object' && 'message' in error && typeof (error as { message?: unknown }).message === 'string') {
+        return (error as { message: string }).message || fallback;
+    }
+    return fallback;
+}
+
 export interface UseBintangEvaluationOptions {
     toast: ToastFn;
     confirmPublish: (opts: {
@@ -55,15 +99,9 @@ export interface UseBintangEvaluationOptions {
     }) => Promise<boolean>;
     fetchData: () => Promise<void>;
     selectedMonth: string;
-    user: any;
-    students: Array<{ id: string; name: string; gender?: string | null }>;
-    evaluations: Array<{
-        id: string; student_id: string; month: string;
-        adab_score: string | null; kedisiplinan_score: string | null; kerapian_score: string | null;
-        adab_notes: string | null; kedisiplinan_notes: string | null; kerapian_notes: string | null;
-        catatan_wali: string | null; is_published: boolean; evaluator_id: string;
-        manual_aspects?: string[] | null;
-    }>;
+    user: BintangUserLike | null | undefined;
+    students: BintangStudentLike[];
+    evaluations: BintangEvaluationRecord[];
     selectedClass: string;
     /** Getter function for quiz points — avoids TDZ issues with computed values */
     getStudentQuizPoints?: (studentId: string) => number;
@@ -83,7 +121,7 @@ export interface UseBintangEvaluationReturn {
     // State
     isEditModalOpen: boolean;
     setIsEditModalOpen: (v: boolean) => void;
-    editingStudent: any;
+    editingStudent: BintangStudentLike | null;
     formData: EvaluationFormData;
     setFormData: React.Dispatch<React.SetStateAction<EvaluationFormData>>;
     isSubmitting: boolean;
@@ -96,14 +134,14 @@ export interface UseBintangEvaluationReturn {
     downloadProgress: { current: number; total: number } | null;
 
     // Getters
-    getEvaluationForStudent: (studentId: string) => any;
+    getEvaluationForStudent: (studentId: string) => BintangEvaluationRecord | undefined;
     evalStats: { filled: number; published: number; total: number };
 
     // Handlers
-    handleOpenEditModal: (student: any, getAspectSummary: (id: string) => AspectPointsSummary) => void;
+    handleOpenEditModal: (student: BintangStudentLike, getAspectSummary: (id: string) => AspectPointsSummary) => void;
     handleAspectScoreChange: (aspectKey: 'ADAB' | 'KEDISIPLINAN' | 'KERAPIAN', newScore: BintangGrade) => void;
     handleResetAspectNote: (aspectKey: 'ADAB' | 'KEDISIPLINAN' | 'KERAPIAN') => void;
-    handleRegenerateHomeroomNote: (student: any, getAspectSummary: (id: string) => AspectPointsSummary) => void;
+    handleRegenerateHomeroomNote: (student: BintangStudentLike | null, getAspectSummary: (id: string) => AspectPointsSummary) => void;
     handleSaveEvaluation: (e: React.FormEvent, getAspectSummary: (id: string) => AspectPointsSummary) => Promise<void>;
     handleGenerateAll: (getAspectSummary: (id: string) => AspectPointsSummary) => Promise<void>;
     handlePublish: () => Promise<void>;
@@ -210,7 +248,7 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
     } = options;
 
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-    const [editingStudent, setEditingStudent] = useState<any>(null);
+    const [editingStudent, setEditingStudent] = useState<BintangStudentLike | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isPublishing, setIsPublishing] = useState(false);
     const [isUnpublishing, setIsUnpublishing] = useState(false);
@@ -332,7 +370,7 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
     // Handlers
 
     const handleOpenEditModal = useCallback(
-        (student: any, getAspectSummary: (id: string) => AspectPointsSummary) => {
+        (student: BintangStudentLike, getAspectSummary: (id: string) => AspectPointsSummary) => {
             const baseDraft = resolveEvaluationDraft(getEvaluationForStudent(student.id), getAspectSummary(student.id), {
                 studentName: student.name,
                 studentGender: student.gender,
@@ -480,7 +518,7 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
     );
 
     const handleRegenerateHomeroomNote = useCallback(
-        (student: any, _getAspectSummary: (id: string) => AspectPointsSummary) => {
+        (student: BintangStudentLike | null, _getAspectSummary: (id: string) => AspectPointsSummary) => {
             if (!student) return;
             const activePts = getStudentQuizPoints?.(student.id) || 0;
             const studentVios = getStudentViolations?.(student.id) || [];
@@ -582,9 +620,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                 toast.success('Rapor BINTANG berhasil disimpan');
                 setIsEditModalOpen(false);
                 await fetchData();
-            } catch (error: any) {
+            } catch (error: unknown) {
                 console.error(error);
-                toast.error(error?.message || 'Gagal menyimpan rapor');
+                toast.error(getErrorMessage(error, 'Gagal menyimpan rapor'));
             } finally {
                 isSubmittingRef.current = false;
                 setIsSubmitting(false);
@@ -636,9 +674,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     ? `Rapor ${targets.length} siswa berhasil dibuat. ${skipped} rapor yang sudah terbit tidak diubah.`
                     : `Rapor ${targets.length} siswa berhasil dibuat`);
                 await fetchData();
-            } catch (error: any) {
+            } catch (error: unknown) {
                 console.error(error);
-                toast.error(error?.message || 'Gagal generate rapor otomatis');
+                toast.error(getErrorMessage(error, 'Gagal generate rapor otomatis'));
             } finally {
                 isGeneratingRef.current = false;
                 setIsGenerating(false);
@@ -677,9 +715,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     await bintangService.publishEvaluations(selectedClass, selectedMonth);
                     toast.success('Rapor BINTANG berhasil dipublikasikan');
                     await fetchData();
-                } catch (error: any) {
+                } catch (error: unknown) {
                     console.error(error);
-                    toast.error(error?.message || 'Gagal mempublikasikan rapor');
+                    toast.error(getErrorMessage(error, 'Gagal mempublikasikan rapor'));
                 } finally {
                     isPublishingRef.current = false;
                     setIsPublishing(false);
@@ -708,9 +746,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     await bintangService.unpublishEvaluations(selectedClass, selectedMonth);
                     toast.success('Publikasi rapor berhasil dibatalkan. Rapor kembali ke status Draft.');
                     await fetchData();
-                } catch (error: any) {
+                } catch (error: unknown) {
                     console.error(error);
-                    toast.error(error?.message || 'Gagal membatalkan publikasi rapor');
+                    toast.error(getErrorMessage(error, 'Gagal membatalkan publikasi rapor'));
                 } finally {
                     isUnpublishingRef.current = false;
                     setIsUnpublishing(false);
@@ -742,9 +780,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                     await bintangService.unpublishSingleEvaluation(ev.id);
                     toast.success(`Rapor untuk ${displayName} dikembalikan ke Draft`);
                     await fetchData();
-                } catch (error: any) {
+                } catch (error: unknown) {
                     console.error(error);
-                    toast.error(error?.message || 'Gagal membatalkan publikasi rapor');
+                    toast.error(getErrorMessage(error, 'Gagal membatalkan publikasi rapor'));
                 } finally {
                     isUnpublishingRef.current = false;
                     setUnpublishingStudentId(null);
@@ -771,9 +809,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
                         : null,
                 });
                 toast.success('Rapor Bintang berhasil diunduh');
-            } catch (error: any) {
+            } catch (error: unknown) {
                 console.error('Error downloading PDF:', error);
-                toast.error(error.message || 'Gagal mengunduh PDF');
+                toast.error(getErrorMessage(error, 'Gagal mengunduh PDF'));
             } finally {
                 setDownloadingStudentId(null);
             }
@@ -805,9 +843,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
             });
             setDownloadProgress(null);
             toast.success('Rapor Kelas berhasil diunduh');
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Error downloading PDF:', error);
-            toast.error(error.message || 'Gagal mengunduh PDF');
+            toast.error(getErrorMessage(error, 'Gagal mengunduh PDF'));
             setDownloadProgress(null);
         } finally {
             isDownloadingClassRef.current = false;
@@ -844,9 +882,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
             setDownloadProgress(null);
             toast.success(`Rapor ${studentIds.length} siswa berhasil diunduh`);
             return true;
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Error downloading bulk PDF:', error);
-            toast.error(error.message || 'Gagal mengunduh PDF');
+            toast.error(getErrorMessage(error, 'Gagal mengunduh PDF'));
             setDownloadProgress(null);
             return false;
         } finally {
@@ -944,9 +982,9 @@ export function useBintangEvaluation(options: UseBintangEvaluationOptions): UseB
 
             toast.success(`Data BINTANG (${effectiveStudents.length} siswa) berhasil diexport ke Excel`);
             return true;
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Error exporting Excel:', error);
-            toast.error(error.message || 'Gagal export Excel');
+            toast.error(getErrorMessage(error, 'Gagal export Excel'));
             return false;
         } finally {
             isExportingExcelRef.current = false;

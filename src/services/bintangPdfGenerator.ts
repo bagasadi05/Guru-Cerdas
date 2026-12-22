@@ -1,7 +1,7 @@
 import type jsPDF from 'jspdf';
 import { getAutoTable } from '../utils/dynamicImports';
 import { addPdfHeader, ensureLogosLoaded } from '../utils/pdfHeaderUtils';
-import { BintangGrade, calculateAspectPoints, bintangService } from './bintangService';
+import { BintangGrade, calculateAspectPoints, bintangService, type BintangEvaluation } from './bintangService';
 import { supabase } from './supabase';
 import { formatExportDate } from '../utils/exportFormatUtils';
 import { formatDegreeProperly } from '../utils/greetingUtils';
@@ -51,14 +51,20 @@ function fitTextWithEllipsis(targetDoc: jsPDF, text: string, maxWidth: number): 
     return trimmed ? trimmed + ellipsis : ellipsis;
 }
 
+interface OrderedRangeQuery<T> {
+    order: (column: string, opts: { ascending: boolean }) => {
+        range: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>;
+    };
+}
+
 async function fetchChunkedPdfRows<T>(
     ids: string[],
-    buildQuery: (chunk: string[]) => any
+    buildQuery: (chunk: string[]) => unknown
 ): Promise<T[]> {
     const results: T[] = [];
     for (const chunk of chunkArray(ids, PDF_CHUNK_SIZE)) {
         const paged = await fetchAllPages<T>(
-            (from, to) => buildQuery(chunk).order('id', { ascending: true }).range(from, to),
+            (from, to) => (buildQuery(chunk) as OrderedRangeQuery<T>).order('id', { ascending: true }).range(from, to),
             SUPABASE_PAGE_SIZE
         );
         results.push(...paged);
@@ -102,9 +108,17 @@ export const generateBintangReportPdf = async (
     doc: jsPDF,
     reports: Array<{
         student: { id: string; name?: string | null; classes?: { name?: string | null } | null; nis?: string | null; nisn?: string | null; class_id?: string | null; access_code?: string | null };
-        evaluation: Record<string, string | number | boolean | null> | null;
-        aspects: any;
-        violations?: { date: string; description: string; points: number; severity?: string }[];
+        evaluation: Record<string, string | number | boolean | string[] | null> | null;
+        aspects: Record<'ADAB' | 'KEDISIPLINAN' | 'KERAPIAN', { grade: string; points?: number; count?: number; effectivePoints?: number }>;
+        violations?: {
+            date: string;
+            description: string;
+            points: number;
+            severity?: string | null;
+            context_notes?: string | null;
+            follow_up_notes?: string | null;
+            follow_up_status?: string | null;
+        }[];
         quizPoints?: { quiz_name?: string | null; category?: string | null; points: number }[];
         attitude?: { spiritual?: string; social?: string };
         teacherName?: string;
@@ -497,7 +511,7 @@ export const generateBintangReportPdf = async (
             currentY += noVioBoxHeight + sectionGap;
         } else {
             const totalPoin = report.violations.reduce((sum, v) => sum + (Number(v.points) || 0), 0);
-            const viosData = report.violations.map((v: any, idx: number) => {
+            const viosData = report.violations.map((v, idx: number) => {
                 const parsed = parseLocalDate(v.date);
                 const vDate = parsed
                     ? parsed.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -1045,9 +1059,34 @@ export const downloadBintangReportAction = async ({
     const monthStart = `${month}-01`;
     const monthEnd = `${nextYear}-${nextMonthNum.toString().padStart(2, '0')}-01`;
 
+    interface PdfViolationRow {
+        id: string;
+        student_id: string;
+        description: string;
+        points: number;
+        date: string;
+        created_at: string;
+        severity?: string | null;
+        context_notes?: string | null;
+        follow_up_notes?: string | null;
+        follow_up_status?: string | null;
+    }
+
+    interface PdfQuizRow {
+        id: string;
+        student_id: string;
+        quiz_name: string | null;
+        subject: string | null;
+        points: number;
+        category: string | null;
+        quiz_date: string | null;
+        created_at: string;
+        semester_id: string | null;
+    }
+
     const [allEvals, rawVios, rawQuiz, attitudeMap] = await Promise.all([
         studentIds.length > 0
-            ? fetchChunkedPdfRows<any>(
+            ? fetchChunkedPdfRows<BintangEvaluation>(
                 studentIds,
                 (ids) => supabase
                     .from('bintang_monthly_evaluations')
@@ -1055,9 +1094,9 @@ export const downloadBintangReportAction = async ({
                     .in('student_id', ids)
                     .eq('month', month)
             )
-            : Promise.resolve([] as any[]),
+            : Promise.resolve([] as BintangEvaluation[]),
         studentIds.length > 0
-            ? fetchChunkedPdfRows<any>(
+            ? fetchChunkedPdfRows<PdfViolationRow>(
                 studentIds,
                 (ids) => supabase
                     .from('violations')
@@ -1068,9 +1107,9 @@ export const downloadBintangReportAction = async ({
                     .is('deleted_at', null)
                     .order('date', { ascending: true })
             )
-            : Promise.resolve([] as any[]),
+            : Promise.resolve([] as PdfViolationRow[]),
         studentIds.length > 0
-            ? fetchChunkedPdfRows<any>(
+            ? fetchChunkedPdfRows<PdfQuizRow>(
                 studentIds,
                 (ids) => supabase
                     .from('quiz_points')
@@ -1081,7 +1120,7 @@ export const downloadBintangReportAction = async ({
                     .lt('quiz_date', monthEnd)
                     .order('quiz_date', { ascending: true })
             )
-            : Promise.resolve([] as any[]),
+            : Promise.resolve([] as PdfQuizRow[]),
         studentIds.length > 0
             ? bintangService.getAttitudeMapForStudentsInMonth(studentIds, month)
             : Promise.resolve({} as Record<string, { spiritual?: string; social?: string }>),
@@ -1090,7 +1129,7 @@ export const downloadBintangReportAction = async ({
     const allVios = dedupeViolations(rawVios);
     const allQuiz = dedupeQuizPoints(rawQuiz);
 
-    const viosByStudent = new Map<string, any[]>();
+    const viosByStudent = new Map<string, PdfViolationRow[]>();
     for (const v of allVios) {
         const list = viosByStudent.get(v.student_id) || [];
         list.push(v);
@@ -1102,7 +1141,7 @@ export const downloadBintangReportAction = async ({
     }
 
     for (const student of studentsToFetch) {
-        const currentEval = allEvals.find((e: any) => e.student_id === student.id && e.month === month) || null;
+        const currentEval = allEvals.find((e) => e.student_id === student.id && e.month === month) || null;
         const vios = viosByStudent.get(student.id) || [];
         const totalQuizPoints = quizByStudent.get(student.id) || 0;
         const aspects = calculateAspectPoints(vios, totalQuizPoints);

@@ -7,6 +7,8 @@
  * @module utils/promesPdfExport
  */
 
+import type jsPDF from 'jspdf';
+import type { CellInput, Styles } from 'jspdf-autotable';
 import { getJsPDF, getAutoTable } from './dynamicImports';
 import { addOfficialMadrasahKop, ensureLogosLoaded } from './pdfHeaderUtils';
 import { toSafeFileName } from './perangkatAjarPackage';
@@ -16,6 +18,8 @@ import type {
   KaldikWeek,
   MatrixCell,
 } from '../types/perangkatAjar';
+
+type JsPdfWithAutoTable = jsPDF & { lastAutoTable?: { finalY?: number } };
 
 export interface ExportPromesPdfOptions {
   identity: DocumentIdentity;
@@ -131,7 +135,7 @@ export async function exportPromesToPdf({
 
   // Column styles: fixed proportional widths for 35 columns
   // Brings TP & Materi Pokok close together (56mm & 34mm) without excess whitespace
-  const columnStyles: Record<number, any> = {
+  const columnStyles: Record<number, Partial<Styles>> = {
     0: { cellWidth: 7 },   // No
     1: { cellWidth: 26 },  // Elemen
     2: { cellWidth: 56 },  // TP (compact, directly adjacent to Materi Pokok)
@@ -144,7 +148,7 @@ export async function exportPromesToPdf({
   }
 
   // Tier 1 Header
-  const headRow1: any[] = [
+  const headRow1: CellInput[] = [
     { content: 'No', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
     { content: identity.curriculum === 'K13' ? 'KI / KD' : 'Elemen', rowSpan: 2, styles: { valign: 'middle' } },
     { content: 'Tujuan Pembelajaran (TP)', rowSpan: 2, styles: { valign: 'middle' } },
@@ -153,12 +157,12 @@ export async function exportPromesToPdf({
     ...monthNames.map((monthName) => ({
       content: monthName.toUpperCase(),
       colSpan: 5,
-      styles: { halign: 'center', fontStyle: 'bold', fontSize: 7 },
+      styles: { halign: 'center' as const, fontStyle: 'bold' as const, fontSize: 7 },
     })),
   ];
 
   // Tier 2 Header (Weeks 1-5 per month)
-  const headRow2: any[] = [];
+  const headRow2: CellInput[] = [];
   monthNames.forEach((_, mIdx) => {
     [1, 2, 3, 4, 5].forEach((w) => {
       const kaldikMonth = semesterNumber === 1 ? mIdx + 7 : mIdx + 1;
@@ -180,10 +184,10 @@ export async function exportPromesToPdf({
   });
 
   // Table Body Rows
-  const tableBody: any[][] = [];
+  const tableBody: CellInput[][] = [];
 
   currentPromesItems.forEach((item, idx) => {
-    const row: any[] = [
+    const row: CellInput[] = [
       { content: String(idx + 1), styles: { halign: 'center' } },
       item.elementOrDomain || '-',
       `${item.learningObjectiveCode}: ${item.learningObjectiveText}`,
@@ -226,7 +230,7 @@ export async function exportPromesToPdf({
   });
 
   // Summary Row (Weekly totals)
-  const summaryRow: any[] = [
+  const summaryRow: CellInput[] = [
     {
       content: 'JUMLAH ALOKASI JP MINGGUAN',
       colSpan: 4,
@@ -292,7 +296,7 @@ export async function exportPromesToPdf({
     tableLineWidth: 0.25,
   });
 
-  const finalTableY = (doc as any).lastAutoTable?.finalY ?? y + 60;
+  const finalTableY = (doc as JsPdfWithAutoTable).lastAutoTable?.finalY ?? y + 60;
 
   // Footnote legend
   doc.setFontSize(6.5);
@@ -325,7 +329,7 @@ export async function exportPromesToPdf({
 
 /** Draw dual signature block */
 function drawSignatures(
-  doc: any,
+  doc: jsPDF,
   margin: number,
   pageWidth: number,
   startY: number,

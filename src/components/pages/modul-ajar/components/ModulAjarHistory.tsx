@@ -15,22 +15,23 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { useTranslation } from '../../../../utils/i18n';
+import type { LessonPlanListItem } from '../hooks/useModulAjarHistory';
 
 interface ModulAjarHistoryProps {
-  history: any[];
+  history: LessonPlanListItem[];
   isLoading: boolean;
   error?: string | null;
-  onRestore: (plan: any) => void;
+  onRestore: (plan: LessonPlanListItem) => void;
   onDelete: (id: string, e: React.MouseEvent) => void;
-  onExportPdf?: (item: any, e: React.MouseEvent) => void;
-  onExportWord?: (item: any, e: React.MouseEvent) => void;
-  onDuplicate?: (item: any, e: React.MouseEvent) => void;
+  onExportPdf?: (item: LessonPlanListItem, e: React.MouseEvent) => void;
+  onExportWord?: (item: LessonPlanListItem, e: React.MouseEvent) => void;
+  onDuplicate?: (item: LessonPlanListItem, e: React.MouseEvent) => void;
   /** `${lessonPlanId}:pdf` or `${lessonPlanId}:docx` while that export is running. */
   exportingKey?: string | null;
 }
 
 /** Regenerating a topic adds a version; these fields identify the document. */
-const documentKey = (item: any) =>
+const documentKey = (item: LessonPlanListItem) =>
   [item.document_type, item.identity?.mapel, item.identity?.topik, item.identity?.kelas]
     .map((v) => String(v ?? '').trim().toLowerCase())
     .join('|');
@@ -93,7 +94,7 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
 
   // History is newest first, so the first item of each group is the latest version.
   const groups = useMemo(() => {
-    const byKey = new Map<string, any[]>();
+    const byKey = new Map<string, LessonPlanListItem[]>();
     filteredHistory.forEach((item) => {
       const key = documentKey(item);
       const group = byKey.get(key);
@@ -103,7 +104,7 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
     return Array.from(byKey, ([key, items]) => ({ key, latest: items[0], older: items.slice(1) }));
   }, [filteredHistory]);
 
-  const renderActions = (item: any, compact = false) => {
+  const renderActions = (item: LessonPlanListItem, compact = false) => {
     const isExportingPdf = exportingKey === `${item.id}:pdf`;
     const isExportingWord = exportingKey === `${item.id}:docx`;
     const iconClass = compact ? 'w-3.5 h-3.5' : 'w-4 h-4';
@@ -350,7 +351,7 @@ export const ModulAjarHistory: React.FC<ModulAjarHistoryProps> = ({
                     </button>
                     {isExpanded && (
                       <ul className="mt-1 space-y-1">
-                        {older.map((version: any) => (
+                        {older.map((version) => (
                           <li
                             key={version.id}
                             className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60"

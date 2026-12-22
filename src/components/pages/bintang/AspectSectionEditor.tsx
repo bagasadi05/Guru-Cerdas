@@ -14,9 +14,9 @@ interface AspectSectionEditorProps {
     onScoreChange: (value: BintangGrade) => void;
     onNotesChange: (value: string) => void;
     onResetNotes?: () => void;
-    editingStudent: any;
+    editingStudent: { id: string } | null;
     getAspectSummary: (studentId: string) => AspectPointsSummary;
-    studentViolations: StudentViolationSummaryItem[];
+    studentViolations: Array<Omit<StudentViolationSummaryItem, 'bintangAspect'> & { bintangAspect?: string | null }>;
 }
 
 export const AspectSectionEditor: React.FC<AspectSectionEditorProps> = ({

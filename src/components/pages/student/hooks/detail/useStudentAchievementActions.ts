@@ -8,15 +8,16 @@ import {
 import achievementService from '../../../../../services/achievementService';
 import { useSemester } from '../../../../../contexts/SemesterContext';
 import type { AchievementFormValues } from '../../schemas';
+import type { ModalState } from '../../types';
 
 const LOCKED_SEMESTER_ERROR = 'Semester ini sedang terkunci dan tidak dapat diubah.';
 
 interface UseStudentAchievementActionsParams {
     studentId?: string;
-    modalState: any;
-    setModalState: React.Dispatch<React.SetStateAction<any>>;
+    modalState: ModalState;
+    setModalState: React.Dispatch<React.SetStateAction<ModalState>>;
     selectedSemesterId: string | null;
-    toast: any;
+    toast: { error: (msg: string) => void; success?: (msg: string) => void };
     isLocked?: (idOrDate: string | Date) => boolean;
 }
 
@@ -57,7 +58,7 @@ export function useStudentAchievementActions({
     };
 
     const handleDeleteAchievement = (id: string) => {
-        const existingAchievement = achievements.find((a: any) => a.id === id);
+        const existingAchievement = achievements.find((a) => a.id === id);
         if (isSemesterLocked(existingAchievement?.semester_id || selectedSemesterId, existingAchievement?.date)) {
             toast.error(LOCKED_SEMESTER_ERROR);
             return;
@@ -67,7 +68,9 @@ export function useStudentAchievementActions({
             title: 'Konfirmasi Hapus',
             message: 'Apakah Anda yakin ingin menghapus data prestasi ini secara permanen beserta file sertifikatnya?',
             onConfirm: () => {
-                setModalState((prev: any) => ({ ...prev, isPending: true }));
+                setModalState((prev) =>
+                    prev.type === 'confirmDelete' ? { ...prev, isPending: true } : prev
+                );
                 deleteAchievementMutation.mutate(id);
             },
             isPending: false,
@@ -79,18 +82,19 @@ export function useStudentAchievementActions({
     ) => {
         if (!studentId) return;
 
-        const isEditMode = modalState.type === 'achievement' && modalState.mode === 'edit' && !!modalState.data?.id;
-        const existingSemesterId = isEditMode ? modalState.data?.semester_id : null;
+        const editData = modalState.type === 'achievement' && modalState.mode === 'edit' ? modalState.data : undefined;
+        const isEditMode = Boolean(editData?.id);
+        const existingSemesterId = editData?.semester_id ?? null;
         const targetSemesterId = existingSemesterId || selectedSemesterId || null;
 
-        if (isSemesterLocked(targetSemesterId, data.date) || (isEditMode && isSemesterLocked(existingSemesterId, modalState.data?.date))) {
+        if (isSemesterLocked(targetSemesterId, data.date) || (isEditMode && isSemesterLocked(existingSemesterId, editData?.date))) {
             toast.error(LOCKED_SEMESTER_ERROR);
             return;
         }
 
-        const oldCertificateUrl: string | null = isEditMode ? modalState.data?.certificate_url || null : null;
+        const oldCertificateUrl: string | null = editData?.certificate_url || null;
         let certificateUrl: string | null = oldCertificateUrl;
-        let certificateName: string | null = isEditMode ? modalState.data?.certificate_name || null : null;
+        let certificateName: string | null = editData?.certificate_name || null;
         let shouldDeleteOldFile = false;
 
         if (data.evidence_file) {
@@ -100,8 +104,9 @@ export function useStudentAchievementActions({
                 certificateUrl = uploadResult.publicUrl;
                 certificateName = data.evidence_file.name;
                 shouldDeleteOldFile = !!oldCertificateUrl && oldCertificateUrl !== uploadResult.publicUrl;
-            } catch (error: any) {
-                toast.error(`Gagal mengunggah file: ${error.message}`);
+            } catch (error: unknown) {
+                const msg = error instanceof Error ? error.message : 'Terjadi kesalahan';
+                toast.error(`Gagal mengunggah file: ${msg}`);
                 setFileActionStatus('idle');
                 return;
             }
@@ -135,9 +140,9 @@ export function useStudentAchievementActions({
         };
 
         try {
-            if (isEditMode) {
+            if (isEditMode && editData?.id) {
                 await updateAchievementMutation.mutateAsync({
-                    id: modalState.data.id,
+                    id: editData.id,
                     payload,
                 });
             } else {
@@ -148,7 +153,7 @@ export function useStudentAchievementActions({
                 setFileActionStatus('deleting');
                 try {
                     await achievementService.removeCertificate(oldCertificateUrl);
-                } catch (delErr: any) {
+                } catch (delErr: unknown) {
                     console.error('Failed to delete old achievement certificate:', delErr);
                 }
             }

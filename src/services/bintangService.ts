@@ -9,6 +9,28 @@ import type {
   BintangEvaluationInsert
 } from '../types/database';
 
+type MentoringRow = Database['public']['Tables']['bintang_mentoring_logs']['Row'];
+type ObservationRow = Database['public']['Tables']['bintang_daily_observations']['Row'];
+type ViolationDbRow = Database['public']['Tables']['violations']['Row'];
+type ViolationWithStudentRow = ViolationDbRow & { students: { name: string } | null };
+type StudentViolationDetailRow = Pick<
+  ViolationDbRow,
+  'id' | 'student_id' | 'user_id' | 'description' | 'points' | 'date' | 'severity' | 'context_notes' | 'follow_up_notes' | 'follow_up_status' | 'created_at'
+>;
+type QuizPointDbRow = Database['public']['Tables']['quiz_points']['Row'];
+type EvaluationDbRow = Database['public']['Tables']['bintang_monthly_evaluations']['Row'];
+export type BintangEvaluation = EvaluationDbRow;
+type AttitudeDbRow = Database['public']['Tables']['attitude_records']['Row'];
+
+interface ChunkableQuery<T> extends PromiseLike<{ data: T[] | null; error: unknown }> {
+  order?: (column: string, opts: { ascending: boolean }) => {
+    range: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>;
+  };
+  range?: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>;
+}
+
+type LockQueryResult = PromiseLike<{ data: Array<{ is_locked?: boolean | null }> | null; error: unknown }> | null | undefined;
+
 const STUDENT_ID_CHUNK_SIZE = 100;
 const SEMESTER_LOCKED_MESSAGE = 'Semester sedang terkunci dan data Program Bintang tidak dapat diubah.';
 
@@ -40,16 +62,16 @@ function parseLocalDate(dateStr: string): Date {
  */
 async function fetchChunkedRows<T>(
   ids: string[],
-  buildQuery: (idChunk: string[]) => any,
+  buildQuery: (idChunk: string[]) => unknown,
   chunkSize: number = STUDENT_ID_CHUNK_SIZE
 ): Promise<T[]> {
   const chunks = chunkArray(ids, chunkSize);
   const results: T[] = [];
   for (const chunk of chunks) {
-    const baseQuery = buildQuery(chunk);
+    const baseQuery = buildQuery(chunk) as ChunkableQuery<T>;
     if (baseQuery && typeof baseQuery.order === 'function' && typeof baseQuery.range === 'function') {
       const paged = await fetchAllPages<T>(
-        (from, to) => buildQuery(chunk).order('id', { ascending: true }).range(from, to),
+        (from, to) => (buildQuery(chunk) as ChunkableQuery<T>).order!('id', { ascending: true }).range(from, to),
         SUPABASE_PAGE_SIZE
       );
       results.push(...paged);
@@ -62,18 +84,18 @@ async function fetchChunkedRows<T>(
   return results;
 }
 
-async function isLockedByQuery(queryFn: () => any): Promise<boolean> {
+async function isLockedByQuery(queryFn: () => unknown): Promise<boolean> {
   try {
-    const query = queryFn();
+    const query = queryFn() as LockQueryResult;
     if (!query) return false;
     const { data, error } = await query;
     if (error) {
       throw error;
     }
-    return Boolean(Array.isArray(data) && data.some((s: any) => Boolean(s?.is_locked)));
-  } catch (err: any) {
+    return Boolean(Array.isArray(data) && data.some((s) => Boolean(s?.is_locked)));
+  } catch (err: unknown) {
     // Only skip safely in unit tests where supabase.from('semesters') is unmocked.
-    const msg = String(err?.message || '');
+    const msg = err instanceof Error ? err.message : String((err as { message?: unknown })?.message || '');
     if (msg.includes('is not a function') || msg.includes('Cannot read properties of undefined')) {
       return false;
     }
@@ -354,7 +376,7 @@ export const bintangService = {
     }
 
     if (studentIds) {
-      const rows = await fetchChunkedRows<any>(studentIds, (chunk) =>
+      const rows = await fetchChunkedRows<MentoringRow>(studentIds, (chunk) =>
         supabase
           .from('bintang_mentoring_logs')
           .select('*, students(name)')
@@ -369,7 +391,7 @@ export const bintangService = {
       .select('*, students(name)')
       .order('date', { ascending: false });
     if (baseQuery && typeof baseQuery.range === 'function') {
-      return fetchAllPages<any>(
+      return fetchAllPages<MentoringRow>(
         (from, to) =>
           supabase
             .from('bintang_mentoring_logs')
@@ -462,7 +484,7 @@ export const bintangService = {
     const monthRange = month ? getMonthDateRange(month) : null;
 
     if (studentIds) {
-      const rows = await fetchChunkedRows<any>(studentIds, (chunk) => {
+      const rows = await fetchChunkedRows<ObservationRow>(studentIds, (chunk) => {
         let q = supabase.from('bintang_daily_observations').select('*').in('student_id', chunk);
         if (monthRange) {
           q = q.gte('date', monthRange.startDate).lt('date', monthRange.endDate);
@@ -481,7 +503,7 @@ export const bintangService = {
     };
     const baseQuery = buildBase();
     if (baseQuery && typeof baseQuery.range === 'function') {
-      return fetchAllPages<any>(
+      return fetchAllPages<ObservationRow>(
         (from, to) => buildBase().order('id', { ascending: true }).range(from, to),
         SUPABASE_PAGE_SIZE
       );
@@ -523,7 +545,7 @@ export const bintangService = {
     const studentIds = classStudents?.map(s => s.id) || [];
     if (studentIds.length === 0) return [];
 
-    const rawViolations = await fetchChunkedRows<any>(studentIds, (chunk) =>
+    const rawViolations = await fetchChunkedRows<ViolationWithStudentRow>(studentIds, (chunk) =>
       supabase
         .from('violations')
         .select('id, student_id, user_id, date, description, context_notes, points, type, severity, semester_id, evidence_url, parent_notified, parent_notified_at, created_at, follow_up_status, follow_up_notes, students(name)')
@@ -535,8 +557,8 @@ export const bintangService = {
     );
 
     rawViolations.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-    const dedupedViolations = dedupeViolations(rawViolations as any);
-    const recorderIds = Array.from(new Set(dedupedViolations.map((v: any) => v.user_id).filter(Boolean)));
+    const dedupedViolations = dedupeViolations(rawViolations);
+    const recorderIds = Array.from(new Set(dedupedViolations.map((v) => v.user_id).filter(Boolean)));
     const recorderNames: Record<string, string> = {};
     if (recorderIds.length > 0) {
       try {
@@ -558,7 +580,7 @@ export const bintangService = {
       }
     }
 
-    return dedupedViolations.map((v: any) => {
+    return dedupedViolations.map((v) => {
       const recorderName = recorderNames[v.user_id] || null;
       return {
         ...v,
@@ -620,7 +642,7 @@ export const bintangService = {
     }
 
     const [rawVios, rawQuiz] = await Promise.all([
-      fetchChunkedRows<any>(targetStudentIds, (chunk) =>
+      fetchChunkedRows<Pick<ViolationDbRow, 'id' | 'student_id' | 'description' | 'points' | 'date' | 'created_at'>>(targetStudentIds, (chunk) =>
         supabase
           .from('violations')
           .select('id, semester_id, date, description, points, student_id, created_at')
@@ -629,7 +651,7 @@ export const bintangService = {
           .lt('date', endDate)
           .is('deleted_at', null)
       ),
-      fetchChunkedRows<any>(targetStudentIds, (chunk) =>
+      fetchChunkedRows<Pick<QuizPointDbRow, 'id' | 'student_id' | 'quiz_name' | 'subject' | 'points' | 'quiz_date' | 'created_at' | 'semester_id'>>(targetStudentIds, (chunk) =>
         supabase
           .from('quiz_points')
           .select('id, semester_id, quiz_name, subject, quiz_date, points, student_id, created_at')
@@ -640,8 +662,8 @@ export const bintangService = {
       ),
     ]);
 
-    const allVios = dedupeViolations(rawVios as any);
-    const allQuiz = dedupeQuizPoints(rawQuiz as any);
+    const allVios = dedupeViolations(rawVios);
+    const allQuiz = dedupeQuizPoints(rawQuiz);
 
     return months.map(month => {
       const d = parseLocalDate(`${month}-01`);
@@ -805,7 +827,7 @@ export const bintangService = {
       const studentIds = Array.from(new Set(sanitizedPayloads.map(p => p.student_id)));
       const quizDates = Array.from(new Set(sanitizedPayloads.map(p => p.quiz_date)));
 
-      const existingRows = await fetchChunkedRows<any>(studentIds, (chunk) =>
+      const existingRows = await fetchChunkedRows<Pick<QuizPointDbRow, 'student_id' | 'quiz_name' | 'quiz_date'>>(studentIds, (chunk) =>
         supabase
           .from('quiz_points')
           .select('id, student_id, quiz_date, quiz_name, subject')
@@ -883,9 +905,9 @@ export const bintangService = {
         .order('date', { ascending: false });
 
     const baseQuery = buildBase();
-    let data: any[];
+    let data: StudentViolationDetailRow[];
     if (baseQuery && typeof baseQuery.range === 'function') {
-      data = await fetchAllPages<any>(
+      data = await fetchAllPages<StudentViolationDetailRow>(
         (from, to) => buildBase().order('id', { ascending: true }).range(from, to),
         SUPABASE_PAGE_SIZE
       );
@@ -896,8 +918,8 @@ export const bintangService = {
     }
 
     // Same dedupe as the class view, so per-student counts match the dashboard.
-    const rawViolations = dedupeViolations((data || []) as any);
-    const recorderIds = Array.from(new Set(rawViolations.map((v: any) => v.user_id).filter(Boolean)));
+    const rawViolations = dedupeViolations(data || []);
+    const recorderIds = Array.from(new Set(rawViolations.map((v) => v.user_id).filter(Boolean)));
     const recorderNames: Record<string, string> = {};
     if (recorderIds.length > 0) {
       try {
@@ -919,7 +941,7 @@ export const bintangService = {
       }
     }
 
-    return rawViolations.map((v: any) => {
+    return rawViolations.map((v) => {
       const recorderName = recorderNames[v.user_id] || null;
       return {
         ...v,
@@ -942,7 +964,7 @@ export const bintangService = {
     const studentIds = classStudents?.map(s => s.id) || [];
     if (studentIds.length === 0) return [];
 
-    return fetchChunkedRows<any>(studentIds, (chunk) =>
+    return fetchChunkedRows<EvaluationDbRow>(studentIds, (chunk) =>
       supabase
         .from('bintang_monthly_evaluations')
         .select('*')
@@ -966,7 +988,7 @@ export const bintangService = {
 
     const baseQuery = buildBase();
     if (baseQuery && typeof baseQuery.range === 'function') {
-      return fetchAllPages<any>(
+      return fetchAllPages<EvaluationDbRow>(
         (from, to) => buildBase().order('id', { ascending: true }).range(from, to),
         SUPABASE_PAGE_SIZE
       );
@@ -1023,7 +1045,7 @@ export const bintangService = {
     const evaluationIds = evaluations.filter(e => !e.is_published).map(e => e.id);
     if (evaluationIds.length === 0) return [];
 
-    const updated: any[] = [];
+    const updated: EvaluationDbRow[] = [];
     for (const chunk of chunkArray(evaluationIds, STUDENT_ID_CHUNK_SIZE)) {
       const { data, error } = await supabase
         .from('bintang_monthly_evaluations')
@@ -1051,7 +1073,7 @@ export const bintangService = {
     const evaluationIds = evaluations.filter(e => e.is_published).map(e => e.id);
     if (evaluationIds.length === 0) return [];
 
-    const updated: any[] = [];
+    const updated: EvaluationDbRow[] = [];
     for (const chunk of chunkArray(evaluationIds, STUDENT_ID_CHUNK_SIZE)) {
       const { data, error } = await supabase
         .from('bintang_monthly_evaluations')
@@ -1106,7 +1128,7 @@ export const bintangService = {
    */
   async getAttitudeRecordsForStudents(studentIds: string[], semesterId?: string) {
     if (!studentIds || studentIds.length === 0) return [];
-    const rows = await fetchChunkedRows<any>(studentIds, (chunk) => {
+    const rows = await fetchChunkedRows<AttitudeDbRow>(studentIds, (chunk) => {
       let query = supabase
         .from('attitude_records')
         .select('*')
