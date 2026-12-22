@@ -1,5 +1,19 @@
 [
   {
+    "id": "2026.12.21",
+    "date": "2026-12-21",
+    "title": "Modul CBT siap produksi, Portal Siswa baru, pengamanan 15 menu, dan performa lebih ringan",
+    "changes": [
+      { "type": "baru", "text": "Modul Ujian CBT lengkap: bank soal mendukung gambar, audio listening, rumus matematika, rotasi token otomatis, pratinjau soal, sinkronisasi manual, serta kartu bukti selesai ujian." },
+      { "type": "baru", "text": "Portal Siswa & Wali Murid diperbarui lebih ringkas dengan informasi jadwal Penilaian Harian (PH), rekap nilai, kehadiran, dan CBT yang tervalidasi kode akses." },
+      { "type": "baru", "text": "Pegangan Rapotan di Program Bintang kini merangkum nilai akademik, sikap, dan catatan pelanggaran per anak secara ringkas untuk sesi tatap muka wali murid, dilengkapi ekspor bulk 1 file PDF pelanggaran dengan filter bulan." },
+      { "type": "baru", "text": "Ringkasan kelengkapan nilai sebelum simpan di Input Penilaian menampilkan jumlah siswa dinilai, rata-rata, status KKM, dan daftar siswa yang belum terisi (dengan opsi sembunyikan pengingat)." },
+      { "type": "peningkatan", "text": "Audit & penguatan keamanan di seluruh 15 menu: perlindungan semester terkunci, pengamanan akses data (RLS) & rate limit, serta perampingan teks antarmuka agar lebih visual dan padat." },
+      { "type": "peningkatan", "text": "Halaman Admin, Modul Ajar, dan Input Penilaian kini memuat tab, modal, dan modul cetak secara lazy-load agar pembukaan awal lebih ringan di HP dan laptop." },
+      { "type": "perbaikan", "text": "Tata letak kartu pada Dashboard dirapikan agar banner peringatan tidak lagi melar ke bawah saat hanya ada sedikit item aksi." }
+    ]
+  },
+  {
     "id": "2026.12.05",
     "date": "2026-12-05",
     "title": "Panduan pertemuan wali murid, 106 katalog pelanggaran, antrean offline, dan tampilan mobile lebih nyaman",

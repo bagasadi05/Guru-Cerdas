@@ -92,9 +92,9 @@ Setelah dokumen ini ditulis: butir 1–6 di §1 selesai, butir 7 sebagian (dialo
 | 5.4 | Persempit query daftar siswa | ✅ Selesai | `useMassInputData.ts` tidak lagi mengambil `access_code`, `parent_name`, `parent_phone` |
 | 5.5 | Pembersihan dead code | ✅ Selesai | Folder `bulk-grade-input/` dihapus (5 komponen + `GradeInputSkeletons.tsx`), `.bak` dihapus, `ImportPreviewModal` dipindah ke `mass-input/components/` |
 | 5.6 | Aturan duplicate guard yang jelas | 🟡 Sebagian | Dialog pratinjau kini dipakai untuk `violation`, `quiz`, dan `attitude`; bug override "Tetap Simpan Semua" di mode kuis diperbaiki. Aturan final (per hari vs per jendela waktu) masih Open Question #4 |
-| 5.7 | Draft untuk semua mode | ⏳ Belum | — |
-| 5.8 | Pecah halaman per mode | ⏳ Belum | — |
-| 5.9 | Ringkasan sebelum simpan | ⏳ Belum | — |
+| 5.7 | Draft untuk semua mode | ✅ Selesai | `src/utils/massInputModeDraftStorage.ts`, `useMassInputState.ts`, `tests/unit/massInputModeDrafts.test.tsx` + antrean offline merata (`violation`, `quiz`, `attitude`, `subject_grade`) |
+| 5.8 | Pecah halaman per mode | 🟡 Sebagian | Lazy-load panel & modal berat (`ViolationExportPanel`, `VoiceGradeModal`, `ExcelImporter`, `ImportPreviewModal`, `GradeDistributionChart`, `UnifiedGradeAdjustmentModal`, `PreSaveGradeSummaryModal`); pemecahan prop pass-through `MassInputPageView` per panel mode tersisa |
+| 5.9 | Ringkasan sebelum simpan | ✅ Selesai | `PreSaveGradeSummaryModal.tsx`, `gradeSaveSummaryPref.ts`, `tests/unit/preSaveGradeSummaryModal.test.tsx` (statistik `calculateGradeStats`, `GradeDistributionMini`, daftar belum diisi, opsi jangan tampilkan lagi) |
 
 Tes regresi baru untuk 5.6 & bagian revive pada §6.2 ada di `tests/unit/useMassInputMutations.test.tsx`.
 

@@ -2,7 +2,7 @@
 
 Sumber istilah untuk kode, PRD, dan percakapan agent. Jika ada konflik istilah antara
 percakapan, dokumen ini, dan kode — **tampilkan kontradiksinya**, jangan pilih diam-diam.
-Diperbarui: 16 November 2026.
+Diperbarui: 21 Desember 2026.
 
 ## Istilah domain
 
@@ -13,17 +13,18 @@ Diperbarui: 16 November 2026.
 | **Wali kelas / Homeroom** | Guru penanggung jawab kelas | Assignment via `teacher_class_assignments.assignment_role='homeroom'`; helper `has_teacher_class_assignment` |
 | **Guru mapel / Subject teacher** | Guru pengajar mata pelajaran di kelas | `assignment_role='subject_teacher'` |
 | **Pimpinan / Leadership** | Kepala madrasah & waka kesiswaan | Bukan admin; pola policy terpisah `is_leadership` |
-| **PH (Penilaian Harian)** | Penilaian harian terjadwal | Tabel `ph_schedules`; UI `schedule/`; status filter & notifikasi |
+| **PH (Penilaian Harian)** | Penilaian harian terjadwal | Tabel `ph_schedules`; UI `schedule/`; status filter & notifikasi; terekspos di Portal Siswa via RPC tervalidasi |
+| **CBT** | Computer-Based Test (ujian daring madrasah) | `pages/cbt/`; bank soal (gambar, audio listening, rumus KaTeX), sesi ujian, rotasi token, kartu bukti ujian, storage bucket `cbt-media` ber-RLS |
 | **Absensi** | Presensi harian siswa | `attendance`; `official_status` hanya wali kelas/admin; draft dilindungi; tanggal pakai `schoolDate()` WIB |
-| **Nilai** | Nilai akademik | Tabel `academic_records` (jangan pakai istilah lain); input massal 7 mode di `pages/mass-input` |
+| **Nilai** | Nilai akademik | Tabel `academic_records` (jangan pakai istilah lain); input massal 7 mode di `pages/mass-input` + ringkasan sebelum simpan (PRD §5.9) |
 | **Voice Grade** | Dikte nilai suara (Indonesia + Jawa) | `mass-input/engine/` — parser, ports, controller; arsip: [fitur-voice-grade.md](fitur-voice-grade.md) |
-| **Bintang** | Program perilaku positif + evaluasi bulanan | `bintang_monthly_evaluations`, poin keaktifan dedup `max_points` |
-| **Pelanggaran** | Catatan pelanggaran siswa + poin | `violations`; kolaboratif: pencatat / wali kelas / admin bisa update |
+| **Bintang** | Program perilaku positif, evaluasi bulanan & Pegangan Rapotan | `bintang_monthly_evaluations`, poin keaktifan dedup `max_points`, mode Pegangan Rapotan wali murid |
+| **Pelanggaran** | Catatan pelanggaran siswa + poin | `violations`; kolaboratif: pencatat / wali kelas / admin bisa update; ekspor bulk 1 PDF per kelas + filter bulan |
 | **Prota / Promes** | Program Tahunan / Program Semester | `lesson_plans`-adjacent; dibuat dari jadwal atau AI |
-| **Modul Ajar** | RPP/modul ajar berbasis AI + referensi | `ref_*` tables, pipeline `ai_content_jobs`; ekspor server di balik flag (F1.8) |
+| **Modul Ajar** | RPP/modul ajar berbasis AI + referensi | `ref_*` tables, pipeline `ai_content_jobs`; ekspor DOCX/PDF server-side + cetak/ekstrak siswa lazy-load |
 | **KKM / KKTP** | Kriteria ketuntasan (minimal / per TP) | Satu sumber aturan di analitik; jangan duplikasi rumus di komponen |
 | **SRI** | Skor risiko siswa 0–100 + forecasting | `predictiveAnalyticsService` |
-| **Portal orang tua** | Akses orang tua via kode akses unik | `ParentPortalPage`; push VAPID RFC 8291/8292 |
+| **Portal orang tua / siswa** | Akses wali & siswa via kode akses unik | `ParentPortalPage` + `get_student_portal_data` RPC ber-rate-limit (`portal_rpc_rate_limits`); push VAPID (`parent_push_rate_limits`) |
 | **Ralat** | Koreksi lisan saat dikte ("75 ralat 80", "eh bukan 90") | Grace period di VoiceGradeController — jangan hapus window-nya |
 | **Lie-Fi** | Koneksi tidak stabil (online tapi gagal) | Deteksi di offline status; indikator terpadu |
 
