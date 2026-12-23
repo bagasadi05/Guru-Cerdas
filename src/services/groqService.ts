@@ -96,8 +96,9 @@ export class GroqProvider implements AiProvider {
 
     try {
       return await this.callWithRetry(messages, model, options);
-    } catch (err: any) {
-      logger.warn(`[Groq] Failed: ${err.message}`, 'AI');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn(`[Groq] Failed: ${msg}`, 'AI');
       throw err;
     }
   }
@@ -113,9 +114,11 @@ export class GroqProvider implements AiProvider {
         const result = await this.callOnce(messages, model, options);
         options.onAttempt?.({ provider: 'groq', model: result.metadata?.model ?? model, latencyMs: Date.now() - started, status: 'completed', usage: result.metadata?.usage ?? unknownUsage() });
         return result;
-      } catch (err: any) {
-        lastError = err;
-        options.onAttempt?.({ provider: 'groq', model, latencyMs: Date.now() - started, status: options.signal?.aborted ? 'cancelled' : 'failed', usage: err.usage ?? unknownUsage(), errorCategory: err instanceof AiRequestError ? err.category : undefined });
+      } catch (err: unknown) {
+        const errObj = err instanceof Error ? err : new Error(String(err));
+        const errWithMeta = err as { usage?: ReturnType<typeof unknownUsage>; retryAfterMs?: number } | null;
+        lastError = errObj;
+        options.onAttempt?.({ provider: 'groq', model, latencyMs: Date.now() - started, status: options.signal?.aborted ? 'cancelled' : 'failed', usage: errWithMeta?.usage ?? unknownUsage(), errorCategory: err instanceof AiRequestError ? err.category : undefined });
         throwIfAborted(options.signal);
         const isTransient = options.budgetProfile ? canRetry(err) && (err instanceof AiRequestError || isTransientError(err)) : isTransientError(err);
 
@@ -125,7 +128,7 @@ export class GroqProvider implements AiProvider {
 
         if (attempt < maxAttempts) {
           const backoffMs = getBackoffDelay(attempt, isRateLimitError(err) ? 5000 : 1500);
-          const delay = options.budgetProfile ? Math.max(backoffMs, err.retryAfterMs ?? 0) : Math.min(backoffMs, 60_000);
+          const delay = options.budgetProfile ? Math.max(backoffMs, errWithMeta?.retryAfterMs ?? 0) : Math.min(backoffMs, 60_000);
           logger.warn(
             `[Groq] Attempt ${attempt}/${maxAttempts} failed, retrying in ${Math.round(delay)}ms`,
             'AI'
@@ -141,14 +144,14 @@ export class GroqProvider implements AiProvider {
   private async callOnce(messages: GeminiMessage[], model: string, options: AiRequestTimeout = {}): Promise<GeminiResponse> {
     const timeoutMs = options.timeoutMs ?? BASE_TIMEOUT;
     const systemMessage = messages.find(m => m.role === 'system');
-    const chatMessages = messages
+    const chatMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = messages
       .filter(m => m.role !== 'system')
       .map(m => ({
         role: m.role as 'user' | 'assistant',
         content: m.content || '',
       }));
 
-    const body: Record<string, any> = {
+    const body: Record<string, unknown> & { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> } = {
       model,
       messages: chatMessages,
       temperature: 0.7,
@@ -244,7 +247,7 @@ export class GroqProvider implements AiProvider {
     }
   }
 
-  private normalizeResponse(groqData: any): GeminiResponse {
+  private normalizeResponse(groqData: { choices?: Array<{ message?: { content?: string } }> } | null | undefined): GeminiResponse {
     const content = groqData?.choices?.[0]?.message?.content || '';
     return {
       choices: [{ message: { role: 'assistant', content } }],
@@ -269,7 +272,7 @@ export async function generateGroqJson<T>(
   const model = aiRouter.getFallbackModel(taskType);
   const endpoint = getEndpoint();
 
-  const body: Record<string, any> = {
+  const body: Record<string, unknown> & { messages: { role: string; content: string }[] } = {
     model,
     messages: [] as { role: string; content: string }[],
     temperature: 0.1,

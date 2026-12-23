@@ -129,13 +129,13 @@ export async function exportAllEntities(
     _options: ExportOptions = { format: 'json', includeMetadata: true }
 ): Promise<{ data: string; filename: string }> {
     const entities: EntityType[] = ['students', 'attendance', 'tasks', 'schedules', 'academic_records'];
-    const allData: Record<string, any[]> = {};
+    const allData: Record<string, GenericImportRecord[]> = {};
     const recordCounts: Record<string, number> = {};
 
     for (const entity of entities) {
         try {
             const { data } = await supabase.from(entity).select('*').eq('user_id', userId);
-            allData[entity] = data || [];
+            allData[entity] = (data || []) as unknown as GenericImportRecord[];
             recordCounts[entity] = data?.length || 0;
         } catch {
             allData[entity] = [];
@@ -180,14 +180,14 @@ export async function importEntity(
 ): Promise<ImportResult> {
     logger.info(`Importing to ${entity}`, 'DataManagement');
 
-    let records: any[];
+    let records: GenericImportRecord[];
 
     try {
         if (format === 'csv') {
             records = parseCSV(fileContent);
         } else {
-            const parsed = JSON.parse(fileContent);
-            records = Array.isArray(parsed) ? parsed : parsed.data;
+            const parsed = JSON.parse(fileContent) as GenericImportRecord[] | { data?: GenericImportRecord[] };
+            records = Array.isArray(parsed) ? parsed : (parsed.data ?? []);
         }
     } catch (_e) {
         throw new Error(`Invalid ${format.toUpperCase()} format`);
@@ -211,9 +211,12 @@ export async function importEntity(
     // Batch insert
     if (scopedRecords.length > 0) {
         const BATCH_SIZE = 100;
+        const tableClient = supabase.from(entity) as unknown as {
+            upsert: (values: GenericImportRecord[]) => Promise<{ error: { message: string } | null }>;
+        };
         for (let i = 0; i < scopedRecords.length; i += BATCH_SIZE) {
             const batch = scopedRecords.slice(i, i + BATCH_SIZE);
-            const { error } = await (supabase.from(entity) as any).upsert(batch);
+            const { error } = await tableClient.upsert(batch);
 
             if (error) {
                 batch.forEach((_, idx) => {
@@ -484,7 +487,7 @@ export async function archiveOldRecords(
     // Optionally soft delete original records
     if (deleteAfterArchive) {
         const ids = records.map(r => r.id);
-        const result = await softDeleteBulk(entity as any, ids);
+        const result = await softDeleteBulk(entity, ids);
 
         if (result.success) {
             deletedCount = ids.length;
@@ -825,7 +828,7 @@ function validateAndTransformRecord(entity: EntityType, record: Record<string, u
 // CSV UTILITIES
 // ============================================
 
-function convertToCSV(data: any[]): string {
+function convertToCSV(data: GenericImportRecord[]): string {
     if (data.length === 0) return '';
 
     const headers = Object.keys(data[0]);
@@ -845,7 +848,7 @@ function convertToCSV(data: any[]): string {
     return [headers.join(','), ...rows].join('\n');
 }
 
-function parseCSV(content: string): any[] {
+function parseCSV(content: string): GenericImportRecord[] {
     const lines = content.trim().split('\n');
     if (lines.length < 2) return [];
 
@@ -853,7 +856,7 @@ function parseCSV(content: string): any[] {
 
     return lines.slice(1).map(line => {
         const values = parseCSVLine(line);
-        const record: any = {};
+        const record: GenericImportRecord = {};
         headers.forEach((header, index) => {
             record[header] = values[index] || null;
         });

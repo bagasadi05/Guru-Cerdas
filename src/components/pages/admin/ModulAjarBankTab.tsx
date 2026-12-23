@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../../../services/supabase';
+import type { Database, Json } from '../../../services/database.types';
 import {
   Loader2,
   Plus,
@@ -23,6 +24,65 @@ type StatusFilter =
   | 'rejected'
   | 'deprecated';
 
+type ContentStatusValue = Exclude<StatusFilter, 'semua'>;
+
+type BoilerplateRow = Database['public']['Tables']['ref_boilerplate_topik']['Row'];
+type AiJobRow = Pick<
+  Database['public']['Tables']['ai_content_jobs']['Row'],
+  'id' | 'status' | 'request_fingerprint' | 'attempt_count' | 'created_at' | 'error_detail' | 'provider'
+>;
+
+interface AiKontenJsonPayload {
+  tujuanPembelajaran?: string[];
+  pemahamanBermakna?: string[];
+  pertanyaanPemantik?: string[];
+  lkpdTugas?: string;
+  soalEvaluasi?: string;
+  pengayaan?: string[];
+  remedial?: string[];
+}
+
+interface GenerationMetadataPayload {
+  latency_ms?: number;
+  output_tokens?: number;
+}
+
+interface EditingItemMetadata {
+  provider: string | null;
+  latency?: number;
+  tokens?: number;
+  version: string | null;
+  rawJson: Json | null;
+}
+
+const VALID_CONTENT_STATUSES: readonly ContentStatusValue[] = [
+  'verified',
+  'draft_ai',
+  'draft_manual',
+  'in_review',
+  'rejected',
+  'deprecated',
+];
+
+const isContentStatusValue = (value: string | null | undefined): value is ContentStatusValue =>
+  typeof value === 'string' && VALID_CONTENT_STATUSES.includes(value as ContentStatusValue);
+
+const getGenerationMetadata = (raw: Json | null | undefined): GenerationMetadataPayload =>
+  raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as GenerationMetadataPayload) : {};
+
+const toMultilineText = (value: Json | string | null | undefined): string => {
+  if (Array.isArray(value)) return value.map(String).join('\n');
+  return typeof value === 'string' ? value : '';
+};
+
+type ModulAjarJobRpc = (
+  fn: 'cancel_modul_ajar_ai_job' | 'retry_modul_ajar_ai_job',
+  params: { p_job_id: string }
+) => Promise<{ error: { message: string } | null }>;
+
+const callModulAjarJobRpc: ModulAjarJobRpc = (fn, params) =>
+  (supabase.rpc as unknown as ModulAjarJobRpc)(fn, params);
+
 interface BoilerplateFormState {
   id?: string;
   mata_pelajaran: string;
@@ -37,7 +97,7 @@ interface BoilerplateFormState {
   remedial: string; // multiline
   daftar_pustaka: string; // multiline
   is_verified: boolean;
-  content_status: Exclude<StatusFilter, 'semua'>;
+  content_status: ContentStatusValue;
   sumber_regulasi: string;
 }
 
@@ -85,7 +145,7 @@ const emptyFormState: BoilerplateFormState = {
 };
 
 export const ModulAjarBankTab: React.FC = () => {
-  const [data, setData] = useState<any[]>([]);
+  const [data, setData] = useState<BoilerplateRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('semua');
@@ -96,7 +156,7 @@ export const ModulAjarBankTab: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
-  const [editingItemMetadata, setEditingItemMetadata] = useState<any>(null);
+  const [editingItemMetadata, setEditingItemMetadata] = useState<EditingItemMetadata | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [jobsError, setJobsError] = useState<string | null>(null);
 
@@ -109,7 +169,7 @@ export const ModulAjarBankTab: React.FC = () => {
   const toastTimerRef = useRef<number | null>(null);
 
   // AI Queue State with pagination
-  const [aiJobs, setAiJobs] = useState<any[]>([]);
+  const [aiJobs, setAiJobs] = useState<AiJobRow[]>([]);
   const [loadingJobs, setLoadingJobs] = useState(false);
   const [loadingMoreJobs, setLoadingMoreJobs] = useState(false);
   const [jobsHasMore, setJobsHasMore] = useState(false);
@@ -170,7 +230,7 @@ export const ModulAjarBankTab: React.FC = () => {
     setLoading(true);
     setFetchError(null);
     try {
-      const allRows: any[] = [];
+      const allRows: BoilerplateRow[] = [];
       let from = 0;
 
       // Paginate .range() requests to bypass PostgREST's 1,000-row cap
@@ -254,15 +314,15 @@ export const ModulAjarBankTab: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleOpenEdit = (item: any) => {
+  const handleOpenEdit = (item: BoilerplateRow) => {
     setEditingId(item.id);
 
     // Isi dari kolom flatten dulu (sumber kebenaran), lalu timpa dengan
     // konten_json kalau punya nilai — jangan biarkan form kosong saat
     // konten_json cuma {} padahal kolom flatten terisi.
     const draft = { ...item };
-    if (item.content_status === 'draft_ai' && item.konten_json && typeof item.konten_json === 'object') {
-      const ai = item.konten_json;
+    if (item.content_status === 'draft_ai' && item.konten_json && typeof item.konten_json === 'object' && !Array.isArray(item.konten_json)) {
+      const ai = item.konten_json as AiKontenJsonPayload;
       if (Array.isArray(ai.tujuanPembelajaran) && ai.tujuanPembelajaran.length > 0) draft.tujuan_pembelajaran = ai.tujuanPembelajaran;
       if (Array.isArray(ai.pemahamanBermakna) && ai.pemahamanBermakna.length > 0) draft.pemahaman_bermakna = ai.pemahamanBermakna;
       if (Array.isArray(ai.pertanyaanPemantik) && ai.pertanyaanPemantik.length > 0) draft.pertanyaan_pemantik = ai.pertanyaanPemantik;
@@ -272,30 +332,34 @@ export const ModulAjarBankTab: React.FC = () => {
       if (Array.isArray(ai.remedial) && ai.remedial.length > 0) draft.remedial = ai.remedial;
     }
 
+    const genMeta = getGenerationMetadata(item.generation_metadata);
     setEditingItemMetadata({
       provider: item.generated_by_provider,
-      latency: item.generation_metadata?.latency_ms,
-      tokens: item.generation_metadata?.output_tokens,
+      latency: genMeta.latency_ms,
+      tokens: genMeta.output_tokens,
       version: item.prompt_version,
       rawJson: item.konten_json,
     });
 
-    const normalizedStatus: Exclude<StatusFilter, 'semua'> =
-      draft.content_status || (draft.is_verified === true ? 'verified' : 'draft_manual');
+    const normalizedStatus: ContentStatusValue = isContentStatusValue(draft.content_status)
+      ? draft.content_status
+      : draft.is_verified === true
+        ? 'verified'
+        : 'draft_manual';
 
     setFormState({
       id: item.id,
       mata_pelajaran: draft.mata_pelajaran || '',
       topik: draft.topik || '',
       fase: draft.fase || '',
-      tujuan_pembelajaran: Array.isArray(draft.tujuan_pembelajaran) ? draft.tujuan_pembelajaran.join('\n') : (draft.tujuan_pembelajaran || ''),
-      pemahaman_bermakna: Array.isArray(draft.pemahaman_bermakna) ? draft.pemahaman_bermakna.join('\n') : (draft.pemahaman_bermakna || ''),
-      pertanyaan_pemantik: Array.isArray(draft.pertanyaan_pemantik) ? draft.pertanyaan_pemantik.join('\n') : (draft.pertanyaan_pemantik || ''),
+      tujuan_pembelajaran: toMultilineText(draft.tujuan_pembelajaran),
+      pemahaman_bermakna: toMultilineText(draft.pemahaman_bermakna),
+      pertanyaan_pemantik: toMultilineText(draft.pertanyaan_pemantik),
       lkpd_tugas: draft.lkpd_tugas || '',
       soal_evaluasi: draft.soal_evaluasi || '',
-      pengayaan: Array.isArray(draft.pengayaan) ? draft.pengayaan.join('\n') : (draft.pengayaan || ''),
-      remedial: Array.isArray(draft.remedial) ? draft.remedial.join('\n') : (draft.remedial || ''),
-      daftar_pustaka: Array.isArray(draft.daftar_pustaka) ? draft.daftar_pustaka.join('\n') : (draft.daftar_pustaka || ''),
+      pengayaan: toMultilineText(draft.pengayaan),
+      remedial: toMultilineText(draft.remedial),
+      daftar_pustaka: toMultilineText(draft.daftar_pustaka),
       is_verified: draft.is_verified ?? false,
       content_status: normalizedStatus,
       sumber_regulasi: draft.sumber_regulasi || '',
@@ -327,7 +391,7 @@ export const ModulAjarBankTab: React.FC = () => {
 
     // Saving as draft MUST keep is_verified = false
     const isVerified = forcePublish;
-    const newStatus: Exclude<StatusFilter, 'semua'> = forcePublish
+    const newStatus: ContentStatusValue = forcePublish
       ? 'verified'
       : formState.content_status === 'verified'
         ? 'draft_manual'
@@ -420,12 +484,12 @@ export const ModulAjarBankTab: React.FC = () => {
         );
         showToast('success', 'Topik berhasil diarsipkan (status: Deprecated).');
       } else if (type === 'cancel_job') {
-        const { error } = await supabase.rpc('cancel_modul_ajar_ai_job' as any, { p_job_id: id });
+        const { error } = await callModulAjarJobRpc('cancel_modul_ajar_ai_job', { p_job_id: id });
         if (error) throw error;
         showToast('success', 'Job AI berhasil dibatalkan.');
         void fetchAiJobs(0, false);
       } else if (type === 'retry_job') {
-        const { error } = await supabase.rpc('retry_modul_ajar_ai_job' as any, { p_job_id: id });
+        const { error } = await callModulAjarJobRpc('retry_modul_ajar_ai_job', { p_job_id: id });
         if (error) throw error;
         showToast('success', 'Job AI dijadwalkan ulang untuk diproses.');
         void fetchAiJobs(0, false);
@@ -619,9 +683,10 @@ export const ModulAjarBankTab: React.FC = () => {
                             </span>
                             <span className="text-xs text-slate-600 dark:text-slate-300 font-medium ml-1">
                               {row.generated_by_provider || 'Auto'} &bull;{' '}
-                              {row.generation_metadata?.latency_ms
-                                ? `${(row.generation_metadata.latency_ms / 1000).toFixed(1)}s`
-                                : '-'}
+                              {(() => {
+                                const latencyMs = getGenerationMetadata(row.generation_metadata).latency_ms;
+                                return latencyMs ? `${(latencyMs / 1000).toFixed(1)}s` : '-';
+                              })()}
                             </span>
                           </div>
                         ) : row.content_status === 'in_review' ? (
@@ -775,7 +840,7 @@ export const ModulAjarBankTab: React.FC = () => {
                         </span>
                       </td>
                       <td className="p-2.5 font-semibold text-slate-700 dark:text-slate-300">{job.provider || '-'}</td>
-                      <td className="p-2.5 text-red-700 dark:text-red-300 max-w-[160px] truncate" title={job.error_detail}>
+                      <td className="p-2.5 text-red-700 dark:text-red-300 max-w-[160px] truncate" title={job.error_detail ?? undefined}>
                         {job.error_detail || '-'}
                       </td>
                       <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">

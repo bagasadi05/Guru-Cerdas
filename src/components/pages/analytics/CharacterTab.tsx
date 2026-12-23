@@ -55,9 +55,24 @@ interface StudentRow {
     status: 'baik' | 'perhatian' | 'tindak_lanjut';
 }
 
+interface ViolationsStatsSummary {
+    total: number;
+    totalPoints: number;
+    topViolators: Array<{ student?: { name?: string }; count: number; points: number }>;
+    byType: Array<{ type: string; count: number }>;
+}
+
+interface QuizPointsStatsSummary {
+    total: number;
+    totalPoints: number;
+    avgPoints: number;
+    topEngaged: Array<{ student?: { name?: string }; points: number }>;
+    byCategory: Array<{ category: string; count?: number; points: number }>;
+}
+
 interface CharacterTabProps {
-    violationsStats: any;
-    quizPointsStats: any;
+    violationsStats: ViolationsStatsSummary;
+    quizPointsStats: QuizPointsStatsSummary;
     students?: Student[];
     classes?: AnalyticsClass[];
     attendance?: AnalyticsAttendance[];
@@ -592,7 +607,7 @@ export const CharacterTab: React.FC<CharacterTabProps> = ({
                                         <Award className="w-4 h-4 text-amber-500" /> Top 5 Siswa Teraktif
                                     </h4>
                                     <div className="space-y-2">
-                                        {quizPointsStats.topEngaged.map((item: any, i: number) => (
+                                        {quizPointsStats.topEngaged.map((item, i) => (
                                             <div key={i} className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg">
                                                 <div className="flex items-center gap-3">
                                                     <div className="w-6 text-center font-bold text-slate-400">#{i + 1}</div>
@@ -609,7 +624,7 @@ export const CharacterTab: React.FC<CharacterTabProps> = ({
                                 <div>
                                     <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3">Distribusi Kategori</h4>
                                     <div className="flex flex-wrap gap-2">
-                                        {quizPointsStats.byCategory.map((item: any, i: number) => (
+                                        {quizPointsStats.byCategory.map((item, i) => (
                                             <div key={i} className="px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 flex-1 min-w-[120px]">
                                                 <p className="text-xs text-slate-500 mb-1">{item.category}</p>
                                                 <p className="font-bold text-slate-800 dark:text-slate-200">{item.points} pt</p>
@@ -659,7 +674,7 @@ export const CharacterTab: React.FC<CharacterTabProps> = ({
                                         <Shield className="w-4 h-4 text-red-500" /> Siswa Sering Melanggar
                                     </h4>
                                     <div className="space-y-2">
-                                        {violationsStats.topViolators.map((item: any, i: number) => (
+                                        {violationsStats.topViolators.map((item, i) => (
                                             <div key={i} className="flex items-center justify-between p-3 bg-red-50/50 dark:bg-red-900/10 rounded-lg">
                                                 <div className="flex items-center gap-3">
                                                     <span className="font-semibold text-slate-700 dark:text-slate-200">{item.student?.name}</span>
@@ -676,7 +691,7 @@ export const CharacterTab: React.FC<CharacterTabProps> = ({
                                 <div>
                                     <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3">Jenis Pelanggaran</h4>
                                     <div className="space-y-2">
-                                        {violationsStats.byType.map((item: any, i: number) => (
+                                        {violationsStats.byType.map((item, i) => (
                                             <div key={i} className="flex items-center justify-between p-2 border-b border-slate-100 dark:border-slate-800 last:border-0">
                                                 <span className="text-sm text-slate-600 dark:text-slate-400">{item.type}</span>
                                                 <span className="font-bold text-slate-800 dark:text-slate-200">{item.count}x</span>

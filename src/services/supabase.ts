@@ -41,9 +41,13 @@ export const isOfflineQueuedResponse = (response: unknown): boolean => {
   return false;
 };
 
+type OfflineQueueWindow = Window & {
+  __last_supabase_offline_queued?: number;
+};
+
 export const wasLastResponseQueued = (): boolean => {
   if (typeof window === 'undefined') return false;
-  const lastQueued = (window as any).__last_supabase_offline_queued;
+  const lastQueued = (window as OfflineQueueWindow).__last_supabase_offline_queued;
   if (!lastQueued) return false;
   return Date.now() - lastQueued < 2000;
 };
@@ -155,7 +159,7 @@ const queueOfflineRequest = async (url: string, init?: RequestInit): Promise<voi
     const userId = sessionData?.data?.session?.user?.id || null;
 
     await addToQueue({
-      table: tableName as any,
+      table: tableName as keyof Database['public']['Tables'],
       operation,
       payload,
       onConflict: urlObj.searchParams.get('on_conflict') || undefined,
@@ -245,7 +249,7 @@ const resilientSupabaseFetch = async (input: RequestInfo | URL, init?: RequestIn
     // Clear stale global offline-queued marker whenever a real network response arrives
     // so subsequent mutations/errors cannot be misclassified as offline-queued.
     if (typeof window !== 'undefined' && !isOfflineQueuedResponse(response)) {
-      delete (window as any).__last_supabase_offline_queued;
+      delete (window as OfflineQueueWindow).__last_supabase_offline_queued;
     }
     logger.debug(`[SupabaseFetch] Request succeeded: ${url} (${response.status})`);
     return response;
@@ -264,15 +268,15 @@ const resilientSupabaseFetch = async (input: RequestInfo | URL, init?: RequestIn
       await queueOfflineRequest(url, init);
       
       if (typeof window !== 'undefined') {
-        (window as any).__last_supabase_offline_queued = Date.now();
+        (window as OfflineQueueWindow).__last_supabase_offline_queued = Date.now();
       }
 
       const method = init?.method?.toUpperCase();
       
       let isSingleObjectRequested = false;
       if (init?.headers) {
-        if (typeof (init.headers as any).get === 'function') {
-          isSingleObjectRequested = Boolean((init.headers as any).get('Accept')?.includes('application/vnd.pgrst.object+json'));
+        if (init.headers instanceof Headers) {
+          isSingleObjectRequested = Boolean(init.headers.get('Accept')?.includes('application/vnd.pgrst.object+json'));
         } else if (Array.isArray(init.headers)) {
           isSingleObjectRequested = init.headers.some(([k, v]) => k.toLowerCase() === 'accept' && v.includes('application/vnd.pgrst.object+json'));
         } else if (typeof init.headers === 'object') {
@@ -284,7 +288,7 @@ const resilientSupabaseFetch = async (input: RequestInfo | URL, init?: RequestIn
         }
       }
 
-      let parsedBody: any = null;
+      let parsedBody: unknown = null;
       if (init?.body) {
         try {
           parsedBody = typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
@@ -299,25 +303,25 @@ const resilientSupabaseFetch = async (input: RequestInfo | URL, init?: RequestIn
         : 'application/json';
 
       if (isSingleObjectRequested) {
-        let singleItem: any = { offline: true, queued: true };
-        if (Array.isArray(parsedBody) && parsedBody.length > 0) {
-          singleItem = { ...parsedBody[0], offline: true, queued: true };
-        } else if (parsedBody && typeof parsedBody === 'object') {
-          singleItem = { ...parsedBody, offline: true, queued: true };
+        let singleItem: Record<string, unknown> = { offline: true, queued: true };
+        if (Array.isArray(parsedBody) && parsedBody.length > 0 && typeof parsedBody[0] === 'object' && parsedBody[0] !== null) {
+          singleItem = { ...(parsedBody[0] as Record<string, unknown>), offline: true, queued: true };
+        } else if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
+          singleItem = { ...(parsedBody as Record<string, unknown>), offline: true, queued: true };
         }
         mockBodyText = JSON.stringify(singleItem);
       } else if (method === 'POST') {
         if (Array.isArray(parsedBody)) {
-          mockBodyText = JSON.stringify(parsedBody.map(item => typeof item === 'object' && item !== null ? { ...item, offline: true, queued: true } : item));
+          mockBodyText = JSON.stringify(parsedBody.map(item => typeof item === 'object' && item !== null ? { ...(item as Record<string, unknown>), offline: true, queued: true } : item));
         } else if (parsedBody && typeof parsedBody === 'object') {
-          mockBodyText = JSON.stringify([{ ...parsedBody, offline: true, queued: true }]);
+          mockBodyText = JSON.stringify([{ ...(parsedBody as Record<string, unknown>), offline: true, queued: true }]);
         } else {
           mockBodyText = '[]';
         }
       } else if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
-        mockBodyText = JSON.stringify({ ...parsedBody, offline: true, queued: true });
+        mockBodyText = JSON.stringify({ ...(parsedBody as Record<string, unknown>), offline: true, queued: true });
       } else if (Array.isArray(parsedBody)) {
-        mockBodyText = JSON.stringify(parsedBody.map(item => typeof item === 'object' && item !== null ? { ...item, offline: true, queued: true } : item));
+        mockBodyText = JSON.stringify(parsedBody.map(item => typeof item === 'object' && item !== null ? { ...(item as Record<string, unknown>), offline: true, queued: true } : item));
       } else {
         mockBodyText = JSON.stringify({ offline: true, queued: true });
       }

@@ -6,6 +6,38 @@ import { ViolationRow, QuizPointRow } from '../../student/types';
 import { useToast } from '../../../../hooks/useToast';
 import { createWhatsAppLink, generateViolationMessage } from '../../../../utils/whatsappUtils';
 
+interface HistoryViolationItem {
+  id: string;
+  student_id: string;
+  description: string;
+  points: number;
+  date: string;
+  severity?: string | null;
+  context_notes?: string | null;
+  follow_up_notes?: string | null;
+  follow_up_status?: string | null;
+  recorded_by_name?: string | null;
+  users?: { name?: string | null } | null;
+}
+
+interface HistoryQuizPointItem {
+  id: string;
+  student_id: string;
+  quiz_date: string;
+  quiz_name: string | null;
+  subject?: string | null;
+  points: number;
+}
+
+interface HistoryObservationItem {
+  id: string;
+  student_id: string;
+  date: string;
+  aspect: string;
+  is_positive?: boolean | null;
+  observation: string;
+}
+
 interface BintangStudentHistoryModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -16,11 +48,11 @@ interface BintangStudentHistoryModalProps {
     parent_phone?: string | null;
     parent_name?: string | null;
   };
-  violations: any[];
-  quizPoints: any[];
-  dailyObservations: any[];
+  violations: HistoryViolationItem[];
+  quizPoints: HistoryQuizPointItem[];
+  dailyObservations: HistoryObservationItem[];
   isWalas: boolean;
-  aspectMeta: Record<string, { label: string; [key: string]: any }>;
+  aspectMeta: Record<string, { label: string; [key: string]: unknown }>;
   onOpenAddViolation: () => void;
   onOpenEditViolation: (v: ViolationRow) => void;
   onDeleteViolation: (v: ViolationRow) => void;
@@ -53,7 +85,7 @@ export const BintangStudentHistoryModal: React.FC<BintangStudentHistoryModalProp
   const parentPhone = student?.parent_phone;
   const parentName = student?.parent_name;
 
-  const handleSendWhatsAppViolation = (v: any) => {
+  const handleSendWhatsAppViolation = (v: HistoryViolationItem) => {
     if (!parentPhone || parentPhone.trim() === '') {
       toast.error('Nomor WhatsApp orang tua belum terdaftar di profil siswa.');
       return;
@@ -281,7 +313,7 @@ export const BintangStudentHistoryModal: React.FC<BintangStudentHistoryModalProp
                 {studentObservations.length === 0 ? (
                   <tr><td colSpan={4} className="py-4 text-center text-slate-500">Belum ada observasi harian bulan ini</td></tr>
                 ) : (
-                  studentObservations.map((o: any) => (
+                  studentObservations.map((o) => (
                     <tr key={o.id} className="border-t border-slate-100 dark:border-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-800/30">
                       <td className="py-2 px-3 whitespace-nowrap">{new Date(o.date).toLocaleDateString('id-ID')}</td>
                       <td className="py-2 px-3">

@@ -9,10 +9,30 @@ import { AttendanceRecord, AttendanceStatus, StudentRow, ClassRow, AttendanceRow
 
 const STUDENT_ID_CHUNK_SIZE = 150;
 
+interface ChunkedQueryResult<T> {
+    data: T[] | null;
+    error: unknown;
+}
+
+interface ChunkedAttendanceQuery<T> extends PromiseLike<ChunkedQueryResult<T>> {
+    order?: (column: string, options?: { ascending?: boolean }) => ChunkedAttendanceQuery<T>;
+    range?: (from: number, to: number) => PromiseLike<ChunkedQueryResult<T>>;
+    eq?: (column: string, value: string) => ChunkedAttendanceQuery<T>;
+}
+
+interface ExistingAttendanceQueryRow {
+    id: string;
+    student_id: string;
+    status: string;
+    notes: string | null;
+    official_status: AttendanceStatus | null;
+    teacher_id: string | null;
+}
+
 /** Runs a chunked .in('student_id', ...) query with mock-safe order tie-breaker and pagination. */
 async function runChunkedAttendanceQuery<T>(
     studentIds: string[],
-    buildQuery: (chunk: string[]) => any,
+    buildQuery: (chunk: string[]) => ChunkedAttendanceQuery<T>,
 ): Promise<T[]> {
     const results: T[] = [];
     for (let i = 0; i < studentIds.length; i += STUDENT_ID_CHUNK_SIZE) {
@@ -27,7 +47,7 @@ async function runChunkedAttendanceQuery<T>(
                 const o = typeof q?.order === 'function'
                     ? q.order('id', { ascending: true })
                     : q;
-                return o.range(from, to);
+                return o.range!(from, to);
             });
             results.push(...paged);
         } else {
@@ -122,19 +142,19 @@ export const useAttendanceData = ({
         queryFn: async () => {
             if (!user || !students || students.length === 0) return {};
             const studentIds = students.map(s => s.id);
-            const rows = await runChunkedAttendanceQuery<any>(studentIds, (chunk) => {
-                let query: any = supabase
+            const rows = await runChunkedAttendanceQuery<ExistingAttendanceQueryRow>(studentIds, (chunk) => {
+                let query = supabase
                     .from('attendance')
                     .select('id, student_id, status, notes, official_status, teacher_id')
                     .eq('date', selectedDate)
                     .in('student_id', chunk)
-                    .is('deleted_at', null);
+                    .is('deleted_at', null) as unknown as ChunkedAttendanceQuery<ExistingAttendanceQueryRow>;
                 if (selectedSemesterId && typeof query?.eq === 'function') {
                     query = query.eq('semester_id', selectedSemesterId);
                 }
                 return query;
             });
-            return rows.reduce<Record<string, AttendanceRecord>>((acc, r: any) => {
+            return rows.reduce<Record<string, AttendanceRecord>>((acc, r) => {
                 acc[r.student_id] = {
                     id: r.id,
                     status: r.status as AttendanceStatus,
@@ -179,13 +199,13 @@ export const useAttendanceData = ({
             if (!user || !calendarRange || !students.length) return [];
             const studentIds = students.map(s => s.id);
             const rows = await runChunkedAttendanceQuery<AttendanceRow>(studentIds, (chunk) => {
-                let query: any = supabase
+                let query = supabase
                     .from('attendance')
                     .select('id, student_id, date, status')
                     .in('student_id', chunk)
                     .gte('date', calendarRange.start)
                     .lte('date', calendarRange.end)
-                    .is('deleted_at', null);
+                    .is('deleted_at', null) as unknown as ChunkedAttendanceQuery<AttendanceRow>;
                 if (selectedSemesterId && typeof query?.eq === 'function') {
                     query = query.eq('semester_id', selectedSemesterId);
                 }

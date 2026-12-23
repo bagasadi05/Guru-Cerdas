@@ -10,10 +10,14 @@
  */
 
 import type jsPDF from 'jspdf';
+import type { RowInput } from 'jspdf-autotable';
 import { getAutoTable } from '../utils/dynamicImports';
 import { Database } from './database.types';
 import { StudentAchievement } from '../types/studentAchievement';
 import { ACHIEVEMENT_LEVEL_META, ACHIEVEMENT_RANK_META, ACHIEVEMENT_CATEGORY_META } from '../lib/achievementMeta';
+
+type AutoTableDoc = jsPDF & { lastAutoTable?: { finalY: number } };
+const getLastAutoTableY = (doc: jsPDF): number => (doc as AutoTableDoc).lastAutoTable?.finalY ?? 0;
 
 type StudentRow = Database['public']['Tables']['students']['Row'];
 type ClassRow = Database['public']['Tables']['classes']['Row'];
@@ -399,7 +403,7 @@ export const generateStudentReport = async (
         margin: { left: MARGIN, right: MARGIN }
     });
 
-    currentY = (doc as any).lastAutoTable.finalY + 8;
+    currentY = getLastAutoTableY(doc) + 8;
 
     // A. Academic Records
     if (academicRecords.length > 0) {
@@ -414,7 +418,7 @@ export const generateStudentReport = async (
             groupedRecords[subject].push(record);
         });
 
-        const academicBody: any[] = [];
+        const academicBody: RowInput[] = [];
         let rowNum = 1;
 
         Object.entries(groupedRecords).forEach(([subject, records]) => {
@@ -480,7 +484,7 @@ export const generateStudentReport = async (
             margin: { left: MARGIN, right: MARGIN }
         });
 
-        currentY = (doc as any).lastAutoTable.finalY + 10;
+        currentY = getLastAutoTableY(doc) + 10;
     }
 
     // B. Portofolio Prestasi (Student Achievements)
@@ -537,14 +541,14 @@ export const generateStudentReport = async (
             margin: { left: MARGIN, right: MARGIN }
         });
 
-        currentY = (doc as any).lastAutoTable.finalY + 10;
+        currentY = getLastAutoTableY(doc) + 10;
     }
 
     drawSectionTitle(achievements.length > 0 ? 'C. Rekap Ketidakhadiran' : 'B. Rekap Ketidakhadiran', true);
 
-    const attendanceSummary = attendanceRecords.reduce((acc, record) => {
+    const attendanceSummary = attendanceRecords.reduce<Record<string, number>>((acc, record) => {
         if (record.status !== 'Hadir') {
-            (acc as any)[record.status] = ((acc as any)[record.status] || 0) + 1;
+            acc[record.status] = (acc[record.status] || 0) + 1;
         }
         return acc;
     }, { Sakit: 0, Izin: 0, Alpha: 0 });
@@ -579,7 +583,7 @@ export const generateStudentReport = async (
         margin: { left: MARGIN, right: PAGE_WIDTH - MARGIN - 130 }
     });
 
-    currentY = (doc as any).lastAutoTable.finalY + 10;
+    currentY = getLastAutoTableY(doc) + 10;
 
     const violationSectionLetter = achievements.length > 0 ? 'D' : 'C';
     drawSectionTitle(`${violationSectionLetter}. Catatan Perilaku`, true);
@@ -616,7 +620,7 @@ export const generateStudentReport = async (
         margin: { left: MARGIN, right: MARGIN }
     });
 
-    currentY = (doc as any).lastAutoTable.finalY + 10;
+    currentY = getLastAutoTableY(doc) + 10;
 
     // C. Activities & Achievements
     if (quizPoints.length > 0) {
@@ -658,7 +662,7 @@ export const generateStudentReport = async (
             margin: { left: MARGIN, right: MARGIN }
         });
 
-        currentY = (doc as any).lastAutoTable.finalY + 10;
+        currentY = getLastAutoTableY(doc) + 10;
     }
 
     // D. Teacher's Note

@@ -1,6 +1,11 @@
 import { supabase } from './supabase';
+import type { Database, Json } from './database.types';
 import { resolveModelId } from './modelIdResolver';
-import { normalizeSoalEvaluasi } from './modulAjarAiGenerator';
+import { normalizeSoalEvaluasi, type AiModulAjarContent } from './modulAjarAiGenerator';
+
+export type BoilerplateAiKontenJson = Partial<AiModulAjarContent> & {
+  materi?: string;
+};
 
 export interface RefBoilerplateTopik {
   id: string;
@@ -17,7 +22,7 @@ export interface RefBoilerplateTopik {
   daftar_pustaka: string[];
   is_verified: boolean;
   sumber_regulasi: string | null;
-  konten_json?: any;
+  konten_json?: BoilerplateAiKontenJson | null;
 }
 
 export interface RefSintaksKegiatan {
@@ -77,18 +82,44 @@ export interface RefModelPembelajaran {
   ref_sintaks_kegiatan?: RefSintaksKegiatan[];
 }
 
-function unpackBoilerplate(item: any): RefBoilerplateTopik | null {
+type RawBoilerplateRow = Database['public']['Tables']['ref_boilerplate_topik']['Row'];
+
+function toStringArray(value: Json | null | undefined): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+function unpackBoilerplate(item: RawBoilerplateRow | null | undefined): RefBoilerplateTopik | null {
   if (!item) return null;
-  const result = { ...item };
-  if (item.konten_json && typeof item.konten_json === 'object') {
-    const ai = item.konten_json;
-    if (!result.tujuan_pembelajaran || (Array.isArray(result.tujuan_pembelajaran) && result.tujuan_pembelajaran.length === 0)) {
+  const parsedKontenJson =
+    item.konten_json && typeof item.konten_json === 'object' && !Array.isArray(item.konten_json)
+      ? (item.konten_json as BoilerplateAiKontenJson)
+      : null;
+  const result: RefBoilerplateTopik = {
+    id: item.id,
+    mata_pelajaran: item.mata_pelajaran,
+    topik: item.topik,
+    fase: item.fase,
+    tujuan_pembelajaran: toStringArray(item.tujuan_pembelajaran),
+    pemahaman_bermakna: toStringArray(item.pemahaman_bermakna),
+    pertanyaan_pemantik: toStringArray(item.pertanyaan_pemantik),
+    lkpd_tugas: item.lkpd_tugas,
+    soal_evaluasi: item.soal_evaluasi,
+    pengayaan: toStringArray(item.pengayaan),
+    remedial: toStringArray(item.remedial),
+    daftar_pustaka: toStringArray(item.daftar_pustaka),
+    is_verified: Boolean(item.is_verified),
+    sumber_regulasi: item.sumber_regulasi,
+    konten_json: parsedKontenJson,
+  };
+  if (parsedKontenJson) {
+    const ai = parsedKontenJson;
+    if (result.tujuan_pembelajaran.length === 0) {
       result.tujuan_pembelajaran = ai.tujuanPembelajaran || [];
     }
-    if (!result.pemahaman_bermakna || (Array.isArray(result.pemahaman_bermakna) && result.pemahaman_bermakna.length === 0)) {
+    if (result.pemahaman_bermakna.length === 0) {
       result.pemahaman_bermakna = ai.pemahamanBermakna || [];
     }
-    if (!result.pertanyaan_pemantik || (Array.isArray(result.pertanyaan_pemantik) && result.pertanyaan_pemantik.length === 0)) {
+    if (result.pertanyaan_pemantik.length === 0) {
       result.pertanyaan_pemantik = ai.pertanyaanPemantik || [];
     }
     if (!result.lkpd_tugas || result.lkpd_tugas.trim() === '') {
@@ -97,17 +128,17 @@ function unpackBoilerplate(item: any): RefBoilerplateTopik | null {
     if (!result.soal_evaluasi || result.soal_evaluasi.trim() === '') {
       result.soal_evaluasi = normalizeSoalEvaluasi(ai.soalEvaluasi);
     }
-    if (!result.pengayaan || (Array.isArray(result.pengayaan) && result.pengayaan.length === 0)) {
+    if (result.pengayaan.length === 0) {
       result.pengayaan = ai.pengayaan || [];
     }
-    if (!result.remedial || (Array.isArray(result.remedial) && result.remedial.length === 0)) {
+    if (result.remedial.length === 0) {
       result.remedial = ai.remedial || [];
     }
-    if (!result.daftar_pustaka || (Array.isArray(result.daftar_pustaka) && result.daftar_pustaka.length === 0)) {
+    if (result.daftar_pustaka.length === 0) {
       result.daftar_pustaka = ai.daftarPustaka || [];
     }
   }
-  return result as RefBoilerplateTopik;
+  return result;
 }
 
 const ALLOWED_FASE = new Set(['A', 'B', 'C']);
@@ -226,7 +257,7 @@ export const modulAjarContentService = {
       throw new Error(`Gagal membaca bank konten: ${exactError.message}`);
     }
     if (exactMatches && exactMatches.length > 0) {
-      const specificMatch = exactMatches.find((item: any) => item.fase === fase);
+      const specificMatch = exactMatches.find((item) => item.fase === fase);
       return unpackBoilerplate(specificMatch || exactMatches[0]);
     }
 
@@ -249,7 +280,7 @@ export const modulAjarContentService = {
       throw new Error(`Gagal membaca bank konten: ${partialError.message}`);
     }
     if (partialMatches && partialMatches.length > 0) {
-      const specificPartialMatch = partialMatches.find((item: any) => item.fase === fase);
+      const specificPartialMatch = partialMatches.find((item) => item.fase === fase);
       return unpackBoilerplate(specificPartialMatch || partialMatches[0]);
     }
 
@@ -295,7 +326,7 @@ export const modulAjarContentService = {
   // 3. Get Rubrik Templates
   async getRubrikTemplates(kategori: string): Promise<RefRubrikTemplate[]> {
     const query = withLimit(
-      (supabase as any)
+      supabase
         .from('ref_rubrik_template')
         .select('*')
         .eq('kategori', kategori)
@@ -307,7 +338,7 @@ export const modulAjarContentService = {
       console.error('[getRubrikTemplates] Query gagal:', error);
       throw new Error(`Gagal memuat template rubrik: ${error.message}`);
     }
-    return (data ?? []) as RefRubrikTemplate[];
+    return (data ?? []) as unknown as RefRubrikTemplate[];
   },
 
   // 4. Get Tema KBC
@@ -341,7 +372,7 @@ export const modulAjarContentService = {
   // 6. Get Bank TP & IKTP
   async getBankTp(cpId: string): Promise<RefBankTpIktp[]> {
     const query = withLimit(
-      (supabase as any).from('ref_bank_tp_iktp').select('*').eq('cp_id', cpId),
+      supabase.from('ref_bank_tp_iktp').select('*').eq('cp_id', cpId),
       100,
     );
     const { data, error } = await query;

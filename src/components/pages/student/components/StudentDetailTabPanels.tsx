@@ -3,12 +3,17 @@ import { TabsContent } from '../../../ui/Tabs';
 import { Skeleton } from '../../../ui/Skeleton';
 import { getStudentAvatar } from '../../../../utils/avatarUtils';
 import { calculateStudentAge } from '../../../../services/childDevelopmentStats';
+import type { Database } from '../../../../services/database.types';
+import type { StudentAchievement } from '../../../../types/studentAchievement';
+import type { StudentCommunicationSignal } from '../studentDetailHelpers';
 import type {
     AcademicRecordRow,
     AttendanceRow,
     CommunicationRow,
+    ModalState,
     QuizPointRow,
     ReportRow,
+    StudentDetailsData,
     StudentWithClass,
     ViolationRow,
 } from '../types';
@@ -33,11 +38,21 @@ export const StudentDetailTabFallback = () => (
     </div>
 );
 
+interface StudentDetailTabUser {
+    id: string;
+    avatarUrl?: string;
+}
+
+interface SendMessageMutationLike {
+    mutate: (variables: { message: string; attachment?: { file: File; type: 'image' | 'document' } }) => void;
+    isPending: boolean;
+}
+
 interface StudentDetailTabPanelsProps {
     activeTab: string;
     student: StudentWithClass;
     studentId: string;
-    user: any;
+    user: StudentDetailTabUser | null | undefined;
     isOnline: boolean;
     selectedSemesterId: string | null;
     selectedAcademicYearId?: string | null;
@@ -57,24 +72,24 @@ interface StudentDetailTabPanelsProps {
     allAttendanceRecords?: AttendanceRow[];
     allViolations?: ViolationRow[];
     allQuizPoints?: QuizPointRow[];
-    filteredExtracurriculars: any[];
-    filteredExAttendance: any[];
-    filteredExGrades: any[];
-    achievements: any[];
+    filteredExtracurriculars: StudentDetailsData['studentExtracurriculars'];
+    filteredExAttendance: StudentDetailsData['extracurricularAttendance'];
+    filteredExGrades: StudentDetailsData['extracurricularGrades'];
+    achievements: StudentAchievement[];
     isAchievementsLoading: boolean;
-    achievementsError: any;
+    achievementsError: unknown;
     reports: ReportRow[];
     communications: CommunicationRow[];
-    communicationSignals: any[];
+    communicationSignals: StudentCommunicationSignal[];
     fileActionStatus: 'idle' | 'uploading' | 'deleting';
     isSubmittingAchievement: boolean;
     // Handlers
-    setModalState: React.Dispatch<React.SetStateAction<any>>;
-    handleDelete: (table: any, id: string | number) => void;
-    handleNotifyParent: (v: any) => void;
+    setModalState: React.Dispatch<React.SetStateAction<ModalState>>;
+    handleDelete: (table: keyof Database['public']['Tables'], id: string | number) => void;
+    handleNotifyParent: (v: ViolationRow) => void | Promise<void>;
     handleAchievementSubmit: (data: AchievementFormValues & { evidence_file?: File | null; certificate_removed?: boolean }) => Promise<void>;
     handleDeleteAchievement: (id: string) => void;
-    sendMessageMutation: any;
+    sendMessageMutation: SendMessageMutationLike;
 }
 
 export const StudentDetailTabPanels: React.FC<StudentDetailTabPanelsProps> = ({

@@ -6,8 +6,20 @@
  */
 
 import { supabase } from './supabase';
+import type { Database, Json } from './database.types';
 import { ENTITY_KEY_COLUMN, ENTITY_OWNER_COLUMN, restore, restoreBulk, SoftDeleteEntity } from './SoftDeleteService';
 import { logger } from './logger';
+
+interface DynamicUndoQuery extends PromiseLike<{ error: { message?: string } | null }> {
+    eq: (column: string, value: string) => DynamicUndoQuery;
+}
+
+interface DynamicUndoTable {
+    update: (values: Record<string, unknown>) => DynamicUndoQuery;
+}
+
+const getUndoTable = (entity: SoftDeleteEntity): DynamicUndoTable =>
+    supabase.from(entity as keyof Database['public']['Tables']) as unknown as DynamicUndoTable;
 
 export type ActionType = 'create' | 'update' | 'delete' | 'bulk_delete';
 export type StateRecord = Record<string, unknown>;
@@ -121,7 +133,7 @@ export async function recordAction(
             action_type: actionType,
             entity_type: entity,
             affected_ids: entityIds,
-            previous_state: (previousState as any) || null,
+            previous_state: (previousState as Json) || null,
             expires_at: dbExpiresAt.toISOString(),
             can_undo: true,
             description: action.description,
@@ -294,9 +306,8 @@ export async function undo(actionId: string, currentUserId?: string): Promise<{ 
                         const id = action.entityIds[i];
                         const prevState = action.previousState[i];
                         if (prevState) {
-                            let updateQuery = (supabase
-                                .from(action.entity as any) as any)
-                                .update(prevState as never)
+                            let updateQuery = getUndoTable(action.entity)
+                                .update(prevState)
                                 .eq(keyColumn, id);
 
                             if (ownerColumn && currentUserId) {
@@ -318,9 +329,8 @@ export async function undo(actionId: string, currentUserId?: string): Promise<{ 
             case 'create':
                 // Delete created items (soft delete)
                 for (const id of action.entityIds) {
-                    let createUndoQuery = (supabase
-                        .from(action.entity as any) as any)
-                        .update({ deleted_at: new Date().toISOString() } as never)
+                    let createUndoQuery = getUndoTable(action.entity)
+                        .update({ deleted_at: new Date().toISOString() })
                         .eq(keyColumn, id);
 
                     if (ownerColumn && currentUserId) {

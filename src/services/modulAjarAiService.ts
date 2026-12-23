@@ -1,16 +1,17 @@
 import { supabase } from './supabase';
+import type { Json } from './database.types';
 
 export interface EnqueueAiJobParams {
   requestFingerprint: string;
-  inputJson: Record<string, any>;
+  inputJson: Record<string, unknown>;
 }
 
 export interface AiJobStatus {
   id: string;
   status: 'pending' | 'processing' | 'retry_wait' | 'completed' | 'failed' | 'cancelled';
-  error_code?: string;
-  error_detail?: string;
-  result_json?: any;
+  error_code?: string | null;
+  error_detail?: string | null;
+  result_json?: Json | null;
 }
 
 export const modulAjarAiService = {
@@ -36,8 +37,8 @@ export const modulAjarAiService = {
    * Mengantrekan job baru via RPC, dan me-return job object-nya
    */
   async enqueueJob({ requestFingerprint, inputJson }: EnqueueAiJobParams): Promise<AiJobStatus | null> {
-    const { data, error } = await supabase.rpc('enqueue_modul_ajar_ai_job' as any, {
-      p_input_json: inputJson,
+    const { data, error } = await supabase.rpc('enqueue_modul_ajar_ai_job', {
+      p_input_json: inputJson as Json,
       p_request_fingerprint: requestFingerprint,
     });
 
@@ -46,7 +47,7 @@ export const modulAjarAiService = {
       throw error;
     }
 
-    return data as AiJobStatus;
+    return data as unknown as AiJobStatus;
   },
 
   /**
@@ -77,8 +78,9 @@ export const modulAjarAiService = {
         if (!res.ok) {
           console.warn('[AI Worker] Trigger worker gagal:', res.status, res.statusText);
         }
-      } catch (e: any) {
-        console.warn('[AI Worker] Trigger worker network error:', e?.message || e);
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : String(e);
+        console.warn('[AI Worker] Trigger worker network error:', message);
       }
     } catch {
       // Ignored
@@ -99,7 +101,7 @@ export const modulAjarAiService = {
       console.error('Error fetching job status:', error);
       return null;
     }
-    return data as AiJobStatus;
+    return data as unknown as AiJobStatus;
   },
   
   /**
@@ -116,6 +118,6 @@ export const modulAjarAiService = {
       .maybeSingle();
       
     if (error) return null;
-    return data as AiJobStatus;
+    return data as unknown as AiJobStatus;
   }
 };

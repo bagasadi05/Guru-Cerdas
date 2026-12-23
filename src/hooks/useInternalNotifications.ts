@@ -37,7 +37,7 @@ export const useInternalNotifications = () => {
         setLoading(true);
         try {
             const { data, error } = await supabase
-                .from('internal_notifications' as any)
+                .from('internal_notifications')
                 .select('*')
                 .eq('user_id', user.id)
                 .order('created_at', { ascending: false })
@@ -111,7 +111,7 @@ export const useInternalNotifications = () => {
 
         try {
             const { error } = await supabase
-                .from('internal_notifications' as any)
+                .from('internal_notifications')
                 .update({ is_read: true })
                 .eq('id', id);
 
@@ -139,7 +139,7 @@ export const useInternalNotifications = () => {
 
         try {
             const { error } = await supabase
-                .from('internal_notifications' as any)
+                .from('internal_notifications')
                 .update({ is_read: true })
                 .eq('user_id', user.id)
                 .eq('is_read', false);
@@ -169,7 +169,7 @@ export const useInternalNotifications = () => {
 
         try {
             const { error } = await supabase
-                .from('internal_notifications' as any)
+                .from('internal_notifications')
                 .delete()
                 .eq('id', id);
 
@@ -203,7 +203,7 @@ export const useInternalNotifications = () => {
 
         try {
             const { error } = await supabase
-                .from('internal_notifications' as any)
+                .from('internal_notifications')
                 .delete()
                 .eq('user_id', user.id);
 

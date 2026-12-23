@@ -4,8 +4,6 @@
 
 import { supabase } from "./supabase";
 import { logger } from "./logger";
-
-const db = supabase as any;
 import {
   getExistingSubscription,
   getPushSubscriptionState,
@@ -58,7 +56,7 @@ export class PushNotificationService {
   }
 
   private async deactivateEndpoint(endpoint: string): Promise<void> {
-    const { error } = await db
+    const { error } = await supabase
       .from("push_subscriptions")
       .update({ is_active: false })
       .eq("endpoint", endpoint);
@@ -94,7 +92,7 @@ export class PushNotificationService {
     const subscription = await subscribeToPush(VAPID_PUBLIC_KEY);
     const serialized = serializeSubscription(subscription);
 
-    const { error } = await db.from("push_subscriptions").upsert(
+    const { error } = await supabase.from("push_subscriptions").upsert(
       {
         user_id: userId,
         endpoint: serialized.endpoint,
@@ -139,7 +137,7 @@ export class PushNotificationService {
     await unsubscribeFromPush();
 
     if (local.subscription) {
-      const { error } = await db
+      const { error } = await supabase
         .from("push_subscriptions")
         .update({ is_active: false })
         .eq("user_id", userId)
@@ -173,7 +171,7 @@ export class PushNotificationService {
     let serverRegistered = false;
     let statusError: string | undefined;
     if (local.subscription) {
-      const { data, error } = await db
+      const { data, error } = await supabase
         .from("push_subscriptions")
         .select("id, is_active")
         .eq("endpoint", local.subscription.endpoint)
@@ -220,7 +218,7 @@ export class PushNotificationService {
     }
     const serialized = serializeSubscription(subscription);
 
-    const { error } = await db.from("push_subscriptions").upsert(
+    const { error } = await supabase.from("push_subscriptions").upsert(
       {
         user_id: userId,
         endpoint: serialized.endpoint,
@@ -263,7 +261,7 @@ export class PushNotificationService {
       const subscription = await subscribeToPush(VAPID_PUBLIC_KEY);
       const serialized = serializeSubscription(subscription);
 
-      const { error } = await (db as any).rpc("subscribe_parent", {
+      const { error } = await supabase.rpc("subscribe_parent", {
         p_access_code: accessCode,
         p_student_id: studentId,
         p_endpoint: serialized.endpoint,
@@ -301,10 +299,10 @@ export class PushNotificationService {
         await unsubscribeFromPush();
       }
 
-      const { error } = await (db as any).rpc("unsubscribe_parent", {
+      const { error } = await supabase.rpc("unsubscribe_parent", {
         p_access_code: accessCode,
         p_student_id: studentId,
-        p_endpoint: endpoint,
+        p_endpoint: endpoint as unknown as string,
       });
 
       if (error) {
@@ -339,7 +337,7 @@ export class PushNotificationService {
         return { isSubscribed: false, permissionState };
       }
 
-      const { data, error } = await (db as any).rpc("get_parent_subscription_status", {
+      const { data, error } = await supabase.rpc("get_parent_subscription_status", {
         p_access_code: accessCode,
         p_student_id: studentId,
         p_endpoint: endpoint,

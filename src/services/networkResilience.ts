@@ -60,6 +60,26 @@ export interface RetryPolicy {
   retryCondition: (error: Error, attempt: number) => boolean;
 }
 
+interface HttpNetworkError extends Error {
+  status?: number;
+  response?: Response;
+}
+
+interface NetworkInformationLike {
+  effectiveType?: string;
+  downlink?: number;
+  rtt?: number;
+  saveData?: boolean;
+  addEventListener: (type: 'change', listener: () => void) => void;
+}
+
+interface NavigatorWithConnection extends Navigator {
+  connection?: NetworkInformationLike;
+}
+
+const getErrorStatus = (error: Error): number | undefined =>
+  (error as HttpNetworkError).status;
+
 // ============================================
 // DEFAULT RETRY POLICIES
 // ============================================
@@ -76,7 +96,7 @@ export const DEFAULT_RETRY_POLICIES: Record<string, RetryPolicy> = {
       return error.name === 'TypeError' ||
         error.message.includes('fetch') ||
         error.message.includes('timeout') ||
-        (error as any).status >= 500;
+        (getErrorStatus(error) ?? 0) >= 500;
     }
   },
 
@@ -90,7 +110,7 @@ export const DEFAULT_RETRY_POLICIES: Record<string, RetryPolicy> = {
       return error.name === 'TypeError' ||
         error.message.includes('fetch') ||
         error.message.includes('timeout') ||
-        (error as any).status >= 500;
+        (getErrorStatus(error) ?? 0) >= 500;
     }
   },
 
@@ -103,7 +123,7 @@ export const DEFAULT_RETRY_POLICIES: Record<string, RetryPolicy> = {
     retryCondition: (error: Error) => {
       return error.name === 'TypeError' ||
         error.message.includes('fetch') ||
-        (error as any).status >= 500;
+        (getErrorStatus(error) ?? 0) >= 500;
     }
   },
 
@@ -151,7 +171,7 @@ class NetworkResilienceService {
 
     // Enhanced network information (if available)
     if ('connection' in navigator) {
-      const connection = (navigator as any).connection;
+      const connection = (navigator as NavigatorWithConnection).connection;
       if (connection) {
         this.updateNetworkInfo(connection);
         connection.addEventListener('change', () => {
@@ -175,7 +195,7 @@ class NetworkResilienceService {
     this.updateNetworkStatus();
   }
 
-  private updateNetworkInfo(connection: any): void {
+  private updateNetworkInfo(connection: NetworkInformationLike): void {
     this.networkStatus = {
       ...this.networkStatus,
       effectiveType: connection.effectiveType,
@@ -297,9 +317,9 @@ class NetworkResilienceService {
 
         // Check if response is ok
         if (!response.ok) {
-          const error = new Error(`HTTP ${response.status}: ${response.statusText}`);
-          (error as any).status = response.status;
-          (error as any).response = response;
+          const error: HttpNetworkError = new Error(`HTTP ${response.status}: ${response.statusText}`);
+          error.status = response.status;
+          error.response = response;
           
           if (attempt < retries && retryCondition(error, attempt)) {
             throw error;

@@ -30,7 +30,18 @@ export interface QueuedOperation {
     type: 'create' | 'update' | 'delete';
     entity: string;
     timestamp: number;
-    data?: any;
+    data?: unknown;
+}
+
+interface NetworkConnectionLike {
+    effectiveType: string;
+    downlink: number;
+    addEventListener: (type: 'change', listener: () => void) => void;
+    removeEventListener: (type: 'change', listener: () => void) => void;
+}
+
+interface NavigatorWithConnection extends Navigator {
+    connection?: NetworkConnectionLike;
 }
 
 // ============================================
@@ -54,7 +65,7 @@ export function useNetworkStatus() {
         window.addEventListener('offline', handleOffline);
 
         // Network Information API
-        const connection = (navigator as any).connection;
+        const connection = (navigator as NavigatorWithConnection).connection;
         if (connection) {
             const updateNetworkInfo = () => {
                 setEffectiveType(connection.effectiveType);

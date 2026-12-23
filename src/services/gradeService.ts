@@ -11,6 +11,7 @@
  */
 
 import { supabase, wasLastResponseQueued } from './supabase';
+import type { Json } from './database.types';
 
 // Types
 export interface GradeInput {
@@ -72,8 +73,7 @@ export const validateGradeServer = async (
     score: number,
     assessmentName: string
 ): Promise<ValidationResult> => {
-    // Use type assertion for RPC call to future-defined function
-    const { data, error } = await (supabase.rpc as any)('validate_grade_input', {
+    const { data, error } = await supabase.rpc('validate_grade_input', {
         p_student_id: studentId,
         p_subject: subject,
         p_score: score,
@@ -89,7 +89,7 @@ export const validateGradeServer = async (
         };
     }
 
-    return data as ValidationResult;
+    return data as unknown as ValidationResult;
 };
 
 /**
@@ -100,9 +100,8 @@ export const bulkInsertGrades = async (
     grades: GradeInput[],
     teacherId: string
 ): Promise<BulkInsertResult> => {
-    // Use type assertion for RPC call to future-defined function
-    const { data, error } = await (supabase.rpc as any)('bulk_insert_grades', {
-        p_grades: grades,
+    const { data, error } = await supabase.rpc('bulk_insert_grades', {
+        p_grades: grades as unknown as Json,
         p_teacher_id: teacherId,
     });
 
@@ -142,7 +141,7 @@ export const bulkInsertGrades = async (
         };
     }
 
-    return data as BulkInsertResult;
+    return data as unknown as BulkInsertResult;
 };
 
 /**
@@ -155,8 +154,7 @@ export const updateGradeWithVersion = async (
     notes: string,
     expectedVersion: number
 ): Promise<UpdateWithVersionResult> => {
-    // Use type assertion for RPC call to future-defined function
-    const { data, error } = await (supabase.rpc as any)('update_grade_with_version', {
+    const { data, error } = await supabase.rpc('update_grade_with_version', {
         p_record_id: recordId,
         p_score: score,
         p_notes: notes,
@@ -171,7 +169,7 @@ export const updateGradeWithVersion = async (
         };
     }
 
-    return data as UpdateWithVersionResult;
+    return data as unknown as UpdateWithVersionResult;
 };
 
 /**
@@ -186,8 +184,7 @@ export const checkRateLimit = async (
     const { data: user } = await supabase.auth.getUser();
     if (!user.user) return false;
 
-    // Use type assertion for RPC call to future-defined function
-    const { data, error } = await (supabase.rpc as any)('check_rate_limit', {
+    const { data, error } = await supabase.rpc('check_rate_limit', {
         p_user_id: user.user.id,
         p_action_type: actionType,
         p_max_requests: maxRequests,
@@ -200,7 +197,7 @@ export const checkRateLimit = async (
         return false;
     }
 
-    return data as boolean;
+    return Boolean(data);
 };
 
 /**
@@ -212,8 +209,8 @@ export const getAuditLogs = async (
     recordId?: string,
     limit: number = 50
 ): Promise<AuditLog[]> => {
-    // Use type assertion for table that may not exist yet
-    let query = (supabase.from as any)('audit_logs')
+    let query = supabase
+        .from('audit_logs')
         .select('*')
         .eq('table_name', tableName)
         .order('created_at', { ascending: false })
@@ -230,7 +227,7 @@ export const getAuditLogs = async (
         return [];
     }
 
-    return (data || []) as AuditLog[];
+    return (data || []) as unknown as AuditLog[];
 };
 
 /**
@@ -243,8 +240,8 @@ export const getUserActivityLogs = async (
     const { data: user } = await supabase.auth.getUser();
     if (!user.user) return [];
 
-    // Use type assertion for table that may not exist yet
-    const { data, error } = await (supabase.from as any)('audit_logs')
+    const { data, error } = await supabase
+        .from('audit_logs')
         .select('*')
         .eq('user_id', user.user.id)
         .order('created_at', { ascending: false })
@@ -255,7 +252,7 @@ export const getUserActivityLogs = async (
         return [];
     }
 
-    return (data || []) as AuditLog[];
+    return (data || []) as unknown as AuditLog[];
 };
 
 export default {
