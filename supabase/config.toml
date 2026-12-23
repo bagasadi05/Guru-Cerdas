@@ -1,4 +1,8 @@
 project_id = "portal-guru"
 
+# Invoked by pg_cron and internal triggers without a user JWT.
+# The function enforces constant-time verification of `x-internal-secret`
+# (matched against `get_app_config('dispatch_push_secret')`) or
+# `Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>` before dispatching.
 [functions.dispatch-push]
 verify_jwt = false

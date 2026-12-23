@@ -20,9 +20,9 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npx tsc --noEmit
-      # Errors block the build; the remaining `any` warnings are tracked
-      # separately and do not fail CI yet.
-      - run: npx eslint . --max-warnings=-1
+      # Errors block the build and warnings are ratcheted at 194 (down from 307)
+      # so new explicit-any / lint warnings cannot regress upward.
+      - run: npx eslint . --max-warnings=194
       # Structural audits: seconds-fast and stable green; they gate regressions.
       - run: npm run audit:schema
       - run: npm run audit:dead
