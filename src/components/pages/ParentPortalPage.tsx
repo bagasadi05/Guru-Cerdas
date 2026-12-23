@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../services/supabase';
@@ -7,9 +7,6 @@ import { useToast } from '../../hooks/useToast';
 import { Select } from '../ui/Select';
 import ThemeToggle from '../ui/ThemeToggle';
 import { SkipLinks } from '../AccessibilityComponents';
-import { ChildDevelopmentAnalytics } from '../ui/ChildDevelopmentAnalytics';
-import { generateReportCardPDF } from '../exports/generateReportCardPDF';
-import { generateGuardianSummaryPDF } from '../exports/generateGuardianSummaryPDF';
 import { useSemester } from '../../contexts/SemesterContext';
 import { getSemesterTerm } from '../../utils/semesterUtils';
 import { CalendarIcon, SettingsIcon } from '../Icons';
@@ -17,6 +14,9 @@ import { AlertCircle, ClipboardCheck, HelpCircle } from 'lucide-react';
 import {
     AnnouncementsTicker,
     GlassCard,
+    SettingsModal,
+} from './portal/PortalComponents';
+import {
     getAttentionItems,
     getAttendanceSummary,
     getAverageScore,
@@ -26,41 +26,78 @@ import {
     getRecentAnnouncements,
     getUnreadMessagesCount,
     getWeeklyGuardianSummary,
-    PortalAttendanceTab,
-    PortalCommunicationPanel,
-    PortalCommunicationTab,
-    PortalHomeTab,
+} from './portal/portalSelectors';
+import { PortalHomeTab } from './portal/PortalHomeTab';
+import {
     PortalLogoutConfirmModal,
     PortalMobileBottomNav,
     PortalMoreBottomSheet,
-    PortalMoreTab,
-    PortalProgressTab,
     PortalSidebar,
-    SettingsModal,
-    PortalAchievementsPanel,
-    PortalBintangTab,
-    PortalOnboardingModal,
-    PORTAL_TUTORIAL_STORAGE_KEY,
     getPortalPageMeta,
-    type PortalAcademicRecord,
-    type PortalAnnouncement,
-    type PortalAttendance,
-    type PortalCommunication,
-    type PortalData,
-    type PortalMoreSection,
-    type PortalPrimaryTab,
-    type PortalQuizPoint,
-    type PortalReport,
-    type PortalSchedule,
-    type PortalPhSchedule,
-    type PortalSchoolInfo,
-    type PortalStudentInfo,
-    type PortalTask,
-    type PortalViolation,
-    type TeacherInfo,
-    type PortalStudentAchievement,
-} from './portal';
+} from './portal/PortalNavigation';
+import type {
+    PortalAcademicRecord,
+    PortalAnnouncement,
+    PortalAttendance,
+    PortalBintangEvaluation,
+    PortalCommunication,
+    PortalData,
+    PortalMoreSection,
+    PortalPrimaryTab,
+    PortalQuizPoint,
+    PortalReport,
+    PortalSchedule,
+    PortalPhSchedule,
+    PortalSchoolInfo,
+    PortalStudentInfo,
+    PortalTask,
+    PortalViolation,
+    TeacherInfo,
+    PortalStudentAchievement,
+} from './portal/types';
 import { ParentPortalPageSkeleton } from '../skeletons';
+
+const PORTAL_TUTORIAL_STORAGE_KEY = 'portal_wali_tutorial_seen_v1';
+
+const ChildDevelopmentAnalytics = lazy(() =>
+    import('../ui/ChildDevelopmentAnalytics').then((m) => ({ default: m.ChildDevelopmentAnalytics }))
+);
+const PortalProgressTab = lazy(() =>
+    import('./portal/PortalProgressTab').then((m) => ({ default: m.PortalProgressTab }))
+);
+const PortalAchievementsPanel = lazy(() =>
+    import('./portal/PortalAchievementsPanel').then((m) => ({ default: m.PortalAchievementsPanel }))
+);
+const PortalAttendanceTab = lazy(() =>
+    import('./portal/PortalAttendanceTab').then((m) => ({ default: m.PortalAttendanceTab }))
+);
+const PortalBintangTab = lazy(() =>
+    import('./portal/PortalBintangTab').then((m) => ({ default: m.PortalBintangTab }))
+);
+const PortalCommunicationTab = lazy(() =>
+    import('./portal/PortalCommunicationTab').then((m) => ({ default: m.PortalCommunicationTab }))
+);
+const PortalCommunicationPanel = lazy(() =>
+    import('./portal/PortalCommunicationPanel').then((m) => ({ default: m.PortalCommunicationPanel }))
+);
+const PortalMoreTab = lazy(() =>
+    import('./portal/PortalMoreTab').then((m) => ({ default: m.PortalMoreTab }))
+);
+const PortalOnboardingModal = lazy(() =>
+    import('./portal/PortalOnboardingModal').then((m) => ({ default: m.PortalOnboardingModal }))
+);
+
+const PortalTabFallback: React.FC = () => (
+    <div className="p-6 space-y-4 animate-pulse" aria-busy="true">
+        <div className="h-7 w-44 rounded-xl bg-slate-200 dark:bg-slate-800" />
+        <div className="grid gap-4 sm:grid-cols-3">
+            <div className="h-24 rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
+            <div className="h-24 rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
+            <div className="h-24 rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
+        </div>
+        <div className="h-44 rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
+    </div>
+);
 
 type PortalSemesterFilter = 'all' | 'ganjil' | 'genap';
 type PortalSemesterTerm = Exclude<PortalSemesterFilter, 'all'>;
@@ -186,13 +223,13 @@ const filterRecordsBySemesterTerm = <T extends PortalFilterableRecord>(
 const fetchPortalBintangEvaluations = async (
     studentId: string,
     accessCode: string
-): Promise<{ evaluations: any[]; error: string | null }> => {
-    const { data, error } = await supabase.rpc('get_student_portal_bintang' as any, {
+): Promise<{ evaluations: PortalBintangEvaluation[]; error: string | null }> => {
+    const { data, error } = await supabase.rpc('get_student_portal_bintang', {
         student_id_param: studentId,
         access_code_param: accessCode,
-    } as any);
+    });
 
-    if (!error) return { evaluations: toArray<any>(data), error: null };
+    if (!error) return { evaluations: toArray<PortalBintangEvaluation>(data), error: null };
     console.warn('Portal bintang RPC unavailable:', error.message);
     return { evaluations: [], error: error.message || 'Gagal memuat Rapor BINTANG.' };
 };
@@ -441,7 +478,7 @@ export const ParentPortalPage: React.FC = () => {
     const filteredBintangEvaluations = useMemo(() => {
         const rows = data?.bintangEvaluations || [];
         if (selectedSemesterFilter === 'all') return rows;
-        return rows.filter((ev: any) => {
+        return rows.filter((ev) => {
             const monthStr = typeof ev?.month === 'string' ? ev.month.trim() : '';
             const parts = monthStr.split('-');
             if (parts.length < 2) return false;
@@ -564,6 +601,7 @@ export const ParentPortalPage: React.FC = () => {
     const handleDownloadPDF = async () => {
         if (portalDataForExport) {
             try {
+                const { generateReportCardPDF } = await import('../exports/generateReportCardPDF');
                 await generateReportCardPDF(portalDataForExport);
                 toast.success('PDF berhasil diunduh.');
             } catch (error) {
@@ -581,6 +619,7 @@ export const ParentPortalPage: React.FC = () => {
                     : selectedSemesterFilter === 'genap'
                         ? 'Semester Genap'
                         : 'Semua Semester';
+                const { generateGuardianSummaryPDF } = await import('../exports/generateGuardianSummaryPDF');
                 await generateGuardianSummaryPDF(portalDataForExport, {
                     guardianSummary,
                     weeklySummary,
@@ -768,62 +807,64 @@ export const ParentPortalPage: React.FC = () => {
                                 />
                             )}
 
-                            {activeTab === 'perkembangan' && (
-                                <div className="space-y-6">
-                                    <PortalProgressTab
-                                        academicRecords={filteredAcademicRecords}
-                                        quizPoints={filteredQuizPoints}
-                                        averageScore={averageScore}
+                            <Suspense fallback={<PortalTabFallback />}>
+                                {activeTab === 'perkembangan' && (
+                                    <div className="space-y-6">
+                                        <PortalProgressTab
+                                            academicRecords={filteredAcademicRecords}
+                                            quizPoints={filteredQuizPoints}
+                                            averageScore={averageScore}
+                                            schoolInfo={data.schoolInfo}
+                                            onDownloadPdf={handleDownloadPDF}
+                                            analyticsContent={
+                                                <ChildDevelopmentAnalytics
+                                                    academicRecords={filteredAcademicRecords}
+                                                    attendanceRecords={filteredAttendance}
+                                                    violations={filteredViolations}
+                                                    studentName={student.name}
+                                                />
+                                            }
+                                        />
+                                        <PortalAchievementsPanel achievements={filteredAchievements} />
+                                    </div>
+                                )}
+
+                                {activeTab === 'kehadiran' && (
+                                    <PortalAttendanceTab
+                                        attendance={filteredAttendance}
+                                        summary={attendanceSummary}
+                                    />
+                                )}
+
+                                {activeTab === 'bintang' && (
+                                    <PortalBintangTab
+                                        evaluations={filteredBintangEvaluations}
+                                        error={data.bintangError}
+                                        onRetry={() => refetch()}
+                                    />
+                                )}
+
+                                {activeTab === 'komunikasi' && (
+                                    <PortalCommunicationTab communications={filteredCommunications} student={student} teacher={teacher}>
+                                        <PortalCommunicationPanel communications={filteredCommunications} student={student} teacher={teacher} />
+                                    </PortalCommunicationTab>
+                                )}
+
+                                {activeTab === 'lainnya' && (
+                                    <PortalMoreTab
+                                        activeSection={activeMoreSection}
+                                        onSectionChange={setActiveMoreSection}
+                                        tasks={filteredTasks}
+                                        schedules={schedules}
+                                        phSchedules={filteredPhSchedules}
+                                        violations={filteredViolations}
+                                        reports={filteredReports}
                                         schoolInfo={data.schoolInfo}
                                         onDownloadPdf={handleDownloadPDF}
-                                        analyticsContent={
-                                            <ChildDevelopmentAnalytics
-                                                academicRecords={filteredAcademicRecords}
-                                                attendanceRecords={filteredAttendance}
-                                                violations={filteredViolations}
-                                                studentName={student.name}
-                                            />
-                                        }
+                                        onOpenSettings={() => setSettingsOpen(true)}
                                     />
-                                    <PortalAchievementsPanel achievements={filteredAchievements} />
-                                </div>
-                            )}
-
-                            {activeTab === 'kehadiran' && (
-                                <PortalAttendanceTab
-                                    attendance={filteredAttendance}
-                                    summary={attendanceSummary}
-                                />
-                            )}
-
-                            {activeTab === 'bintang' && (
-                                <PortalBintangTab
-                                    evaluations={filteredBintangEvaluations}
-                                    error={data.bintangError}
-                                    onRetry={() => refetch()}
-                                />
-                            )}
-
-                            {activeTab === 'komunikasi' && (
-                                <PortalCommunicationTab communications={filteredCommunications} student={student} teacher={teacher}>
-                                    <PortalCommunicationPanel communications={filteredCommunications} student={student} teacher={teacher} />
-                                </PortalCommunicationTab>
-                            )}
-
-                            {activeTab === 'lainnya' && (
-                                <PortalMoreTab
-                                    activeSection={activeMoreSection}
-                                    onSectionChange={setActiveMoreSection}
-                                    tasks={filteredTasks}
-                                    schedules={schedules}
-                                    phSchedules={filteredPhSchedules}
-                                    violations={filteredViolations}
-                                    reports={filteredReports}
-                                    schoolInfo={data.schoolInfo}
-                                    onDownloadPdf={handleDownloadPDF}
-                                    onOpenSettings={() => setSettingsOpen(true)}
-                                />
-                            )}
+                                )}
+                            </Suspense>
                         </GlassCard>
                     </div>
                 </main>
@@ -872,13 +913,17 @@ export const ParentPortalPage: React.FC = () => {
                 onConfirm={handleLogout}
             />
 
-            <PortalOnboardingModal
-                isOpen={tutorialOpen}
-                studentName={student.name}
-                onClose={() => setTutorialOpen(false)}
-                onOpenSettings={() => setSettingsOpen(true)}
-                onOpenCbt={() => navigate('/cbt/ujian')}
-            />
+            {tutorialOpen && (
+                <Suspense fallback={null}>
+                    <PortalOnboardingModal
+                        isOpen={tutorialOpen}
+                        studentName={student.name}
+                        onClose={() => setTutorialOpen(false)}
+                        onOpenSettings={() => setSettingsOpen(true)}
+                        onOpenCbt={() => navigate('/cbt/ujian')}
+                    />
+                </Suspense>
+            )}
         </div>
     );
 };

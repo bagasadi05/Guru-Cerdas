@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useCallback, useMemo } from 'react';
 import { Trophy, Plus, UserCog, Sparkles } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useSemester } from '../../contexts/SemesterContext';
@@ -17,39 +17,64 @@ import {
     isGradeDraftDirty,
     DEFAULT_GRADE_DESCRIPTIONS,
     GradeDraft,
+    AttendanceExportPeriodConfig,
 } from './extracurricular/extracurricularUtils';
 import { useExtracurricularData } from './extracurricular/useExtracurricularData';
 import { useExtracurricularMutations } from './extracurricular/useExtracurricularMutations';
 
-// Views & Tabs
+// Primary View (eager)
 import { ExtracurricularMasterView } from './extracurricular/ExtracurricularMasterView';
-import { ExtracurricularDetailView } from './extracurricular/ExtracurricularDetailView';
-import { MembersTab } from './extracurricular/MembersTab';
-import { AttendanceTab } from './extracurricular/AttendanceTab';
-import { GradesTab } from './extracurricular/GradesTab';
-import { ExternalStudentsManager } from './extracurricular/ExternalStudentsManager';
 
-// Export Services
-import {
-    exportAttendancePDF,
-    exportAttendanceExcel,
-    exportGradesPDF,
-    exportGradesExcel,
-} from './extracurricular/services/extracurricularExportService';
+// Types from Modals (type-only to avoid eager bundling)
+import type { ExtracurricularFormData } from './extracurricular/modals/ExtracurricularFormModal';
+import type { NewStudentRow } from './extracurricular/modals/ExternalStudentModals';
 
-// Modals & Dialogs
-import {
-    ExtracurricularFormModal,
-    ExtracurricularFormData,
-    DeleteExtracurricularDialog,
-    AddExternalStudentModal,
-    EditExternalStudentModal,
-    DeleteExternalStudentDialog,
-    ConfirmMarkAllDialog,
-    NewStudentRow,
-    ExtracurricularAttendanceExportModal,
-} from './extracurricular/modals';
-import { AttendanceExportPeriodConfig } from './extracurricular/extracurricularUtils';
+// Lazy-loaded Detail Views, Tabs & Modals
+const ExtracurricularDetailView = lazy(() =>
+    import('./extracurricular/ExtracurricularDetailView').then((m) => ({ default: m.ExtracurricularDetailView }))
+);
+const MembersTab = lazy(() =>
+    import('./extracurricular/MembersTab').then((m) => ({ default: m.MembersTab }))
+);
+const AttendanceTab = lazy(() =>
+    import('./extracurricular/AttendanceTab').then((m) => ({ default: m.AttendanceTab }))
+);
+const GradesTab = lazy(() =>
+    import('./extracurricular/GradesTab').then((m) => ({ default: m.GradesTab }))
+);
+const ExternalStudentsManager = lazy(() =>
+    import('./extracurricular/ExternalStudentsManager').then((m) => ({ default: m.ExternalStudentsManager }))
+);
+const ExtracurricularFormModal = lazy(() =>
+    import('./extracurricular/modals/ExtracurricularFormModal').then((m) => ({ default: m.ExtracurricularFormModal }))
+);
+const DeleteExtracurricularDialog = lazy(() =>
+    import('./extracurricular/modals/DeleteExtracurricularDialog').then((m) => ({ default: m.DeleteExtracurricularDialog }))
+);
+const AddExternalStudentModal = lazy(() =>
+    import('./extracurricular/modals/ExternalStudentModals').then((m) => ({ default: m.AddExternalStudentModal }))
+);
+const EditExternalStudentModal = lazy(() =>
+    import('./extracurricular/modals/ExternalStudentModals').then((m) => ({ default: m.EditExternalStudentModal }))
+);
+const DeleteExternalStudentDialog = lazy(() =>
+    import('./extracurricular/modals/ExternalStudentModals').then((m) => ({ default: m.DeleteExternalStudentDialog }))
+);
+const ConfirmMarkAllDialog = lazy(() =>
+    import('./extracurricular/modals/ConfirmMarkAllDialog').then((m) => ({ default: m.ConfirmMarkAllDialog }))
+);
+const ExtracurricularAttendanceExportModal = lazy(() =>
+    import('./extracurricular/modals/ExtracurricularAttendanceExportModal').then((m) => ({
+        default: m.ExtracurricularAttendanceExportModal,
+    }))
+);
+
+const ExtracurricularViewFallback: React.FC = () => (
+    <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 animate-pulse">
+        <div className="h-6 w-48 rounded-lg bg-slate-200 dark:bg-slate-800" />
+        <div className="h-36 rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+    </div>
+);
 
 const ExtracurricularPage: React.FC = () => {
     const { userRole } = useAuth();
@@ -481,8 +506,9 @@ const ExtracurricularPage: React.FC = () => {
         async (config: AttendanceExportPeriodConfig, format: 'pdf' | 'excel') => {
             if (!selectedExtracurricularData) return;
             try {
+                const exportService = await import('./extracurricular/services/extracurricularExportService');
                 if (format === 'pdf') {
-                    await exportAttendancePDF({
+                    await exportService.exportAttendancePDF({
                         selectedExtracurricular: selectedExtracurricularData,
                         enrollments,
                         queryClient,
@@ -490,7 +516,7 @@ const ExtracurricularPage: React.FC = () => {
                     });
                     toast.success('Download PDF Presensi berhasil');
                 } else {
-                    await exportAttendanceExcel({
+                    await exportService.exportAttendanceExcel({
                         selectedExtracurricular: selectedExtracurricularData,
                         enrollments,
                         queryClient,
@@ -520,6 +546,7 @@ const ExtracurricularPage: React.FC = () => {
     const handleExportGradesPDF = useCallback(async () => {
         if (!selectedExtracurricularData) return;
         try {
+            const { exportGradesPDF } = await import('./extracurricular/services/extracurricularExportService');
             await exportGradesPDF({
                 selectedExtracurricular: selectedExtracurricularData,
                 activeSemester,
@@ -536,6 +563,7 @@ const ExtracurricularPage: React.FC = () => {
     const handleExportGradesExcel = useCallback(async () => {
         if (!selectedExtracurricularData) return;
         try {
+            const { exportGradesExcel } = await import('./extracurricular/services/extracurricularExportService');
             await exportGradesExcel({
                 selectedExtracurricular: selectedExtracurricularData,
                 activeSemester,
@@ -621,103 +649,107 @@ const ExtracurricularPage: React.FC = () => {
 
             {/* View Router */}
             {isExternalStudentsView && !selectedExtracurricularId ? (
-                <ExternalStudentsManager
-                    students={allExtracurricularStudents}
-                    loading={loadingAllExtraStudents}
-                    uniqueClasses={uniqueExtraStudentClasses}
-                    onAddStudent={() => setIsAddStudentModalOpen(true)}
-                    onEditStudent={(s) => setEditingExtraStudent(s)}
-                    onDeleteStudent={(s) => setConfirmDeleteExtraStudent(s)}
-                    onBack={() => setIsExternalStudentsView(false)}
-                    canEdit={canAdd}
-                    isSemesterLocked={isSemesterLocked}
-                />
+                <Suspense fallback={<ExtracurricularViewFallback />}>
+                    <ExternalStudentsManager
+                        students={allExtracurricularStudents}
+                        loading={loadingAllExtraStudents}
+                        uniqueClasses={uniqueExtraStudentClasses}
+                        onAddStudent={() => setIsAddStudentModalOpen(true)}
+                        onEditStudent={(s) => setEditingExtraStudent(s)}
+                        onDeleteStudent={(s) => setConfirmDeleteExtraStudent(s)}
+                        onBack={() => setIsExternalStudentsView(false)}
+                        canEdit={canAdd}
+                        isSemesterLocked={isSemesterLocked}
+                    />
+                </Suspense>
             ) : selectedExtracurricularId && selectedExtracurricularData ? (
-                <ExtracurricularDetailView
-                    extracurricular={selectedExtracurricularData}
-                    onBack={handleBackFromDetail}
-                    onEdit={(e) => openExtracurricularModal(e)}
-                    canEdit={canAdd}
-                    isSemesterLocked={isSemesterLocked}
-                    enrolledCount={enrollments.length}
-                    attendanceFilledCount={attendanceFilledCount}
-                    gradedCount={gradedCount}
-                    semesterLabel={semesterLabel}
-                >
-                    {(activeTab) => (
-                        <>
-                            {activeTab === 'members' && (
-                                <MembersTab
-                                    extracurricularId={selectedExtracurricularId}
-                                    enrollments={enrollments}
-                                    participants={participants}
-                                    enrolledParticipantIds={enrolledParticipantIds}
-                                    classes={classes}
-                                    selectedClassId={selectedClassId}
-                                    onClassIdChange={setSelectedClassId}
-                                    onEnrollmentChange={(id, type, action) =>
-                                        mutations.enrollmentMutation.mutate({
-                                            studentId: id,
-                                            studentType: type,
-                                            action,
-                                        })
-                                    }
-                                    onBulkEnroll={(items) =>
-                                        mutations.bulkEnrollmentMutation.mutate(items)
-                                    }
-                                    isEnrolling={mutations.bulkEnrollmentMutation.isPending}
-                                    maxParticipants={selectedExtracurricularData.max_participants}
-                                    canEdit={canAdd}
-                                    isSemesterLocked={isSemesterLocked}
-                                    onAddExternalStudent={() => setIsAddStudentModalOpen(true)}
-                                    onEditExternalStudent={(id) => {
-                                        const found = allExtracurricularStudents.find((s) => s.id === id);
-                                        if (found) setEditingExtraStudent(found);
-                                    }}
-                                />
-                            )}
-                            {activeTab === 'attendance' && (
-                                <AttendanceTab
-                                    extracurricularId={selectedExtracurricularId}
-                                    scheduleDay={selectedExtracurricularData.schedule_day}
-                                    enrollments={enrollments}
-                                    selectedDate={selectedDate}
-                                    onDateChange={setSelectedDate}
-                                    attendanceMap={attendanceMap}
-                                    localAttendance={localAttendance}
-                                    autoSaveAttendance={autoSaveAttendance}
-                                    onToggleAutoSave={handleToggleAutoSave}
-                                    onAttendanceClick={handleAttendanceClick}
-                                    onMarkAll={setConfirmMarkAllStatus}
-                                    onSaveManual={handleSaveAttendance}
-                                    onDiscardManual={() => setLocalAttendance({})}
-                                    isSaving={mutations.bulkAttendanceMutation.isPending}
-                                    canEdit={canAdd}
-                                    isSemesterLocked={isSemesterLocked}
-                                    onExportPDF={handleExportAttendancePDF}
-                                    onExportExcel={handleExportAttendanceExcel}
-                                    onOpenExportModal={handleOpenAttendanceExportModal}
-                                />
-                            )}
-                            {activeTab === 'grades' && (
-                                <GradesTab
-                                    extracurricularId={selectedExtracurricularId}
-                                    enrollments={enrollments}
-                                    gradesMap={gradesMap}
-                                    gradeDrafts={gradeDrafts}
-                                    onUpdateDraft={updateGradeDraft}
-                                    onSaveGrade={saveGradeEntry}
-                                    onAutoFillDescriptions={handleAutoFillDescriptions}
-                                    isSavingBulk={mutations.bulkGradeMutation.isPending}
-                                    canEdit={canAdd}
-                                    isSemesterLocked={isSemesterLocked}
-                                    onExportPDF={handleExportGradesPDF}
-                                    onExportExcel={handleExportGradesExcel}
-                                />
-                            )}
-                        </>
-                    )}
-                </ExtracurricularDetailView>
+                <Suspense fallback={<ExtracurricularViewFallback />}>
+                    <ExtracurricularDetailView
+                        extracurricular={selectedExtracurricularData}
+                        onBack={handleBackFromDetail}
+                        onEdit={(e) => openExtracurricularModal(e)}
+                        canEdit={canAdd}
+                        isSemesterLocked={isSemesterLocked}
+                        enrolledCount={enrollments.length}
+                        attendanceFilledCount={attendanceFilledCount}
+                        gradedCount={gradedCount}
+                        semesterLabel={semesterLabel}
+                    >
+                        {(activeTab) => (
+                            <Suspense fallback={<ExtracurricularViewFallback />}>
+                                {activeTab === 'members' && (
+                                    <MembersTab
+                                        extracurricularId={selectedExtracurricularId}
+                                        enrollments={enrollments}
+                                        participants={participants}
+                                        enrolledParticipantIds={enrolledParticipantIds}
+                                        classes={classes}
+                                        selectedClassId={selectedClassId}
+                                        onClassIdChange={setSelectedClassId}
+                                        onEnrollmentChange={(id, type, action) =>
+                                            mutations.enrollmentMutation.mutate({
+                                                studentId: id,
+                                                studentType: type,
+                                                action,
+                                            })
+                                        }
+                                        onBulkEnroll={(items) =>
+                                            mutations.bulkEnrollmentMutation.mutate(items)
+                                        }
+                                        isEnrolling={mutations.bulkEnrollmentMutation.isPending}
+                                        maxParticipants={selectedExtracurricularData.max_participants}
+                                        canEdit={canAdd}
+                                        isSemesterLocked={isSemesterLocked}
+                                        onAddExternalStudent={() => setIsAddStudentModalOpen(true)}
+                                        onEditExternalStudent={(id) => {
+                                            const found = allExtracurricularStudents.find((s) => s.id === id);
+                                            if (found) setEditingExtraStudent(found);
+                                        }}
+                                    />
+                                )}
+                                {activeTab === 'attendance' && (
+                                    <AttendanceTab
+                                        extracurricularId={selectedExtracurricularId}
+                                        scheduleDay={selectedExtracurricularData.schedule_day}
+                                        enrollments={enrollments}
+                                        selectedDate={selectedDate}
+                                        onDateChange={setSelectedDate}
+                                        attendanceMap={attendanceMap}
+                                        localAttendance={localAttendance}
+                                        autoSaveAttendance={autoSaveAttendance}
+                                        onToggleAutoSave={handleToggleAutoSave}
+                                        onAttendanceClick={handleAttendanceClick}
+                                        onMarkAll={setConfirmMarkAllStatus}
+                                        onSaveManual={handleSaveAttendance}
+                                        onDiscardManual={() => setLocalAttendance({})}
+                                        isSaving={mutations.bulkAttendanceMutation.isPending}
+                                        canEdit={canAdd}
+                                        isSemesterLocked={isSemesterLocked}
+                                        onExportPDF={handleExportAttendancePDF}
+                                        onExportExcel={handleExportAttendanceExcel}
+                                        onOpenExportModal={handleOpenAttendanceExportModal}
+                                    />
+                                )}
+                                {activeTab === 'grades' && (
+                                    <GradesTab
+                                        extracurricularId={selectedExtracurricularId}
+                                        enrollments={enrollments}
+                                        gradesMap={gradesMap}
+                                        gradeDrafts={gradeDrafts}
+                                        onUpdateDraft={updateGradeDraft}
+                                        onSaveGrade={saveGradeEntry}
+                                        onAutoFillDescriptions={handleAutoFillDescriptions}
+                                        isSavingBulk={mutations.bulkGradeMutation.isPending}
+                                        canEdit={canAdd}
+                                        isSemesterLocked={isSemesterLocked}
+                                        onExportPDF={handleExportGradesPDF}
+                                        onExportExcel={handleExportGradesExcel}
+                                    />
+                                )}
+                            </Suspense>
+                        )}
+                    </ExtracurricularDetailView>
+                </Suspense>
             ) : (
                 <ExtracurricularMasterView
                     extracurriculars={extracurriculars}
@@ -732,138 +764,164 @@ const ExtracurricularPage: React.FC = () => {
             )}
 
             {/* Modal Add / Edit Extracurricular */}
-            <ExtracurricularFormModal
-                isOpen={isModalOpen}
-                editingExtracurricular={editingExtracurricular}
-                formData={formData}
-                onChangeFormData={setFormData}
-                onClose={() => {
-                    if (mutations.extracurricularMutation.isPending) return;
-                    setIsModalOpen(false);
-                    setEditingExtracurricular(null);
-                }}
-                isSubmitting={mutations.extracurricularMutation.isPending}
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    if (isSemesterLocked) return;
-                    if (!formData.schedule_day) {
-                        toast.warning('Pilih minimal satu hari untuk jadwal ekstrakurikuler!');
-                        return;
-                    }
-                    mutations.extracurricularMutation.mutate(formData);
-                }}
-            />
+            {isModalOpen && (
+                <Suspense fallback={null}>
+                    <ExtracurricularFormModal
+                        isOpen={isModalOpen}
+                        editingExtracurricular={editingExtracurricular}
+                        formData={formData}
+                        onChangeFormData={setFormData}
+                        onClose={() => {
+                            if (mutations.extracurricularMutation.isPending) return;
+                            setIsModalOpen(false);
+                            setEditingExtracurricular(null);
+                        }}
+                        isSubmitting={mutations.extracurricularMutation.isPending}
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            if (isSemesterLocked) return;
+                            if (!formData.schedule_day) {
+                                toast.warning('Pilih minimal satu hari untuk jadwal ekstrakurikuler!');
+                                return;
+                            }
+                            mutations.extracurricularMutation.mutate(formData);
+                        }}
+                    />
+                </Suspense>
+            )}
 
             {/* Modal Delete Extracurricular */}
-            <DeleteExtracurricularDialog
-                extracurricular={confirmDeleteExtracurricular}
-                onClose={() => {
-                    if (mutations.deleteExtracurricularMutation.isPending) return;
-                    setConfirmDeleteExtracurricular(null);
-                }}
-                isDeleting={mutations.deleteExtracurricularMutation.isPending}
-                onConfirm={(id) => {
-                    if (isSemesterLocked) return;
-                    mutations.deleteExtracurricularMutation.mutate(id, {
-                        onSuccess: () => setConfirmDeleteExtracurricular(null),
-                    });
-                }}
-            />
+            {confirmDeleteExtracurricular && (
+                <Suspense fallback={null}>
+                    <DeleteExtracurricularDialog
+                        extracurricular={confirmDeleteExtracurricular}
+                        onClose={() => {
+                            if (mutations.deleteExtracurricularMutation.isPending) return;
+                            setConfirmDeleteExtracurricular(null);
+                        }}
+                        isDeleting={mutations.deleteExtracurricularMutation.isPending}
+                        onConfirm={(id) => {
+                            if (isSemesterLocked) return;
+                            mutations.deleteExtracurricularMutation.mutate(id, {
+                                onSuccess: () => setConfirmDeleteExtracurricular(null),
+                            });
+                        }}
+                    />
+                </Suspense>
+            )}
 
             {/* Modal Add External Students */}
-            <AddExternalStudentModal
-                isOpen={isAddStudentModalOpen}
-                extracurricularName={selectedExtracurricularData?.name}
-                newStudentRows={newStudentRows}
-                setNewStudentRows={setNewStudentRows}
-                bulkClassName={bulkClassName}
-                setBulkClassName={setBulkClassName}
-                onClose={() => {
-                    if (mutations.createStudentsMutation.isPending) return;
-                    setIsAddStudentModalOpen(false);
-                    setNewStudentRows([{ name: '', gender: 'Laki-laki', class_name: '' }]);
-                    setBulkClassName('');
-                }}
-                isSubmitting={mutations.createStudentsMutation.isPending}
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    if (isSemesterLocked) return;
-                    mutations.createStudentsMutation.mutate({
-                        rows: newStudentRows,
-                        bulkClassName,
-                    });
-                }}
-            />
+            {isAddStudentModalOpen && (
+                <Suspense fallback={null}>
+                    <AddExternalStudentModal
+                        isOpen={isAddStudentModalOpen}
+                        extracurricularName={selectedExtracurricularData?.name}
+                        newStudentRows={newStudentRows}
+                        setNewStudentRows={setNewStudentRows}
+                        bulkClassName={bulkClassName}
+                        setBulkClassName={setBulkClassName}
+                        onClose={() => {
+                            if (mutations.createStudentsMutation.isPending) return;
+                            setIsAddStudentModalOpen(false);
+                            setNewStudentRows([{ name: '', gender: 'Laki-laki', class_name: '' }]);
+                            setBulkClassName('');
+                        }}
+                        isSubmitting={mutations.createStudentsMutation.isPending}
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            if (isSemesterLocked) return;
+                            mutations.createStudentsMutation.mutate({
+                                rows: newStudentRows,
+                                bulkClassName,
+                            });
+                        }}
+                    />
+                </Suspense>
+            )}
 
             {/* Modal Edit External Student */}
-            <EditExternalStudentModal
-                student={editingExtraStudent}
-                onChangeStudent={setEditingExtraStudent}
-                onClose={() => {
-                    if (mutations.updateExtraStudentMutation.isPending) return;
-                    setEditingExtraStudent(null);
-                }}
-                isSubmitting={mutations.updateExtraStudentMutation.isPending}
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    if (isSemesterLocked || !editingExtraStudent) return;
-                    const normalizedGender: 'Laki-laki' | 'Perempuan' =
-                        editingExtraStudent.gender === 'Perempuan' ? 'Perempuan' : 'Laki-laki';
-                    mutations.updateExtraStudentMutation.mutate(
-                        {
-                            id: editingExtraStudent.id,
-                            name: editingExtraStudent.name,
-                            gender: normalizedGender,
-                            class_name: editingExtraStudent.class_name || '',
-                        },
-                        {
-                            onSuccess: () => setEditingExtraStudent(null),
-                        }
-                    );
-                }}
-            />
+            {editingExtraStudent && (
+                <Suspense fallback={null}>
+                    <EditExternalStudentModal
+                        student={editingExtraStudent}
+                        onChangeStudent={setEditingExtraStudent}
+                        onClose={() => {
+                            if (mutations.updateExtraStudentMutation.isPending) return;
+                            setEditingExtraStudent(null);
+                        }}
+                        isSubmitting={mutations.updateExtraStudentMutation.isPending}
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            if (isSemesterLocked || !editingExtraStudent) return;
+                            const normalizedGender: 'Laki-laki' | 'Perempuan' =
+                                editingExtraStudent.gender === 'Perempuan' ? 'Perempuan' : 'Laki-laki';
+                            mutations.updateExtraStudentMutation.mutate(
+                                {
+                                    id: editingExtraStudent.id,
+                                    name: editingExtraStudent.name,
+                                    gender: normalizedGender,
+                                    class_name: editingExtraStudent.class_name || '',
+                                },
+                                {
+                                    onSuccess: () => setEditingExtraStudent(null),
+                                }
+                            );
+                        }}
+                    />
+                </Suspense>
+            )}
 
             {/* Modal Delete External Student */}
-            <DeleteExternalStudentDialog
-                student={confirmDeleteExtraStudent}
-                onClose={() => {
-                    if (mutations.deleteExtraStudentMutation.isPending) return;
-                    setConfirmDeleteExtraStudent(null);
-                }}
-                isDeleting={mutations.deleteExtraStudentMutation.isPending}
-                onConfirm={(id) => {
-                    if (isSemesterLocked) return;
-                    mutations.deleteExtraStudentMutation.mutate(id, {
-                        onSuccess: () => setConfirmDeleteExtraStudent(null),
-                    });
-                }}
-            />
+            {confirmDeleteExtraStudent && (
+                <Suspense fallback={null}>
+                    <DeleteExternalStudentDialog
+                        student={confirmDeleteExtraStudent}
+                        onClose={() => {
+                            if (mutations.deleteExtraStudentMutation.isPending) return;
+                            setConfirmDeleteExtraStudent(null);
+                        }}
+                        isDeleting={mutations.deleteExtraStudentMutation.isPending}
+                        onConfirm={(id) => {
+                            if (isSemesterLocked) return;
+                            mutations.deleteExtraStudentMutation.mutate(id, {
+                                onSuccess: () => setConfirmDeleteExtraStudent(null),
+                            });
+                        }}
+                    />
+                </Suspense>
+            )}
 
             {/* Modal Confirm Mark All Attendance */}
-            <ConfirmMarkAllDialog
-                status={confirmMarkAllStatus}
-                count={enrollments.length}
-                isPending={mutations.bulkAttendanceMutation.isPending}
-                onClose={() => {
-                    if (!mutations.bulkAttendanceMutation.isPending) {
-                        setConfirmMarkAllStatus(null);
-                    }
-                }}
-                onConfirm={executeMarkAll}
-            />
+            {confirmMarkAllStatus && (
+                <Suspense fallback={null}>
+                    <ConfirmMarkAllDialog
+                        status={confirmMarkAllStatus}
+                        count={enrollments.length}
+                        isPending={mutations.bulkAttendanceMutation.isPending}
+                        onClose={() => {
+                            if (!mutations.bulkAttendanceMutation.isPending) {
+                                setConfirmMarkAllStatus(null);
+                            }
+                        }}
+                        onConfirm={executeMarkAll}
+                    />
+                </Suspense>
+            )}
 
             {/* Modal Export Attendance (1 Bulan, Bulan - Bulan, Semester) */}
             {attendanceExportModalOpen && selectedExtracurricularData && (
-                <ExtracurricularAttendanceExportModal
-                    isOpen={attendanceExportModalOpen}
-                    onClose={() => setAttendanceExportModalOpen(false)}
-                    extracurricular={selectedExtracurricularData}
-                    enrollments={enrollments}
-                    activeSemester={activeSemester}
-                    selectedDate={selectedDate}
-                    initialFormat={attendanceExportFormat}
-                    onExport={handleExecuteAttendanceExport}
-                />
+                <Suspense fallback={null}>
+                    <ExtracurricularAttendanceExportModal
+                        isOpen={attendanceExportModalOpen}
+                        onClose={() => setAttendanceExportModalOpen(false)}
+                        extracurricular={selectedExtracurricularData}
+                        enrollments={enrollments}
+                        activeSemester={activeSemester}
+                        selectedDate={selectedDate}
+                        initialFormat={attendanceExportFormat}
+                        onExport={handleExecuteAttendanceExport}
+                    />
+                </Suspense>
             )}
         </div>
     );

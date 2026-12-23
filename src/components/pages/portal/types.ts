@@ -155,6 +155,19 @@ export interface PortalStudentAchievement {
     created_at?: string | null;
 }
 
+export interface PortalBintangEvaluation {
+    id: string;
+    month: string;
+    is_published: boolean;
+    adab_score?: string | null;
+    adab_notes?: string | null;
+    kedisiplinan_score?: string | null;
+    kedisiplinan_notes?: string | null;
+    kerapian_score?: string | null;
+    kerapian_notes?: string | null;
+    catatan_wali?: string | null;
+}
+
 // Complete Portal Data
 export interface PortalData {
     student: PortalStudentInfo;
@@ -169,7 +182,7 @@ export interface PortalData {
     tasks: PortalTask[];
     announcements: PortalAnnouncement[];
     achievements: PortalStudentAchievement[];
-    bintangEvaluations?: any[];
+    bintangEvaluations?: PortalBintangEvaluation[];
     bintangError?: string | null;
     teacher: TeacherInfo;
     schoolInfo: PortalSchoolInfo;

@@ -1,12 +1,8 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Download } from 'lucide-react';
-import { ScheduleBatchModal } from './ScheduleBatchModal';
 import { KaldikTab } from './KaldikTab';
 import { ProtaTab } from './ProtaTab';
-import { PromesTab } from './PromesTab';
-import { PreviewTab } from './PreviewTab';
-import { ProtaPromesWizardModal } from './ProtaPromesWizardModal';
 import { ModulAjarCreatorPageSkeleton } from '../../skeletons/PageSkeletons';
 
 // Extracted Presentation Components
@@ -25,6 +21,21 @@ import { usePerangkatAjarPackage } from './hooks/usePerangkatAjarPackage';
 import type { PerangkatAjarTab, PerangkatAjarMode } from './types/perangkatAjarPageTypes';
 
 const ModulAjarCreatorPage = lazy(() => import('../modul-ajar/ModulAjarCreatorPage'));
+const PromesTab = lazy(() => import('./PromesTab').then((m) => ({ default: m.PromesTab })));
+const PreviewTab = lazy(() => import('./PreviewTab').then((m) => ({ default: m.PreviewTab })));
+const ProtaPromesWizardModal = lazy(() =>
+  import('./ProtaPromesWizardModal').then((m) => ({ default: m.ProtaPromesWizardModal }))
+);
+const ScheduleBatchModal = lazy(() =>
+  import('./ScheduleBatchModal').then((m) => ({ default: m.ScheduleBatchModal }))
+);
+
+const PerangkatAjarTabFallback: React.FC = () => (
+  <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 animate-pulse">
+    <div className="h-6 w-48 rounded-lg bg-slate-200 dark:bg-slate-800" />
+    <div className="h-40 rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+  </div>
+);
 
 export const PerangkatAjarPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -187,23 +198,25 @@ export const PerangkatAjarPage: React.FC = () => {
             )}
 
             {activeTab === 'promes' && (
-              <PromesTab
-                protaItems={state.protaItems}
-                semesterWeeks={state.weeks}
-                semesterNumber={state.promesSemester}
-                onChangeSemester={state.setPromesSemester}
-                weeklyJpLimit={state.weeklyJpLimit}
-                onChangeWeeklyJpLimit={state.setWeeklyJpQuota}
-                cells={
-                  state.promesSemester === 1
-                    ? state.lockedPromesCellsSem1
-                    : state.lockedPromesCellsSem2
-                }
-                onUpdateCell={state.handleUpdatePromesCell}
-                onAutoDistribute={state.handleAutoDistributePromes}
-                onReleaseCell={state.handleReleasePromesCell}
-                onResetMatrix={state.handleResetPromesMatrix}
-              />
+              <Suspense fallback={<PerangkatAjarTabFallback />}>
+                <PromesTab
+                  protaItems={state.protaItems}
+                  semesterWeeks={state.weeks}
+                  semesterNumber={state.promesSemester}
+                  onChangeSemester={state.setPromesSemester}
+                  weeklyJpLimit={state.weeklyJpLimit}
+                  onChangeWeeklyJpLimit={state.setWeeklyJpQuota}
+                  cells={
+                    state.promesSemester === 1
+                      ? state.lockedPromesCellsSem1
+                      : state.lockedPromesCellsSem2
+                  }
+                  onUpdateCell={state.handleUpdatePromesCell}
+                  onAutoDistribute={state.handleAutoDistributePromes}
+                  onReleaseCell={state.handleReleasePromesCell}
+                  onResetMatrix={state.handleResetPromesMatrix}
+                />
+              </Suspense>
             )}
 
             {activeTab === 'preview' && (
@@ -240,46 +253,56 @@ export const PerangkatAjarPage: React.FC = () => {
             )}
 
             {activeTab === 'preview' && (
-              <PreviewTab
-                identity={state.effectiveIdentity}
-                onUpdateIdentity={state.handleUpdateIdentity}
-                protaItems={state.protaItems}
-                validation={state.protaValidation}
-                kaldikWeeks={state.weeks}
-                promesCells={state.lockedPromesCellsSem1}
-                promesCellsSem2={state.lockedPromesCellsSem2}
-              />
+              <Suspense fallback={<PerangkatAjarTabFallback />}>
+                <PreviewTab
+                  identity={state.effectiveIdentity}
+                  onUpdateIdentity={state.handleUpdateIdentity}
+                  protaItems={state.protaItems}
+                  validation={state.protaValidation}
+                  kaldikWeeks={state.weeks}
+                  promesCells={state.lockedPromesCellsSem1}
+                  promesCellsSem2={state.lockedPromesCellsSem2}
+                />
+              </Suspense>
             )}
           </div>
         </>
       )}
 
       {/* Quick Setup Wizard Modal for Prota & Promes */}
-      <ProtaPromesWizardModal
-        isOpen={state.isWizardOpen}
-        onClose={state.handleCloseWizard}
-        onApply={state.handleApplyWizard}
-        initialAcademicYear={state.academicYear}
-        initialSubject={state.subject}
-        initialGradeLevel={state.gradeLevel}
-        initialCurriculum={state.curriculum}
-        initialWeeklyJpQuota={state.weeklyJpQuota}
-        currentWeeks={state.weeks}
-        hasExistingData={state.protaItems.length > 0}
-        preferNewDocument={state.wizardPrefersNew}
-      />
+      {state.isWizardOpen && (
+        <Suspense fallback={null}>
+          <ProtaPromesWizardModal
+            isOpen={state.isWizardOpen}
+            onClose={state.handleCloseWizard}
+            onApply={state.handleApplyWizard}
+            initialAcademicYear={state.academicYear}
+            initialSubject={state.subject}
+            initialGradeLevel={state.gradeLevel}
+            initialCurriculum={state.curriculum}
+            initialWeeklyJpQuota={state.weeklyJpQuota}
+            currentWeeks={state.weeks}
+            hasExistingData={state.protaItems.length > 0}
+            preferNewDocument={state.wizardPrefersNew}
+          />
+        </Suspense>
+      )}
 
       {/* Timetable Batch Modal */}
-      <ScheduleBatchModal
-        isOpen={state.isScheduleBatchOpen}
-        onClose={() => state.setIsScheduleBatchOpen(false)}
-        status={state.scheduleStatus}
-        plans={state.schedulePlans}
-        academicYear={state.academicYear}
-        isCreating={state.isCreatingBatch}
-        progress={state.batchProgress}
-        onCreate={(keys, useAi) => void state.handleCreateFromSchedule(keys, useAi)}
-      />
+      {state.isScheduleBatchOpen && (
+        <Suspense fallback={null}>
+          <ScheduleBatchModal
+            isOpen={state.isScheduleBatchOpen}
+            onClose={() => state.setIsScheduleBatchOpen(false)}
+            status={state.scheduleStatus}
+            plans={state.schedulePlans}
+            academicYear={state.academicYear}
+            isCreating={state.isCreatingBatch}
+            progress={state.batchProgress}
+            onCreate={(keys, useAi) => void state.handleCreateFromSchedule(keys, useAi)}
+          />
+        </Suspense>
+      )}
 
       {/* Floating Undo Notification */}
       {state.undo && mode === 'prota-promes' && (

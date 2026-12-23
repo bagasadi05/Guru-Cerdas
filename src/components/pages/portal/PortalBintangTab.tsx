@@ -3,19 +3,9 @@ import { GlassCard } from './PortalComponents';
 import { SparklesIcon } from '../../Icons';
 import { Shield, AlertTriangle, Sparkles, Calendar, FileText } from 'lucide-react';
 import { formatPortalMonth } from './portalSelectors';
+import type { PortalBintangEvaluation } from './types';
 
-export interface PortalBintangEvaluation {
-    id: string;
-    month: string;
-    is_published: boolean;
-    adab_score?: string | null;
-    adab_notes?: string | null;
-    kedisiplinan_score?: string | null;
-    kedisiplinan_notes?: string | null;
-    kerapian_score?: string | null;
-    kerapian_notes?: string | null;
-    catatan_wali?: string | null;
-}
+export type { PortalBintangEvaluation };
 
 interface PortalBintangTabProps {
     evaluations: PortalBintangEvaluation[];
