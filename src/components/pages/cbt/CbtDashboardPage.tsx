@@ -3,14 +3,10 @@
  * Route: /cbt (inside <PrivateRoutes /> in src/App.tsx)
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
-  BarChart3,
-  Calendar,
   Eye,
-  Lock,
   Pencil,
   X,
   BookOpen,
@@ -18,20 +14,14 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ClipboardCopy,
-  FileSpreadsheet,
   FileUp,
   ImagePlus,
   KeyRound,
   Loader2,
   Plus,
   Printer,
-  RefreshCw,
   RotateCcw,
-  Send,
-  ShieldAlert,
-  StopCircle,
   Trash2,
-  Unlock,
   Volume2,
 } from 'lucide-react';
 import type { CbtExam, CbtQuestion, CbtQuestionBank, CbtQuestionType } from '@/types/cbt';
@@ -67,14 +57,28 @@ import {
   upsertQuestionBank,
   upsertQuestionWithOptions,
 } from '@/services/cbtService';
-import { parseDocxQuestions, toUpsertQuestionInput } from './cbtWordImporter';
-import { exportCbtResultsToExcel, printParticipantLoginCards } from './cbtExportUtils';
 import { schoolDate } from '@/utils/reminderDates';
 import { useSemester } from '@/contexts/SemesterContext';
 import { useToast } from '@/hooks/useToast';
 import { getSemesterDisplayName } from '@/utils/semesterUtils';
 import { CbtMathText } from './components/CbtMathText';
-import { CbtExamPreviewModal } from './components/CbtExamPreviewModal';
+
+const CbtMonitoringTab = lazy(() =>
+  import('./components/CbtMonitoringTab').then((m) => ({ default: m.CbtMonitoringTab }))
+);
+const CbtResultsTab = lazy(() =>
+  import('./components/CbtResultsTab').then((m) => ({ default: m.CbtResultsTab }))
+);
+const CbtExamPreviewModal = lazy(() =>
+  import('./components/CbtExamPreviewModal').then((m) => ({ default: m.CbtExamPreviewModal }))
+);
+
+const CbtTabFallback: React.FC = () => (
+  <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 animate-pulse">
+    <div className="h-6 w-48 rounded-lg bg-slate-200 dark:bg-slate-800" />
+    <div className="h-44 rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+  </div>
+);
 
 type TabKey = 'banks' | 'exams' | 'monitoring' | 'results';
 
@@ -712,6 +716,7 @@ const CbtDashboardPage: React.FC = () => {
     let failedCount = 0;
     let lastErrorMsg = '';
     try {
+      const { parseDocxQuestions, toUpsertQuestionInput } = await import('./cbtWordImporter');
       const parsed = await parseDocxQuestions(file);
       const validItems = parsed.filter((p) => p.valid);
       const skippedInvalid = parsed.length - validItems.length;
@@ -1034,6 +1039,7 @@ const CbtDashboardPage: React.FC = () => {
           : `Tahun Pelajaran ${resolvedAcademicYear}`
         : undefined;
 
+      const { printParticipantLoginCards } = await import('./cbtExportUtils');
       await printParticipantLoginCards({
         examTitle: exam.title,
         subject: exam.subject,
@@ -1185,6 +1191,7 @@ const CbtDashboardPage: React.FC = () => {
     if (!activeExam || resultRows.length === 0) return;
     setLoading(true);
     try {
+      const { exportCbtResultsToExcel } = await import('./cbtExportUtils');
       await exportCbtResultsToExcel(activeExam.title, activeExam.subject, resultRows);
       notify('success', 'Rekap hasil CBT (.xlsx) berhasil diunduh.');
     } catch (err) {
@@ -2291,709 +2298,84 @@ const CbtDashboardPage: React.FC = () => {
 
       {/* TAB 3: MONITORING LIVE */}
       {activeTab === 'monitoring' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            <select
-              aria-label="Pilih ujian untuk monitoring"
-              value={selectedExamId}
-              onChange={(e) => setSelectedExamId(e.target.value)}
-              className={`${INPUT_CLASS} sm:max-w-md`}
-            >
-              {exams.length === 0 && <option value="">Belum ada ujian</option>}
-              {exams.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.title} ({ex.token})
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => void loadExamOperationalData(selectedExamId, { scope: 'monitoring' })}
-              className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              <span>Segarkan Data</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setAutoRefreshMon((prev) => !prev)}
-              className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer ${
-                autoRefreshMon
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
-              }`}
-            >
-              {autoRefreshMon ? 'Live 20d: ON' : 'Live 20d: OFF'}
-            </button>
-            {selectedExam && (
-              <button
-                type="button"
-                disabled={loading || rotatingTokenExamId === selectedExam.id}
-                onClick={() => void handleRotateExamToken(selectedExam)}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
-                title="Ganti token login ujian terpilih"
-              >
-                {rotatingTokenExamId === selectedExam.id ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <KeyRound className="w-4 h-4" />
-                )}
-                <span>Rotasi Token</span>
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={loading || !selectedExamId}
-              onClick={() => void handleFinalizeExpired()}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
-            >
-              Finalisasi Expired
-            </button>
-          </div>
-
-          {monitoringProgress.total > 0 && (
-            <div className={`${CARD_CLASS} p-4 space-y-2.5`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    Progres Peserta
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold tabular-nums">
-                    Selesai {monitoringProgress.submitted}/{monitoringProgress.total} ({monitoringProgress.submittedPct}%)
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold tabular-nums">
-                    Mengerjakan {monitoringProgress.inProgress}
-                  </span>
-                </div>
-                {monitoringProgress.flagged > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-semibold tabular-nums">
-                    <ShieldAlert className="w-3.5 h-3.5" />
-                    {monitoringProgress.flagged} terindikasi curang
-                  </span>
-                )}
-              </div>
-              <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" aria-label="Progres pengumpulan peserta CBT">
-                {monitoringProgress.submitted > 0 && (
-                  <div
-                    className="h-full bg-emerald-500 transition-all duration-300"
-                    style={{ width: `${(monitoringProgress.submitted / monitoringProgress.total) * 100}%` }}
-                  />
-                )}
-                {monitoringProgress.inProgress > 0 && (
-                  <div
-                    className="h-full bg-sky-500 transition-all duration-300"
-                    style={{ width: `${(monitoringProgress.inProgress / monitoringProgress.total) * 100}%` }}
-                  />
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Mobile Cards */}
-          <div className="space-y-3 md:hidden">
-            {monitoringRows.length === 0 ? (
-              <div className={`${CARD_CLASS} p-6 text-center text-sm text-slate-500 dark:text-slate-400`}>
-                Belum ada peserta pada ujian ini.
-              </div>
-            ) : (
-              monitoringRows.map((row) => {
-                const isExpanded = expandedCheatId === row.id;
-                return (
-                  <div key={row.id} className={`${CARD_CLASS} p-4 space-y-3`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
-                          {row.student_name}
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {row.student_nis && row.student_nis !== '-' ? `NIS ${row.student_nis} • ` : ''}
-                          {row.class_name}
-                        </div>
-                      </div>
-                      {row.cheat_count > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => setExpandedCheatId(isExpanded ? null : row.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold shrink-0 cursor-pointer"
-                          title="Klik untuk melihat detail pelanggaran"
-                        >
-                          <ShieldAlert className="w-3.5 h-3.5" /> {row.cheat_count}x
-                        </button>
-                      ) : (
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-xs font-semibold shrink-0">
-                          Aman
-                        </span>
-                      )}
-                    </div>
-                    {isExpanded && row.cheat_details.length > 0 && (
-                      <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900/60 space-y-1 text-xs">
-                        <div className="font-bold text-rose-700 dark:text-rose-300">Riwayat Pelanggaran:</div>
-                        {row.cheat_details.map((d, idx) => (
-                          <div key={`${row.id}-m-${idx}`} className="flex items-center justify-between gap-2 text-rose-800 dark:text-rose-200">
-                            <span className="font-mono text-[11px]">{d.violation_type}</span>
-                            <span className="text-[11px] opacity-80 shrink-0">
-                              {new Date(d.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Status: {row.status}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {row.status === 'IN_PROGRESS' && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={loading}
-                              onClick={() => void handleForceSubmit(row)}
-                              className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 text-rose-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                            >
-                              <StopCircle className="w-3.5 h-3.5" /> Paksa Kumpulkan
-                            </button>
-                            <button
-                              type="button"
-                              disabled={loading}
-                              onClick={() => void handleExtendDeadline(row, 15)}
-                              className="inline-flex items-center gap-1 px-2.5 min-h-[38px] py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/60 dark:text-sky-300 text-sky-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                              title="Tambah waktu 15 menit"
-                            >
-                              +15m
-                            </button>
-                          </>
-                        )}
-                        {(row.status === 'SUBMITTED' || row.status === 'FORCE_SUBMITTED') && (
-                          <button
-                            type="button"
-                            disabled={loading}
-                            onClick={() => openReopenDialog(row)}
-                            className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 text-emerald-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" /> Buka Ulang
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => void handleResetStudentSession(row)}
-                          className="inline-flex items-center gap-1.5 px-3 min-h-[38px] py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
-                        >
-                          <Unlock className="w-3.5 h-3.5" /> Reset Login
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Desktop Table */}
-          <div className={`hidden md:block overflow-x-auto ${CARD_CLASS}`}>
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <tr>
-                  <th className="px-4 py-3.5">Siswa</th>
-                  <th className="px-4 py-3.5">Kelas</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-4 py-3.5">Pelanggaran</th>
-                  <th className="px-4 py-3.5 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
-                {monitoringRows.map((row) => {
-                  const isExpanded = expandedCheatId === row.id;
-                  return (
-                    <React.Fragment key={row.id}>
-                      <tr className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
-                          {row.student_name}
-                          {row.student_nis && row.student_nis !== '-' && (
-                            <span className="text-xs font-normal text-slate-400"> ({row.student_nis})</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{row.class_name}</td>
-                        <td className="px-4 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300">{row.status}</td>
-                        <td className="px-4 py-3.5">
-                          {row.cheat_count > 0 ? (
-                            <button
-                              type="button"
-                              onClick={() => setExpandedCheatId(isExpanded ? null : row.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold transition cursor-pointer"
-                              title="Klik untuk melihat detail log kecurangan"
-                            >
-                              <ShieldAlert className="w-3.5 h-3.5" /> {row.cheat_count}x (Detail)
-                            </button>
-                          ) : (
-                            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Aman</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <div className="inline-flex items-center justify-end gap-2">
-                            {row.status === 'IN_PROGRESS' && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={loading}
-                                  onClick={() => void handleForceSubmit(row)}
-                                  className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 text-rose-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                                >
-                                  <StopCircle className="w-3.5 h-3.5" /> Paksa Kumpulkan
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={loading}
-                                  onClick={() => void handleExtendDeadline(row, 15)}
-                                  className="inline-flex items-center gap-1 px-2.5 min-h-[36px] py-1.5 rounded-lg bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/60 dark:text-sky-300 text-sky-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                                  title="Tambah waktu 15 menit"
-                                >
-                                  +15m
-                                </button>
-                              </>
-                            )}
-                            {(row.status === 'SUBMITTED' || row.status === 'FORCE_SUBMITTED') && (
-                              <button
-                                type="button"
-                                disabled={loading}
-                                onClick={() => openReopenDialog(row)}
-                                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 text-emerald-800 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" /> Buka Ulang
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => void handleResetStudentSession(row)}
-                              className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300 text-amber-800 text-xs font-semibold transition cursor-pointer"
-                            >
-                              <Unlock className="w-3.5 h-3.5" /> Reset Login
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                      {isExpanded && row.cheat_details.length > 0 && (
-                        <tr className="bg-rose-50/50 dark:bg-rose-950/20">
-                          <td colSpan={5} className="px-4 py-3">
-                            <div className="text-xs font-bold text-rose-700 dark:text-rose-300 mb-1.5">
-                              Detail Log Pelanggaran — {row.student_name}
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {row.cheat_details.map((d, idx) => (
-                                <span
-                                  key={`${row.id}-d-${idx}`}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 text-[11px] font-medium text-rose-800 dark:text-rose-200"
-                                >
-                                  <span className="font-mono font-bold">{d.violation_type}</span>
-                                  <span className="text-slate-400">•</span>
-                                  <span>
-                                    {new Date(d.created_at).toLocaleTimeString('id-ID', {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                      second: '2-digit',
-                                    })}
-                                  </span>
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-                {monitoringRows.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
-                      Belum ada peserta pada ujian ini.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <Suspense fallback={<CbtTabFallback />}>
+          <CbtMonitoringTab
+            exams={exams}
+            selectedExamId={selectedExamId}
+            selectedExam={selectedExam}
+            onSelectExamId={setSelectedExamId}
+            monitoringRows={monitoringRows}
+            monitoringProgress={monitoringProgress}
+            expandedCheatId={expandedCheatId}
+            onToggleExpandCheat={setExpandedCheatId}
+            autoRefreshMon={autoRefreshMon}
+            onToggleAutoRefresh={() => setAutoRefreshMon((prev) => !prev)}
+            loading={loading}
+            rotatingTokenExamId={rotatingTokenExamId}
+            onRefresh={() => void loadExamOperationalData(selectedExamId, { scope: 'monitoring' })}
+            onRotateToken={(exam) => void handleRotateExamToken(exam)}
+            onFinalizeExpired={() => void handleFinalizeExpired()}
+            onForceSubmit={(row) => void handleForceSubmit(row)}
+            onExtendDeadline={(row, extraMinutes) => void handleExtendDeadline(row, extraMinutes)}
+            onOpenReopenDialog={openReopenDialog}
+            onResetStudentSession={(row) => void handleResetStudentSession(row)}
+            inputClass={INPUT_CLASS}
+            cardClass={CARD_CLASS}
+          />
+        </Suspense>
       )}
 
       {/* TAB 4: HASIL & SINKRONISASI NILAI */}
       {activeTab === 'results' && (
-        <div className="space-y-5">
-          <div className="space-y-3">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
-                <select
-                  aria-label="Pilih ujian untuk hasil nilai"
-                  value={selectedExamId}
-                  onChange={(e) => setSelectedExamId(e.target.value)}
-                  className={`${INPUT_CLASS} sm:max-w-sm`}
-                >
-                  {exams.length === 0 && <option value="">Belum ada ujian</option>}
-                  {exams.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.title} ({ex.subject})
-                    </option>
-                  ))}
-                </select>
-                <div className="relative flex items-center sm:min-w-[260px]">
-                  <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400 absolute left-3 pointer-events-none" />
-                  <select
-                    aria-label="Pilih semester tujuan sinkronisasi"
-                    value={effectiveSyncSemesterId}
-                    onChange={(e) => setSyncSemesterId(e.target.value)}
-                    disabled={semesterLoading || loading}
-                    className={`${INPUT_CLASS} pl-9`}
-                  >
-                    {semesters.length === 0 && !activeSemester && (
-                      <option value="">
-                        {semesterLoading ? 'Memuat semester...' : 'Belum ada semester aktif'}
-                      </option>
-                    )}
-                    {semesters.length === 0 && activeSemester && (
-                      <option value={activeSemester.id}>
-                        {formatSemesterOptionLabel(activeSemester)}
-                      </option>
-                    )}
-                    {semesters.map((sem) => (
-                      <option key={sem.id} value={sem.id}>
-                        {formatSemesterOptionLabel(sem)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handleExportExcel()}
-                  disabled={loading || resultRows.length === 0}
-                  className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50/70 dark:bg-brand-950/40 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-brand-700 dark:text-brand-300 text-sm font-semibold disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                  <span>Ekspor Excel (.xlsx)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSyncToAcademicRecords()}
-                  disabled={
-                    loading ||
-                    semesterLoading ||
-                    resultRows.length === 0 ||
-                    !effectiveSyncSemesterId ||
-                    isSyncSemesterLocked ||
-                    hasSavingEssays ||
-                    hasInvalidEssays
-                  }
-                  className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  {hasSavingEssays ? (
-                    <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>
-                    {hasSavingEssays
-                      ? `Menyimpan Skor Esai (${savingEssayCount})...`
-                      : 'Sinkronkan ke Nilai Akademik'}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Semester Target & Sync Readiness Banner */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs bg-slate-50/80 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/80">
-              {isSyncSemesterLocked ? (
-                <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-medium">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  <span>
-                    Semester tujuan terkunci — nilai tidak dapat disinkronkan. Pilih semester aktif yang tidak terkunci.
-                  </span>
-                </div>
-              ) : !effectiveSyncSemesterId && !semesterLoading ? (
-                <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-medium">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>
-                    Semester aktif belum ditemukan. Atur semester aktif di Pengaturan Semester agar nilai muncul di Daftar Nilai &amp; Rapor.
-                  </span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                  <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>
-                    Target sinkronisasi Daftar Nilai &amp; Rapor:{' '}
-                    <strong className="text-slate-900 dark:text-white">
-                      {selectedSyncSemester
-                        ? formatSemesterOptionLabel(selectedSyncSemester)
-                        : activeSemester
-                          ? formatSemesterOptionLabel(activeSemester)
-                          : 'Memuat...'}
-                    </strong>
-                  </span>
-                </div>
-              )}
-              {hasInvalidEssays && (
-                <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400 font-semibold">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  Perbaiki skor esai tidak valid sebelum sinkronisasi
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Mobile Result Cards */}
-          <div className="space-y-3 md:hidden">
-            {resultRows.length === 0 ? (
-              <div className={`${CARD_CLASS} p-6 text-center text-sm text-slate-500 dark:text-slate-400`}>
-                Belum ada hasil ujian yang masuk.
-              </div>
-            ) : (
-              resultRows.map((r) => (
-                <div key={r.id} className={`${CARD_CLASS} p-4 flex items-center justify-between gap-3`}>
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
-                      {r.student_name}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      NIS {r.student_nis} • {r.class_name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      B: {r.correct_count} / S: {r.wrong_count} / K: {r.unanswered_count} •{' '}
-                      <span className={r.synced_to_academic_records ? 'text-emerald-600 font-semibold' : ''}>
-                        {r.synced_to_academic_records ? 'Sudah Sinkron' : 'Belum Sinkron'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div
-                      className={`text-2xl font-extrabold leading-none ${
-                        r.is_passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {r.final_grade}
-                    </div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mt-1">
-                      {r.is_passed ? 'Tuntas' : 'Remidi'}
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* Desktop Result Table */}
-          <div className={`hidden md:block overflow-x-auto ${CARD_CLASS}`}>
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <tr>
-                  <th className="px-4 py-3.5">Siswa</th>
-                  <th className="px-4 py-3.5">Kelas</th>
-                  <th className="px-4 py-3.5">Benar / Salah / Kosong</th>
-                  <th className="px-4 py-3.5">Nilai Akhir</th>
-                  <th className="px-4 py-3.5">Status Sinkron</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
-                {resultRows.map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
-                    <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
-                      {r.student_name}{' '}
-                      <span className="text-xs font-normal text-slate-400">({r.student_nis})</span>
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{r.class_name}</td>
-                    <td className="px-4 py-3.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-                      {r.correct_count} / {r.wrong_count} / {r.unanswered_count}
-                    </td>
-                    <td className="px-4 py-3.5 font-extrabold">
-                      <span className={r.is_passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
-                        {r.final_grade}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs">
-                      <span
-                        className={`inline-flex px-2.5 py-0.5 rounded-full font-semibold ${
-                          r.synced_to_academic_records
-                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                        }`}
-                      >
-                        {r.synced_to_academic_records ? 'Sudah Sinkron' : 'Belum'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                {resultRows.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
-                      Belum ada hasil ujian yang masuk.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {essayRows.length > 0 && (
-            <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-3`}>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Koreksi Jawaban Essay ({essayRows.length})
-              </h3>
-              <div className="space-y-3">
-                {essayRows.map((er) => {
-                  const draftValue = essayDraftScores[er.id] ?? String(er.score_obtained);
-                  const isSavingThis = Boolean(essaySavingIds[er.id]);
-                  const serverError = essayErrorMap[er.id];
-                  const trimmedDraft = draftValue.trim();
-                  const parsedDraft = Number(trimmedDraft);
-                  const isOutOfRange =
-                    trimmedDraft !== '' &&
-                    Number.isFinite(parsedDraft) &&
-                    (parsedDraft < 0 || parsedDraft > er.max_score);
-                  const isModified =
-                    trimmedDraft !== '' &&
-                    Number.isFinite(parsedDraft) &&
-                    Math.min(er.max_score, Math.max(0, parsedDraft)) !== er.score_obtained;
-
-                  return (
-                    <div
-                      key={er.id}
-                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 space-y-2.5"
-                    >
-                      <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        {er.student_name} <span className="font-normal text-slate-400">({er.student_nis})</span>
-                        <div className="font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                          {er.question_text}
-                        </div>
-                      </div>
-                      <div className="text-sm text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/80 dark:border-slate-700 whitespace-pre-line">
-                        {er.student_answer || '(Tidak dijawab)'}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <label
-                          htmlFor={`essay-score-${er.id}`}
-                          className="text-xs font-semibold text-slate-600 dark:text-slate-300"
-                        >
-                          Skor:
-                        </label>
-                        <input
-                          id={`essay-score-${er.id}`}
-                          type="number"
-                          min={0}
-                          max={er.max_score}
-                          step={0.5}
-                          value={draftValue}
-                          disabled={isSavingThis}
-                          onChange={(e) => handleEssayScoreChange(er, e.target.value)}
-                          onBlur={(e) => void commitEssayScore(er, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              void commitEssayScore(er, e.currentTarget.value);
-                            }
-                          }}
-                          className={`w-24 px-3 py-1.5 min-h-[40px] rounded-xl border bg-white dark:bg-slate-900 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 disabled:opacity-60 ${
-                            serverError || isOutOfRange
-                              ? 'border-rose-400 dark:border-rose-600 focus:ring-rose-500'
-                              : 'border-slate-300 dark:border-slate-700 focus:ring-brand-500'
-                          }`}
-                        />
-                        <span className="text-xs text-slate-500 dark:text-slate-400">/ maks {er.max_score}</span>
-                        {isSavingThis ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 dark:text-brand-400">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            Menyimpan...
-                          </span>
-                        ) : isModified ? (
-                          <button
-                            type="button"
-                            onClick={() => void commitEssayScore(er)}
-                            className="px-2.5 py-1 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition cursor-pointer"
-                          >
-                            Simpan
-                          </button>
-                        ) : (
-                          !serverError &&
-                          !isOutOfRange && (
-                            <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Tersimpan
-                            </span>
-                          )
-                        )}
-                      </div>
-                      {(serverError || isOutOfRange) && (
-                        <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
-                          {serverError ||
-                            `Nilai harus antara 0 dan ${er.max_score} (akan otomatis disesuaikan saat disimpan).`}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Analisis Butir Soal (27% Atas/Bawah) */}
-          <div className={`${CARD_CLASS} p-4 sm:p-5 space-y-4`}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <BarChart3 className="w-4 h-4 text-brand-600" />
-                  Analisis Butir Soal (Metode 27% Atas/Bawah)
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Menghitung Tingkat Kesukaran (P) dan Daya Pembeda (D) dari hasil ujian terpilih.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={analysisLoading || !selectedExamId}
-                onClick={() => void handleLoadItemAnalysis()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-                {analysisLoading ? 'Menghitung...' : 'Hitung Analisis Butir'}
-              </button>
-            </div>
-            {analysisRows.length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs sm:text-sm text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase text-[11px]">
-                    <tr>
-                      <th className="px-3 py-2">No</th>
-                      <th className="px-3 py-2">Tipe</th>
-                      <th className="px-3 py-2">Benar</th>
-                      <th className="px-3 py-2">Kesukaran (P)</th>
-                      <th className="px-3 py-2">Daya Beda (D)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {analysisRows.map((a) => (
-                      <tr key={a.question_id}>
-                        <td className="px-3 py-2 font-semibold">#{a.order_number}</td>
-                        <td className="px-3 py-2">{a.question_type}</td>
-                        <td className="px-3 py-2">{a.correct_count}/{a.total_participants}</td>
-                        <td className="px-3 py-2">{a.difficulty_p} ({a.difficulty_label})</td>
-                        <td className="px-3 py-2 font-medium">{a.discrimination_d} ({a.discrimination_label})</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
+        <Suspense fallback={<CbtTabFallback />}>
+          <CbtResultsTab
+            exams={exams}
+            selectedExamId={selectedExamId}
+            onSelectExamId={setSelectedExamId}
+            semesters={semesters}
+            activeSemester={activeSemester}
+            selectedSyncSemester={selectedSyncSemester ?? null}
+            effectiveSyncSemesterId={effectiveSyncSemesterId}
+            onChangeSyncSemesterId={setSyncSemesterId}
+            formatSemesterOptionLabel={formatSemesterOptionLabel}
+            semesterLoading={semesterLoading}
+            isSyncSemesterLocked={isSyncSemesterLocked}
+            loading={loading}
+            resultRows={resultRows}
+            essayRows={essayRows}
+            essayDraftScores={essayDraftScores}
+            essaySavingIds={essaySavingIds}
+            essayErrorMap={essayErrorMap}
+            hasSavingEssays={hasSavingEssays}
+            savingEssayCount={savingEssayCount}
+            hasInvalidEssays={hasInvalidEssays}
+            onEssayScoreChange={handleEssayScoreChange}
+            onCommitEssayScore={(row, rawValue) => void commitEssayScore(row, rawValue)}
+            onExportExcel={() => void handleExportExcel()}
+            onSyncToAcademicRecords={() => void handleSyncToAcademicRecords()}
+            analysisRows={analysisRows}
+            analysisLoading={analysisLoading}
+            onLoadItemAnalysis={() => void handleLoadItemAnalysis()}
+            inputClass={INPUT_CLASS}
+            cardClass={CARD_CLASS}
+          />
+        </Suspense>
       )}
 
       {/* Modal Pratinjau Ujian (Student Preview Mode) */}
-      <CbtExamPreviewModal
-        isOpen={previewModalState.isOpen}
-        onClose={() => setPreviewModalState((prev) => ({ ...prev, isOpen: false }))}
-        title={previewModalState.title}
-        subject={previewModalState.subject}
-        durationMinutes={previewModalState.durationMinutes}
-        randomizeOptions={previewModalState.randomizeOptions}
-        questions={previewModalState.questions}
-      />
+      {previewModalState.isOpen && (
+        <Suspense fallback={null}>
+          <CbtExamPreviewModal
+            isOpen={previewModalState.isOpen}
+            onClose={() => setPreviewModalState((prev) => ({ ...prev, isOpen: false }))}
+            title={previewModalState.title}
+            subject={previewModalState.subject}
+            durationMinutes={previewModalState.durationMinutes}
+            randomizeOptions={previewModalState.randomizeOptions}
+            questions={previewModalState.questions}
+          />
+        </Suspense>
+      )}
 
       {/* Modal Buka Ulang Sesi Peserta */}
       {reopenTarget && (
