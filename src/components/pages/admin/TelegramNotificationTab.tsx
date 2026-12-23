@@ -13,7 +13,7 @@ import {
     Save,
     AlertCircle,
 } from 'lucide-react';
-import { useTelegramConfig, TelegramConfig } from '../../../hooks/useTelegramConfig';
+import { useTelegramConfig, type TelegramConfig } from '../../../hooks/useTelegramConfig';
 
 const CHAT_ID_REGEX = /^-?\d{1,20}$/;
 
